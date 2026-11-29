@@ -1201,3 +1201,9 @@
   );
   block-size: 2.75rem;
 }
+
+/* The keyboard covers the bottom of the page on iOS; the workspace ends
+   where the keyboard begins (`--app-keyboard-inset`, from the host module). */
+:global(:root[data-app="ios"]) .shell {
+  height: calc(100dvh - var(--app-keyboard-inset, 0px));
+}

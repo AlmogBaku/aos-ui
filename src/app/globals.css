@@ -278,6 +278,11 @@ html[lang="he"] {
   );
 }
 
+/* With the keyboard up there is no home indicator to clear. */
+:root[data-app="ios"][data-app-keyboard] .aui-thread-viewport-footer {
+  padding-block-end: 0.5rem;
+}
+
 /* On a phone the composer is one line, as a messaging field is: attach at
    the start, the text in the middle, voice and send at the end. The model and
    context controls take a second line only while the field has focus. */

@@ -44,8 +44,12 @@ export function installAppWindowChrome(scope: typeof globalThis = globalThis) {
   const kind = appWindowKind(scope)
   root.dataset.app = kind
   // Only the workspace window is without a title bar.
-  if (kind !== "macos" || appWindowLabel(scope) !== "main") {
-    if (kind === "macos") root.dataset.appWindow = "titled"
+  if (kind === "ios") {
+    keepAboveKeyboard(scope, root)
+    return
+  }
+  if (appWindowLabel(scope) !== "main") {
+    root.dataset.appWindow = "titled"
     return
   }
 
@@ -70,4 +74,29 @@ export function installAppWindowChrome(scope: typeof globalThis = globalThis) {
     event.preventDefault()
     void core.then(({ invoke }) => invoke(command)).catch(() => undefined)
   })
+}
+
+/**
+ * iOS lays the keyboard over the web view instead of resizing the page, and
+ * the workspace never scrolls, so its composer would sit under the keyboard.
+ * The part of the page the keyboard covers is published as
+ * `--app-keyboard-inset` (and `data-app-keyboard` while it is up); the
+ * workspace shortens itself by it. The page is put back at its top, since
+ * iOS also pans it to reveal the focused field.
+ */
+function keepAboveKeyboard(scope: typeof globalThis, root: HTMLElement) {
+  const viewport = scope.visualViewport
+  if (!viewport) return
+  const sync = () => {
+    const covered = Math.max(
+      0,
+      Math.round(scope.innerHeight - viewport.height - viewport.offsetTop)
+    )
+    root.style.setProperty("--app-keyboard-inset", `${covered}px`)
+    root.toggleAttribute("data-app-keyboard", covered > 0)
+    if (covered > 0) scope.scrollTo(0, 0)
+  }
+  viewport.addEventListener("resize", sync)
+  viewport.addEventListener("scroll", sync)
+  sync()
 }
