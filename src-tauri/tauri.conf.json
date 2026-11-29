@@ -4,7 +4,7 @@
   "version": "../package.json",
   "identifier": "com.example.aosui",
   "build": {
-    "beforeDevCommand": { "script": "bun run build", "wait": true },
+    "beforeDevCommand": { "script": "bun run build:app", "wait": true },
     "beforeBuildCommand": "bun run build:app",
     "frontendDist": "../dist"
   },

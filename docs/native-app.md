@@ -4,8 +4,8 @@ AOS UI also ships as a native app built with Tauri 2. The app is a shell
 (`src-tauri`) around the same bundled UI. It connects to one AOS deployment,
 which the operator enters on first launch.
 
-Status: the macOS app builds and connects to a deployment. iOS builds as a
-library but has not run on a device. Notifications are not built yet.
+Status: the macOS app builds and connects to a deployment. iOS runs on the
+simulator and connects, but has not run on a device. Notifications are not built yet.
 
 ## Build and run on macOS
 
@@ -34,10 +34,23 @@ Never commit a bundle id, team id or signing file.
 
 ```sh
 bun run app:ios:init   # generates src-tauri/gen/apple, then scripts/ios-after-init.sh
-bun run app:ios:dev
 ```
 
-This needs an Apple ID signed in to Xcode and a development team in
+On the simulator (no Apple ID or signing needed):
+
+```sh
+bun run tauri ios build --debug --target aarch64-sim
+xcrun simctl install booted "src-tauri/gen/apple/build/arm64-sim/AOS Dev.app"
+xcrun simctl launch booted com.example.aosui
+```
+
+Xcode needs the iOS simulator component that matches its version
+(`xcodebuild -downloadPlatform iOS`). Use the rustup toolchain, which has the
+iOS targets, ahead of any other Rust on `PATH`. `tauri ios dev` with
+`--no-dev-server` does not serve the bundled page, so build and install as
+above.
+
+A device build needs an Apple ID signed in to Xcode and a development team in
 `tauri.identity.json`. Push notifications need a paid Apple Developer
 membership.
 

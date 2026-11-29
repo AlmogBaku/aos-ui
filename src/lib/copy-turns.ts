@@ -89,3 +89,38 @@ export function labelCopiedTurns(
   target.addEventListener("copy", onCopy)
   return () => target.removeEventListener("copy", onCopy)
 }
+
+const EDITABLE = "input, textarea, select, [contenteditable]"
+
+/**
+ * Select All outside a field selects the conversation's turns and nothing
+ * else: not the composer's draft, not another pane. Inside a field it stays
+ * the field's own. Returns the remover.
+ */
+export function selectTurnsOnSelectAll(target: Document): () => void {
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (
+      event.key.toLowerCase() !== "a" ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.altKey ||
+      event.shiftKey
+    )
+      return
+    const focused = target.activeElement
+    if (focused instanceof Element && focused.matches(EDITABLE)) return
+    event.preventDefault()
+    const selection = target.getSelection()
+    if (!selection) return
+    selection.removeAllRanges()
+    const turns = target.querySelectorAll(TURN)
+    const first = turns[0]
+    const last = turns[turns.length - 1]
+    if (!first || !last) return
+    const range = target.createRange()
+    range.setStartBefore(first)
+    range.setEndAfter(last)
+    selection.addRange(range)
+  }
+  target.addEventListener("keydown", onKeyDown)
+  return () => target.removeEventListener("keydown", onKeyDown)
+}

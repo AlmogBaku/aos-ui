@@ -13,7 +13,7 @@ import {
   type ConnectError,
   type ConnectResult,
 } from "@/host"
-import { labelCopiedTurns } from "@/lib/copy-turns"
+import { labelCopiedTurns, selectTurnsOnSelectAll } from "@/lib/copy-turns"
 import { setPreferredLocale } from "@/lib/i18n/client"
 import type { Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
@@ -184,6 +184,7 @@ export function AppLinks({ dictionary }: { dictionary: Dictionary }) {
   useEffect(() => onLocaleAnnounced(setPreferredLocale), [])
   const copiedTurns = dictionary.nativeApp.copiedTurns
   useEffect(() => labelCopiedTurns(document, () => copiedTurns), [copiedTurns])
+  useEffect(() => selectTurnsOnSelectAll(document), [])
   useEffect(() => {
     const host = currentHost()
     if (host.kind !== "app") return
