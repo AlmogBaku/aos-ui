@@ -1,0 +1,101 @@
+# Native app (macOS and iOS)
+
+AOS UI also ships as a native app built with Tauri 2. The app is a shell
+(`src-tauri`) around the same bundled UI. It connects to one AOS deployment,
+which the operator enters on first launch.
+
+Status: the macOS app builds and connects to a deployment. iOS builds as a
+library but has not run on a device. Notifications are not built yet.
+
+## Build and run on macOS
+
+Requirements: Xcode, Rust, Bun, and Node 26 on `PATH`.
+
+```sh
+bun install
+bun run app:mac            # src-tauri/target/release/bundle/macos/
+bun run tauri build --debug --bundles app   # debug build, faster
+bun run app:mac:dev        # run from source
+```
+
+The app builds with a placeholder name and bundle id (`AOS Dev`,
+`com.example.aosui`). To use your own, copy
+`src-tauri/tauri.identity.example.json` to `src-tauri/tauri.identity.json`,
+fill it in, and pass it:
+
+```sh
+bun run tauri build --bundles app --config src-tauri/tauri.identity.json
+```
+
+`tauri.identity.json`, `src-tauri/gen` and `src-tauri/target` are git-ignored.
+Never commit a bundle id, team id or signing file.
+
+## iOS
+
+```sh
+bun run app:ios:init   # generates src-tauri/gen/apple, then scripts/ios-after-init.sh
+bun run app:ios:dev
+```
+
+This needs an Apple ID signed in to Xcode and a development team in
+`tauri.identity.json`. Push notifications need a paid Apple Developer
+membership.
+
+## How the app connects
+
+1. On first launch the app shows the server address screen. The operator
+   enters the `https://` address they open AOS at in a browser.
+2. The shell validates the address: it must be a bare origin, serve
+   `/runtime-config.json` in `aos` mode, and answer `GET /api/v1/runtime`. A
+   redirect to another host is refused. A `421` means the deployment does not
+   accept that address as a public origin.
+3. Only then does the shell store the address and grant the http plugin
+   exactly that origin, for this run.
+4. Every later launch validates the stored address again before the workspace
+   loads.
+
+To change the address: **AOS → Settings…** (Cmd+,) → **Change address**. The
+app forgets the address and restarts, which drops the old grant.
+
+## Security shape
+
+- The page is served at `tauri://localhost` under a hand-written content
+  security policy (`src-tauri/tauri.conf.json`).
+- The page has no static http scope. `connect` grants one origin at run time.
+- The page cannot open a socket itself. `socket_open` in the shell dials only
+  the stored host and port, and sends no `Origin` header.
+- The page has no fs, dialog, shell or process permission. Saving a file goes
+  through the shell's `save_file`, which shows the system save dialog.
+- Capabilities are per window and local content only:
+  `src-tauri/capabilities/main.json` for the workspace window and
+  `settings.json` for the Settings window.
+- Links to other sites open in the system browser.
+
+## Where the code lives
+
+| Path | What it holds |
+| --- | --- |
+| `src-tauri/src` | The shell: address rules (`connect.rs`), commands (`shell.rs`), socket, save, menu |
+| `src/host` | The only UI code that knows it runs in the app, and the only importer of `@tauri-apps/*` |
+| `src/host/shell-contract.ts` | The commands and shapes both sides agree on |
+| `src/app/native-app.tsx` | The app's start: address screen, launch failure, links |
+| `src/app/settings-window.tsx` | The macOS Settings window |
+
+`test/architecture/host-boundary.test.ts` fails if any file outside
+`src/host` imports Tauri or detects the app.
+
+## macOS window
+
+- The workspace window has no title bar. The window buttons sit in the
+  sidebar's top row, and the top band of the window drags it.
+- The theme and language are in Settings, not in the sidebar.
+
+## Known gaps
+
+- No notifications in the app yet.
+- The "update the app" screen never shows: the SDK does not yet report a wire
+  version mismatch distinctly.
+- MCP App views need an SDK release that accepts `tauri://localhost` as a
+  framing origin. Do not add it to a deployment's public origins before that.
+- Voice input can lose the first words when the microphone is slow to start.
+- The Settings menu item and window title are English only.
