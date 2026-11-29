@@ -5,6 +5,11 @@
   flex-direction: column;
   color: var(--foreground);
   background: var(--background);
+  /* The drawer keeps the status bar's band clear in its own colour; the
+     navigator's surface runs up into it, so the band is not a second tone. */
+  box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 var(--background);
+  /* And its last row stays above the home indicator. */
+  padding-block-end: env(safe-area-inset-bottom, 0px);
 }
 
 .header {
