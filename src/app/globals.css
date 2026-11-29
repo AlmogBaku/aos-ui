@@ -285,7 +285,8 @@ html[lang="he"] {
 
 /* On a phone the composer is one line, as a messaging field is: attach at
    the start, the text in the middle, voice and send at the end. The model and
-   context controls take a second line only while the field has focus. */
+   context controls are a quiet second line under it. They are always there:
+   a line that came and went with focus moved under the finger mid-tap. */
 :root[data-app="ios"] [data-slot="aui_composer-shell"] {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -325,16 +326,9 @@ html[lang="he"] {
 }
 
 :root[data-app="ios"] [data-slot="aui_composer-features"] {
-  display: none;
   grid-row: 3;
   grid-column: 1 / -1;
-  padding: 0 0.75rem 0.25rem;
-}
-
-:root[data-app="ios"]
-  [data-slot="aui_composer-shell"]:focus-within
-  [data-slot="aui_composer-features"] {
-  display: flex;
+  padding: 0 0.75rem 0.375rem;
 }
 
 @media (pointer: coarse) {
