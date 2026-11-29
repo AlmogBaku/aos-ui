@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by the Tauri CLI into the macOS and the iOS Info.plist. The usage
+     strings are the English fallback; lproj/<lang>.lproj/InfoPlist.strings
+     localizes them (English and Hebrew). -->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>AOS records your voice when you dictate a message or talk to an agent.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>AOS uses the camera when you take a photo to attach to a message.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>AOS reads the photos you choose to attach to a message.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>he</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,9 @@
+{
+  "productName": "AOS",
+  "identifier": "com.example.replace-me",
+  "bundle": {
+    "iOS": {
+      "developmentTeam": "REPLACE_ME"
+    }
+  }
+}

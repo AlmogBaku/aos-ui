@@ -1,0 +1,50 @@
+import type { ReactNode } from "react"
+
+import type { Locale } from "@/lib/i18n/config"
+
+/**
+ * The frame the native app's own full-page screens share, matching the
+ * runtime-unavailable card: the mark, a heading, and what follows it.
+ */
+export function NativeScreen({
+  locale,
+  title,
+  role,
+  children,
+}: {
+  locale: Locale
+  title: string
+  role?: "alert"
+  children: ReactNode
+}) {
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-background px-6 py-12">
+      <section
+        className="w-full max-w-md rounded-3xl border border-border/80 bg-card/95 p-7 shadow-xl shadow-black/10"
+        role={role}
+        aria-labelledby="native-screen-title"
+        dir={locale === "he" ? "rtl" : "ltr"}
+      >
+        <div className="mb-7 flex items-center gap-3">
+          <span className="flex size-11 items-center justify-center overflow-hidden rounded-2xl bg-secondary">
+            <img
+              src="/logo-adaptive.svg"
+              alt=""
+              width={40}
+              height={40}
+              className="size-10 object-contain"
+            />
+          </span>
+          <span className="aos-wordmark text-base">AOS</span>
+        </div>
+        <h1
+          id="native-screen-title"
+          className="text-lg font-semibold tracking-tight"
+        >
+          {title}
+        </h1>
+        {children}
+      </section>
+    </main>
+  )
+}

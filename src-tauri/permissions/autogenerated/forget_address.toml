@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forget-address"
+description = "Enables the forget_address command without any pre-configured scope."
+commands.allow = ["forget_address"]
+
+[[permission]]
+identifier = "deny-forget-address"
+description = "Denies the forget_address command without any pre-configured scope."
+commands.deny = ["forget_address"]

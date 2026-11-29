@@ -1,5 +1,6 @@
 "use client"
 
+import { currentHost } from "@/host"
 import "@assistant-ui/react-markdown/styles/dot.css"
 
 import {
@@ -118,19 +119,12 @@ export const CodeHeader: FC<CodeHeaderProps> = ({ language, code }) => {
 
 /**
  * A link that leaves the workspace opens a new tab, which an installed app
- * hands to the browser; same-origin links keep routing inside the app.
+ * hands to the browser; same-origin links keep routing inside the app. The
+ * host decides which links leave: in the native app only `https:` ones, which
+ * the system browser opens (`AppHost.guardLinks`).
  */
-function isExternalHref(href: string | undefined): boolean {
-  if (!href) return false
-  try {
-    const url = new URL(href, window.location.href)
-    return (
-      /^https?:$/u.test(url.protocol) && url.origin !== window.location.origin
-    )
-  } catch {
-    return false
-  }
-}
+const isExternalHref = (href: string | undefined) =>
+  currentHost().isExternalLink(href)
 
 /**
  * A table takes one direction from its first strong text, so its columns,

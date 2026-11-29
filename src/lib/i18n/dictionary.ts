@@ -350,4 +350,60 @@ export type Dictionary = {
     selectedAgent: string
     skipToConversation: string
   }
+  /**
+   * The native app's own screens: the server address screen, a launch that
+   * could not reach the stored address, the address in settings, and "update
+   * the app". `errors` has one message per `ConnectErrorCode`
+   * (`src/host/shell-contract.ts`); the shell's detail shows only beneath it.
+   */
+  nativeApp: {
+    address: {
+      title: string
+      body: string
+      label: string
+      placeholder: string
+      submit: string
+      checking: string
+      details: string
+    }
+    errors: {
+      invalid_address: string
+      unreachable: string
+      invalid_config: string
+      redirect_refused: string
+      wrong_host: string
+      gateway_error: string
+      restart_required: string
+      shell_error: string
+    }
+    launch: {
+      title: string
+      waiting: string
+      retry: string
+      change: string
+    }
+    settings: {
+      /** The settings window: its title, and what it says with no address stored. */
+      title: string
+      noAddress: string
+      general: string
+      address: string
+      language: string
+      heading: string
+      /** `{origin}` is substituted. */
+      current: string
+      change: string
+      confirm: string
+      confirmAction: string
+      cancel: string
+      restartRequired: string
+      forgetFailed: string
+    }
+    update: {
+      title: string
+      body: string
+      /** `{version}` is substituted. */
+      version: string
+    }
+  }
 }

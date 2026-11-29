@@ -239,7 +239,8 @@ html[lang="he"] {
    an ordinary tab wherever the feature is unknown. `fullscreen` is excluded
    because a browser tab at F11 reports it too. This must stay after `.dark` so
    the shadow reset wins in both themes. */
-@media (display-mode: standalone), (display-mode: minimal-ui),
+@media (display-mode: standalone),
+  (display-mode: minimal-ui),
   (display-mode: window-controls-overlay) {
   :root {
     --workspace-shell-gutter: 0rem;
@@ -247,6 +248,23 @@ html[lang="he"] {
     --workspace-shell-radius: 0;
     --workspace-shell-shadow: none;
   }
+}
+
+/* The native app (`data-app`, set by the host module): its window is the
+   frame, as for an installed window above. On macOS the window has no title
+   bar of its own and its buttons sit over the page's top left corner; the
+   workspace keeps that corner clear (`workspace-shell.module.css`). In full
+   screen macOS hides the buttons, and the room goes back. */
+:root[data-app] {
+  --workspace-shell-gutter: 0rem;
+  --workspace-shell-border-width: 0;
+  --workspace-shell-radius: 0;
+  --workspace-shell-shadow: none;
+}
+
+:root[data-app="macos"]:not([data-app-fullscreen], [data-app-window]) {
+  --app-window-buttons: 5.25rem;
+  --app-window-buttons-clearance: 2.25rem;
 }
 
 @media (pointer: coarse) {

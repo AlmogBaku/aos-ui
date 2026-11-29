@@ -1,0 +1,782 @@
+//! The deployment address: connect, launch restore, and the socket rule.
+//!
+//! The shell, not the page, owns the address (ALM-109 decision 4). `connect`
+//! parses a strict https origin, makes the two validation requests itself
+//! (the deployment's `/runtime-config.json`, then one gateway read), and only
+//! when both succeed grants the http plugin that origin and stores it.
+//!
+//! Everything here is generic over [`Fetch`] (one HTTP GET, no redirects
+//! followed) and [`Host`] (grant, persist, remember), so the outcome logic is
+//! tested with fakes and no running app. `shell.rs` supplies the real ones.
+
+use std::future::Future;
+
+use serde::Serialize;
+use url::Url;
+
+use crate::address;
+
+/// `/runtime-config.json`, served by the aos-ui web server on the deployment.
+pub const RUNTIME_CONFIG_PATH: &str = "/runtime-config.json";
+/// The gateway read: `HgwRemoteClient.runtimeInfo()` (`GET /api/v1/runtime`
+/// with `accept: application/json`), the client's cheapest GET with no
+/// Session or Agent argument (`@harness-gw/sdk` `dist/client/index.js`).
+pub const GATEWAY_READ_PATH: &str = "/api/v1/runtime";
+/// Same-origin redirects followed before giving up.
+pub const MAX_REDIRECTS: usize = 5;
+/// Response size limits for the two validation reads.
+pub const CONFIG_LIMIT: usize = 64 * 1024;
+pub const GATEWAY_LIMIT: usize = 1024 * 1024;
+
+/// `ConnectErrorCode` in `src/host/shell-contract.ts`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectErrorCode {
+    InvalidAddress,
+    Unreachable,
+    InvalidConfig,
+    RedirectRefused,
+    WrongHost,
+    GatewayError,
+    RestartRequired,
+    ShellError,
+}
+
+/// `ConnectError` in `src/host/shell-contract.ts`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ConnectError {
+    pub code: ConnectErrorCode,
+    pub detail: String,
+}
+
+impl ConnectError {
+    pub fn new(code: ConnectErrorCode, detail: impl Into<String>) -> Self {
+        Self {
+            code,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// `ConnectResult` in `src/host/shell-contract.ts`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectResult {
+    pub origin: String,
+    pub runtime_config: String,
+}
+
+
+/// One response, as the shell's client saw it. Redirects are never followed by
+/// the client; [`get_on_origin`] decides.
+#[derive(Clone, Debug)]
+pub struct Response {
+    pub status: u16,
+    pub location: Option<String>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+pub enum FetchFailure {
+    /// DNS, TCP or TLS failure, or a timeout.
+    Unreachable(String),
+    /// The body exceeded the limit given to [`Fetch::get`].
+    TooLarge,
+}
+
+/// One HTTPS GET with `accept: application/json`, no `Origin` header, no
+/// cookies, and no redirect followed.
+pub trait Fetch: Sync {
+    fn get(
+        &self,
+        url: &Url,
+        limit: usize,
+    ) -> impl Future<Output = Result<Response, FetchFailure>> + Send;
+}
+
+/// What the shell knows about the address in this process.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AddressState {
+    /// The stored origin (memory copy of the stored file).
+    pub stored: Option<String>,
+    /// Every origin granted to the http plugin in this process. A runtime
+    /// capability cannot be removed, so this only grows; a restart clears it.
+    pub granted: Vec<String>,
+    /// `forget_address` ran and the process has not restarted (iOS).
+    pub forgotten: bool,
+}
+
+impl AddressState {
+    /// The stored origin as reported to the page: none once forgotten.
+    pub fn reported_origin(&self) -> Option<&str> {
+        if self.forgotten {
+            None
+        } else {
+            self.stored.as_deref()
+        }
+    }
+
+    /// Connecting to `origin` must not leave two origins granted in one
+    /// process (decision 5: a change of address goes through a restart).
+    pub fn may_connect(&self, origin: &str) -> Result<(), ConnectError> {
+        if self.forgotten {
+            return Err(ConnectError::new(
+                ConnectErrorCode::RestartRequired,
+                "the address was forgotten; reopen the app first".to_string(),
+            ));
+        }
+        if self.granted.iter().any(|g| g != origin) {
+            return Err(ConnectError::new(
+                ConnectErrorCode::RestartRequired,
+                "another address is granted in this run".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The socket URL `requested`, when it is `wss://` on exactly the stored
+    /// host and port; refused while nothing is stored or after a forget.
+    pub fn socket_url(&self, requested: &str) -> Result<Url, String> {
+        let stored = self
+            .reported_origin()
+            .ok_or("no deployment address is stored")?;
+        address::socket_target(stored, requested)
+    }
+}
+
+/// The shell's side effects, behind a trait so tests can watch them.
+pub trait Host: Sync {
+    fn state(&self) -> AddressState;
+    /// Grants the http plugin `origin` and records it in `granted`.
+    fn grant(&self, origin: &str) -> Result<(), String>;
+    /// Writes the stored-address file.
+    fn persist(&self, origin: &str) -> Result<(), String>;
+    /// Sets the in-memory stored origin.
+    fn remember(&self, origin: &str);
+}
+
+fn shell_failure(detail: String) -> ConnectError {
+    ConnectError::new(ConnectErrorCode::ShellError, detail)
+}
+
+/// The full connect: parse, refuse a second origin, validate, then grant,
+/// persist and remember. Any refusal leaves nothing granted and nothing
+/// stored. The caller serialises calls (one connect at a time).
+pub async fn connect<F: Fetch, H: Host>(
+    address: &str,
+    fetch: &F,
+    host: &H,
+) -> Result<ConnectResult, ConnectError> {
+    let origin = address::parse_strict_https_origin(address)
+        .map_err(|detail| ConnectError::new(ConnectErrorCode::InvalidAddress, detail))?;
+    host.state().may_connect(&origin)?;
+    let runtime_config = validate(fetch, &origin).await?;
+    host.grant(&origin).map_err(shell_failure)?;
+    host.persist(&origin).map_err(shell_failure)?;
+    host.remember(&origin);
+    Ok(ConnectResult {
+        origin,
+        runtime_config,
+    })
+}
+
+/// The two validation reads, in order. Returns the runtime config text.
+pub async fn validate<F: Fetch>(fetch: &F, origin: &str) -> Result<String, ConnectError> {
+    let runtime_config = fetch_runtime_config(fetch, origin).await?;
+    check_gateway(fetch, origin).await?;
+    Ok(runtime_config)
+}
+
+fn origin_url(origin: &str) -> Result<Url, ConnectError> {
+    Url::parse(origin).map_err(|e| ConnectError::new(ConnectErrorCode::InvalidAddress, e.to_string()))
+}
+
+fn is_redirect(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
+/// GETs `path` on `origin`, following redirects only while they stay on
+/// exactly that origin. A redirect anywhere else is refused, not followed.
+async fn get_on_origin<F: Fetch>(
+    fetch: &F,
+    origin: &str,
+    path: &str,
+    limit: usize,
+    too_large: ConnectErrorCode,
+) -> Result<Response, ConnectError> {
+    let origin = origin_url(origin)?;
+    let mut url = origin
+        .join(path)
+        .map_err(|e| ConnectError::new(ConnectErrorCode::InvalidAddress, e.to_string()))?;
+    for _ in 0..=MAX_REDIRECTS {
+        let response = match fetch.get(&url, limit).await {
+            Ok(response) => response,
+            Err(FetchFailure::Unreachable(detail)) => {
+                return Err(ConnectError::new(ConnectErrorCode::Unreachable, detail))
+            }
+            Err(FetchFailure::TooLarge) => {
+                return Err(ConnectError::new(
+                    too_large,
+                    format!("{path}: response larger than {limit} bytes"),
+                ))
+            }
+        };
+        let location = match (&response.location, is_redirect(response.status)) {
+            (Some(location), true) => location.clone(),
+            _ => return Ok(response),
+        };
+        let next = url.join(&location).map_err(|_| {
+            ConnectError::new(
+                ConnectErrorCode::RedirectRefused,
+                format!("{path}: unreadable redirect location"),
+            )
+        })?;
+        if !address::same_origin(&origin, &next) {
+            return Err(ConnectError::new(
+                ConnectErrorCode::RedirectRefused,
+                format!(
+                    "{path}: HTTP {} to another origin ({})",
+                    response.status,
+                    next.origin().ascii_serialization()
+                ),
+            ));
+        }
+        url = next;
+    }
+    Err(ConnectError::new(
+        ConnectErrorCode::RedirectRefused,
+        format!("{path}: more than {MAX_REDIRECTS} redirects"),
+    ))
+}
+
+/// Fetches and validates `/runtime-config.json`; returns its text.
+pub async fn fetch_runtime_config<F: Fetch>(
+    fetch: &F,
+    origin: &str,
+) -> Result<String, ConnectError> {
+    let response = get_on_origin(
+        fetch,
+        origin,
+        RUNTIME_CONFIG_PATH,
+        CONFIG_LIMIT,
+        ConnectErrorCode::InvalidConfig,
+    )
+    .await?;
+    match response.status {
+        // Caddy answers 421 to a host it does not serve (deploy/Caddyfile).
+        421 => Err(ConnectError::new(ConnectErrorCode::WrongHost, "runtime config: HTTP 421")),
+        200..=299 => validate_runtime_config(&response.body)
+            .map_err(|detail| ConnectError::new(ConnectErrorCode::InvalidConfig, detail)),
+        status => Err(ConnectError::new(
+            ConnectErrorCode::InvalidConfig,
+            format!("runtime config: HTTP {status}"),
+        )),
+    }
+}
+
+/// The gateway read. Success is a 2xx JSON object; 421 is the gateway's
+/// "this host is not my public origin".
+pub async fn check_gateway<F: Fetch>(fetch: &F, origin: &str) -> Result<(), ConnectError> {
+    let response = get_on_origin(
+        fetch,
+        origin,
+        GATEWAY_READ_PATH,
+        GATEWAY_LIMIT,
+        ConnectErrorCode::GatewayError,
+    )
+    .await?;
+    match response.status {
+        421 => Err(ConnectError::new(ConnectErrorCode::WrongHost, "gateway: HTTP 421")),
+        200..=299 => match serde_json::from_slice::<serde_json::Value>(&response.body) {
+            Ok(serde_json::Value::Object(_)) => Ok(()),
+            _ => Err(ConnectError::new(
+                ConnectErrorCode::GatewayError,
+                "gateway: the answer is not a JSON object",
+            )),
+        },
+        status => Err(ConnectError::new(
+            ConnectErrorCode::GatewayError,
+            format!("gateway: HTTP {status}"),
+        )),
+    }
+}
+
+/// The fields `publicConfigurationSchema` (`shared/runtime-config.ts`)
+/// allows; it is `.strict()`, so any other key makes the config invalid.
+const CONFIG_KEYS: &[&str] = &[
+    "mode",
+    "composerModelSelectorEnabled",
+    "composerContextEnabled",
+    "publicOrigins",
+    "mcpAppSandboxOrigin",
+    "mcpAppStableOrigins",
+    "buildId",
+];
+
+/// A runtime config this app can use: the operator surface's public config
+/// (`shared/runtime-config.ts`, `publicConfigurationSchema`) in `aos` mode.
+/// `fixture` mode has no gateway, and a guest-surface config (`surface`) is
+/// not the operator's. The origin values' own rules
+/// (`isMcpAppPolicyOrigin`, `stableOriginsOf`) are left to the UI, which
+/// parses the returned text with `parsePublicRuntimeConfiguration`.
+pub fn validate_runtime_config(body: &[u8]) -> Result<String, String> {
+    let text = std::str::from_utf8(body).map_err(|_| "runtime config is not UTF-8".to_string())?;
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|_| "runtime config is not JSON".to_string())?;
+    let object = value
+        .as_object()
+        .ok_or("runtime config is not a JSON object")?;
+    if let Some(key) = object.keys().find(|k| !CONFIG_KEYS.contains(&k.as_str())) {
+        return Err(format!("runtime config has an unknown field {key:?}"));
+    }
+    match object.get("mode").and_then(|m| m.as_str()) {
+        Some("aos") => {}
+        Some("fixture") => return Err("runtime config is in fixture mode, which has no gateway".into()),
+        _ => return Err("runtime config has no usable mode".into()),
+    }
+    for key in ["composerModelSelectorEnabled", "composerContextEnabled"] {
+        if object.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(format!("runtime config field {key} is not a boolean"));
+        }
+    }
+    for key in ["mcpAppSandboxOrigin", "mcpAppStableOrigins", "buildId"] {
+        if object.get(key).is_some_and(|v| !v.is_string()) {
+            return Err(format!("runtime config field {key} is not a string"));
+        }
+    }
+    if let Some(origins) = object.get("publicOrigins") {
+        let ok = origins
+            .as_array()
+            .is_some_and(|a| !a.is_empty() && a.iter().all(|o| o.is_string()));
+        if !ok {
+            return Err("runtime config field publicOrigins is not a list of origins".into());
+        }
+    }
+    Ok(text.to_string())
+}
+
+/// The stored-address file's body.
+pub fn stored_file_body(origin: &str) -> String {
+    serde_json::json!({ "origin": origin }).to_string()
+}
+
+/// The origin in a stored-address file, re-validated (the file lives outside
+/// the binary and could have been edited).
+pub fn parse_stored_file(text: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let origin = value.get("origin")?.as_str()?;
+    let canonical = address::parse_strict_https_origin(origin).ok()?;
+    (canonical == origin).then_some(canonical)
+}
+
+/// At launch: grant and remember the stored origin, if the file holds a valid
+/// one. Returns the origin restored.
+pub fn restore<H: Host>(host: &H, stored_file: Option<&str>) -> Option<String> {
+    let origin = parse_stored_file(stored_file?)?;
+    host.grant(&origin).ok()?;
+    host.remember(&origin);
+    Some(origin)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::HashMap, sync::Mutex};
+
+    const ORIGIN: &str = "https://gateway.example";
+    const CONFIG: &str = r#"{"mode":"aos","publicOrigins":["https://gateway.example","tauri://localhost"],"mcpAppSandboxOrigin":"https://sandbox.example","buildId":"b1"}"#;
+    const RUNTIME: &str = r#"{"runtime":{"id":"r","name":"R"},"status":"ready","capabilities":{}}"#;
+
+    fn ok(body: &str) -> Response {
+        Response {
+            status: 200,
+            location: None,
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
+    fn status(status: u16) -> Response {
+        Response {
+            status,
+            location: None,
+            body: Vec::new(),
+        }
+    }
+
+    fn redirect(to: &str) -> Response {
+        Response {
+            status: 302,
+            location: Some(to.into()),
+            body: Vec::new(),
+        }
+    }
+
+    /// Answers by full URL; anything unlisted is unreachable. Records calls.
+    #[derive(Default)]
+    struct FakeFetch {
+        answers: HashMap<String, Result<Response, FetchFailure>>,
+        calls: Mutex<Vec<String>>,
+    }
+
+    impl FakeFetch {
+        fn with(mut self, url: &str, answer: Result<Response, FetchFailure>) -> Self {
+            self.answers.insert(url.into(), answer);
+            self
+        }
+        fn healthy() -> Self {
+            Self::default()
+                .with("https://gateway.example/runtime-config.json", Ok(ok(CONFIG)))
+                .with("https://gateway.example/api/v1/runtime", Ok(ok(RUNTIME)))
+        }
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl Fetch for FakeFetch {
+        fn get(
+            &self,
+            url: &Url,
+            _limit: usize,
+        ) -> impl Future<Output = Result<Response, FetchFailure>> + Send {
+            self.calls.lock().unwrap().push(url.to_string());
+            let answer = self
+                .answers
+                .get(url.as_str())
+                .cloned()
+                .unwrap_or_else(|| Err(FetchFailure::Unreachable("no route".into())));
+            std::future::ready(answer)
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeHost {
+        state: Mutex<AddressState>,
+        persisted: Mutex<Option<String>>,
+        fail_grant: bool,
+        fail_persist: bool,
+    }
+
+    impl FakeHost {
+        fn granted(&self) -> Vec<String> {
+            self.state.lock().unwrap().granted.clone()
+        }
+        fn stored(&self) -> Option<String> {
+            self.state.lock().unwrap().stored.clone()
+        }
+        fn persisted(&self) -> Option<String> {
+            self.persisted.lock().unwrap().clone()
+        }
+        fn assert_untouched(&self) {
+            assert!(self.granted().is_empty(), "granted {:?}", self.granted());
+            assert_eq!(self.stored(), None, "stored");
+            assert_eq!(self.persisted(), None, "persisted");
+        }
+    }
+
+    impl Host for FakeHost {
+        fn state(&self) -> AddressState {
+            self.state.lock().unwrap().clone()
+        }
+        fn grant(&self, origin: &str) -> Result<(), String> {
+            if self.fail_grant {
+                return Err("grant failed".into());
+            }
+            self.state.lock().unwrap().granted.push(origin.into());
+            Ok(())
+        }
+        fn persist(&self, origin: &str) -> Result<(), String> {
+            if self.fail_persist {
+                return Err("disk full".into());
+            }
+            *self.persisted.lock().unwrap() = Some(origin.into());
+            Ok(())
+        }
+        fn remember(&self, origin: &str) {
+            self.state.lock().unwrap().stored = Some(origin.into());
+        }
+    }
+
+    fn run(address: &str, fetch: &FakeFetch, host: &FakeHost) -> Result<ConnectResult, ConnectError> {
+        tauri::async_runtime::block_on(connect(address, fetch, host))
+    }
+
+    fn code(result: Result<ConnectResult, ConnectError>) -> ConnectErrorCode {
+        result.expect_err("connect should refuse").code
+    }
+
+    #[test]
+    fn success_grants_and_stores_exactly_that_origin() {
+        let fetch = FakeFetch::healthy();
+        let host = FakeHost::default();
+        let result = run("https://GATEWAY.example/", &fetch, &host).unwrap();
+        assert_eq!(result.origin, ORIGIN);
+        assert_eq!(result.runtime_config, CONFIG);
+        assert_eq!(host.granted(), vec![ORIGIN.to_string()]);
+        assert_eq!(host.stored().as_deref(), Some(ORIGIN));
+        assert_eq!(host.persisted().as_deref(), Some(ORIGIN));
+        assert_eq!(
+            fetch.calls(),
+            vec![
+                "https://gateway.example/runtime-config.json",
+                "https://gateway.example/api/v1/runtime"
+            ]
+        );
+    }
+
+    #[test]
+    fn bad_addresses_store_and_grant_nothing_and_send_nothing() {
+        for address in [
+            "http://gateway.example",
+            "https://*",
+            "https://*.example",
+            "https://gateway.example/api",
+            "https://user:pw@gateway.example",
+            "https://user@gateway.example",
+            "gateway.example",
+        ] {
+            let fetch = FakeFetch::healthy();
+            let host = FakeHost::default();
+            assert_eq!(code(run(address, &fetch, &host)), ConnectErrorCode::InvalidAddress, "{address}");
+            host.assert_untouched();
+            assert!(fetch.calls().is_empty(), "{address} sent {:?}", fetch.calls());
+        }
+    }
+
+    #[test]
+    fn failed_validation_stores_and_grants_nothing() {
+        let config_url = "https://gateway.example/runtime-config.json";
+        let gateway_url = "https://gateway.example/api/v1/runtime";
+        let cases: Vec<(FakeFetch, ConnectErrorCode)> = vec![
+            (FakeFetch::default(), ConnectErrorCode::Unreachable),
+            (
+                FakeFetch::healthy().with(config_url, Err(FetchFailure::Unreachable("tls".into()))),
+                ConnectErrorCode::Unreachable,
+            ),
+            (FakeFetch::healthy().with(config_url, Ok(status(404))), ConnectErrorCode::InvalidConfig),
+            (FakeFetch::healthy().with(config_url, Ok(ok("<html>"))), ConnectErrorCode::InvalidConfig),
+            (
+                FakeFetch::healthy().with(config_url, Ok(ok(r#"{"mode":"fixture"}"#))),
+                ConnectErrorCode::InvalidConfig,
+            ),
+            (
+                FakeFetch::healthy().with(config_url, Ok(ok(r#"{"surface":"guest"}"#))),
+                ConnectErrorCode::InvalidConfig,
+            ),
+            (
+                FakeFetch::healthy().with(config_url, Err(FetchFailure::TooLarge)),
+                ConnectErrorCode::InvalidConfig,
+            ),
+            (FakeFetch::healthy().with(config_url, Ok(status(421))), ConnectErrorCode::WrongHost),
+            (FakeFetch::healthy().with(gateway_url, Ok(status(421))), ConnectErrorCode::WrongHost),
+            (FakeFetch::healthy().with(gateway_url, Ok(status(502))), ConnectErrorCode::GatewayError),
+            (FakeFetch::healthy().with(gateway_url, Ok(status(404))), ConnectErrorCode::GatewayError),
+            (FakeFetch::healthy().with(gateway_url, Ok(ok("ok"))), ConnectErrorCode::GatewayError),
+            (
+                FakeFetch::healthy().with(gateway_url, Err(FetchFailure::Unreachable("timeout".into()))),
+                ConnectErrorCode::Unreachable,
+            ),
+        ];
+        for (index, (fetch, expected)) in cases.into_iter().enumerate() {
+            let host = FakeHost::default();
+            assert_eq!(code(run(ORIGIN, &fetch, &host)), expected, "case {index}");
+            host.assert_untouched();
+        }
+    }
+
+    #[test]
+    fn gateway_error_names_the_status() {
+        let fetch = FakeFetch::healthy().with("https://gateway.example/api/v1/runtime", Ok(status(503)));
+        let error = run(ORIGIN, &fetch, &FakeHost::default()).unwrap_err();
+        assert_eq!(error.code, ConnectErrorCode::GatewayError);
+        assert!(error.detail.contains("503"), "{}", error.detail);
+    }
+
+    #[test]
+    fn cross_host_redirect_is_refused_not_followed() {
+        for (path, target) in [
+            ("/runtime-config.json", "https://other.example/runtime-config.json"),
+            ("/runtime-config.json", "http://gateway.example/runtime-config.json"),
+            ("/runtime-config.json", "https://gateway.example:8443/runtime-config.json"),
+            ("/runtime-config.json", "//other.example/x"),
+            ("/api/v1/runtime", "https://other.example/api/v1/runtime"),
+            ("/api/v1/runtime", "https://sub.gateway.example/api/v1/runtime"),
+        ] {
+            let fetch = FakeFetch::healthy()
+                .with(&format!("{ORIGIN}{path}"), Ok(redirect(target)))
+                // Would succeed if the shell followed the redirect.
+                .with(target, Ok(ok(CONFIG)));
+            let host = FakeHost::default();
+            assert_eq!(
+                code(run(ORIGIN, &fetch, &host)),
+                ConnectErrorCode::RedirectRefused,
+                "{path} -> {target}"
+            );
+            host.assert_untouched();
+            assert!(
+                !fetch.calls().iter().any(|c| !c.starts_with("https://gateway.example/")),
+                "followed {target}: {:?}",
+                fetch.calls()
+            );
+        }
+    }
+
+    #[test]
+    fn same_origin_redirect_is_followed_and_loops_end() {
+        let fetch = FakeFetch::healthy()
+            .with("https://gateway.example/runtime-config.json", Ok(redirect("/config/v2.json")))
+            .with("https://gateway.example/config/v2.json", Ok(ok(CONFIG)));
+        let host = FakeHost::default();
+        assert!(run(ORIGIN, &fetch, &host).is_ok());
+        assert_eq!(host.granted(), vec![ORIGIN.to_string()]);
+
+        let looping = FakeFetch::healthy().with(
+            "https://gateway.example/runtime-config.json",
+            Ok(redirect("/runtime-config.json")),
+        );
+        let host = FakeHost::default();
+        assert_eq!(code(run(ORIGIN, &looping, &host)), ConnectErrorCode::RedirectRefused);
+        host.assert_untouched();
+    }
+
+    #[test]
+    fn a_second_origin_in_one_run_is_refused() {
+        let fetch = FakeFetch::healthy();
+        let host = FakeHost::default();
+        host.state.lock().unwrap().granted.push("https://old.example".into());
+        let error = run(ORIGIN, &fetch, &host).unwrap_err();
+        assert_eq!(error.code, ConnectErrorCode::RestartRequired);
+        assert_eq!(host.granted(), vec!["https://old.example".to_string()]);
+        assert!(fetch.calls().is_empty());
+
+        // The same origin again re-validates (a retry after a launch error).
+        let host = FakeHost::default();
+        host.state.lock().unwrap().granted.push(ORIGIN.into());
+        assert!(run(ORIGIN, &fetch, &host).is_ok());
+    }
+
+    #[test]
+    fn after_forget_connect_is_refused_until_restart() {
+        let fetch = FakeFetch::healthy();
+        let host = FakeHost::default();
+        host.state.lock().unwrap().forgotten = true;
+        assert_eq!(code(run(ORIGIN, &fetch, &host)), ConnectErrorCode::RestartRequired);
+        host.assert_untouched();
+    }
+
+    #[test]
+    fn a_failed_grant_stores_nothing() {
+        let fetch = FakeFetch::healthy();
+        let host = FakeHost {
+            fail_grant: true,
+            ..FakeHost::default()
+        };
+        assert!(run(ORIGIN, &fetch, &host).is_err());
+        host.assert_untouched();
+
+        let host = FakeHost {
+            fail_persist: true,
+            ..FakeHost::default()
+        };
+        assert!(run(ORIGIN, &fetch, &host).is_err());
+        assert_eq!(host.stored(), None);
+    }
+
+    #[test]
+    fn socket_refuses_any_address_but_the_stored_one() {
+        let state = AddressState {
+            stored: Some("https://gateway.example:8443".into()),
+            granted: vec!["https://gateway.example:8443".into()],
+            forgotten: false,
+        };
+        assert!(state.socket_url("wss://gateway.example:8443/api/v1/acp").is_ok());
+        for bad in [
+            "wss://other.example:8443/api/v1/acp",
+            "wss://gateway.example/api/v1/acp",
+            "ws://gateway.example:8443/api/v1/acp",
+            "wss://gateway.example:8443@other.example/api/v1/acp",
+        ] {
+            assert!(state.socket_url(bad).is_err(), "accepted {bad}");
+        }
+
+        let nothing = AddressState::default();
+        assert!(nothing.socket_url("wss://gateway.example/api/v1/acp").is_err());
+
+        let forgotten = AddressState {
+            forgotten: true,
+            ..state
+        };
+        assert!(forgotten.socket_url("wss://gateway.example:8443/api/v1/acp").is_err());
+        assert_eq!(forgotten.reported_origin(), None);
+    }
+
+    #[test]
+    fn runtime_config_rules() {
+        assert!(validate_runtime_config(CONFIG.as_bytes()).is_ok());
+        assert!(validate_runtime_config(br#"{"mode":"aos"}"#).is_ok());
+        for bad in [
+            &b""[..],
+            b"[]",
+            b"null",
+            br#"{"mode":"aos","providerKey":"x"}"#,
+            br#"{"mode":"other"}"#,
+            br#"{"composerContextEnabled":true}"#,
+            br#"{"mode":"aos","composerContextEnabled":"yes"}"#,
+            br#"{"mode":"aos","publicOrigins":[]}"#,
+            br#"{"mode":"aos","publicOrigins":"https://gateway.example"}"#,
+            br#"{"mode":"aos","buildId":7}"#,
+            br#"{"status":"unavailable","reason":"invalid-public-config"}"#,
+            b"\xff\xfe",
+        ] {
+            assert!(validate_runtime_config(bad).is_err(), "accepted {:?}", String::from_utf8_lossy(bad));
+        }
+    }
+
+    #[test]
+    fn restore_grants_only_a_valid_stored_origin() {
+        let host = FakeHost::default();
+        assert_eq!(restore(&host, Some(&stored_file_body(ORIGIN))).as_deref(), Some(ORIGIN));
+        assert_eq!(host.granted(), vec![ORIGIN.to_string()]);
+        assert_eq!(host.stored().as_deref(), Some(ORIGIN));
+
+        for bad in [
+            None,
+            Some("not json"),
+            Some(r#"{"origin":"https://*"}"#),
+            Some(r#"{"origin":"http://gateway.example"}"#),
+            Some(r#"{"origin":"https://gateway.example/"}"#),
+            Some(r#"{"origin":"https://gateway.example/path"}"#),
+            Some(r#"{"other":"https://gateway.example"}"#),
+        ] {
+            let host = FakeHost::default();
+            assert_eq!(restore(&host, bad), None, "{bad:?}");
+            assert!(host.granted().is_empty());
+            assert_eq!(host.stored(), None);
+        }
+    }
+
+    #[test]
+    fn error_codes_serialize_as_the_contract_spells_them() {
+        let codes = [
+            (ConnectErrorCode::InvalidAddress, "invalid_address"),
+            (ConnectErrorCode::Unreachable, "unreachable"),
+            (ConnectErrorCode::InvalidConfig, "invalid_config"),
+            (ConnectErrorCode::RedirectRefused, "redirect_refused"),
+            (ConnectErrorCode::WrongHost, "wrong_host"),
+            (ConnectErrorCode::GatewayError, "gateway_error"),
+            (ConnectErrorCode::RestartRequired, "restart_required"),
+            (ConnectErrorCode::ShellError, "shell_error"),
+        ];
+        for (code, text) in codes {
+            assert_eq!(serde_json::to_value(code).unwrap(), serde_json::json!(text));
+        }
+        let result = ConnectResult {
+            origin: ORIGIN.into(),
+            runtime_config: "{}".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            serde_json::json!({ "origin": ORIGIN, "runtimeConfig": "{}" })
+        );
+    }
+}

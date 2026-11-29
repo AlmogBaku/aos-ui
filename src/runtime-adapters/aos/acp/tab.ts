@@ -6,6 +6,8 @@ import {
   type PageSignals,
 } from "@harness-gw/sdk"
 
+import { currentHost } from "@/host"
+
 import { reloadForServedBuild, watchServedBuild } from "./build-check"
 
 /** Whether this tab asked for debug lines with `?debug=acp`. */
@@ -60,11 +62,15 @@ async function servedBuild() {
   return typeof buildId === "string" ? buildId : undefined
 }
 
-/** Reloads this tab when a reconnect or a return finds a newer build served. */
+/**
+ * Reloads this tab when a reconnect or a return finds a newer build served;
+ * never in the app, whose page has no server to ask.
+ */
 export function watchTabBuild(connection: AcpConnection) {
   return watchServedBuild({
     connection,
     page: tabPage,
+    inApp: currentHost().kind === "app",
     check: () => {
       void servedBuild().then(
         (served) =>

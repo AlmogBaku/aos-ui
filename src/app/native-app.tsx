@@ -1,0 +1,195 @@
+import { useEffect, useState } from "react"
+import { useNavigate } from "react-router"
+import { useTheme } from "next-themes"
+
+import { ThemeProvider } from "@/components/theme-provider"
+import { DocumentLocale } from "@/components/document-locale"
+import {
+  currentHost,
+  onLocaleAnnounced,
+  onThemeAnnounced,
+  startAppHost,
+  type AppHost,
+  type ConnectError,
+  type ConnectResult,
+} from "@/host"
+import { setPreferredLocale } from "@/lib/i18n/client"
+import type { Locale } from "@/lib/i18n/config"
+import type { Dictionary } from "@/lib/i18n/dictionary"
+import type { ApplicationConfiguration } from "@shared/runtime-config"
+
+import { NativeScreen } from "./native-screen"
+import {
+  LaunchFailureScreen,
+  LaunchWaitingScreen,
+  ServerAddressScreen,
+} from "./server-address-screen"
+
+/**
+ * Everything the native app shows before its workspace, loaded only inside
+ * the app: a browser's first chunks carry none of it.
+ */
+
+const invalidConfig: ApplicationConfiguration = {
+  status: "unavailable",
+  reason: "invalid-public-config",
+}
+
+/**
+ * The runtime configuration the shell fetched from the deployment, as JSON
+ * text. The app never shows the guest lane, so a guest configuration is no
+ * configuration it can use.
+ */
+async function appRuntimeConfiguration(
+  text: string
+): Promise<ApplicationConfiguration> {
+  try {
+    const { parsePublicApplicationConfiguration } =
+      await import("@shared/runtime-config")
+    const config = parsePublicApplicationConfiguration(JSON.parse(text))
+    return "surface" in config ? invalidConfig : config
+  } catch {
+    return invalidConfig
+  }
+}
+
+/** Where the app stands before its workspace can load. */
+type AppStage =
+  | { stage: "starting" }
+  | { stage: "address" }
+  | { stage: "launch-failed"; origin: string; error: ConnectError }
+  | { stage: "restart-required" }
+
+/** The stage a freshly started app host is at; none once it can load. */
+function launchStage(host: AppHost): AppStage | undefined {
+  const origin = host.deploymentOrigin()
+  if (origin === null) return { stage: "address" }
+  const { runtimeConfig, launchError } = host.launch()
+  if (runtimeConfig !== null) return undefined
+  return {
+    stage: "launch-failed",
+    origin,
+    error: launchError ?? { code: "shell_error", detail: "" },
+  }
+}
+
+/**
+ * The app's start: the shell's status, then the server address screen while
+ * no address is stored, the launch failure while the stored one did not
+ * answer, and `onReady` with the deployment's configuration once it did. No
+ * request leaves for a relative URL: the shell fetched the configuration.
+ */
+export function NativeAppStart({
+  locale,
+  dictionary,
+  onReady,
+}: {
+  locale: Locale
+  dictionary: Dictionary
+  onReady: (config: ApplicationConfiguration) => void
+}) {
+  const [stage, setStage] = useState<AppStage>({ stage: "starting" })
+  // The started host lives in state: read during render it is the browser's
+  // until the shell answered, and the compiler keeps a render's first answer.
+  const [host, setHost] = useState<AppHost>()
+
+  useEffect(() => {
+    let active = true
+    void startAppHost().then(
+      async (appHost) => {
+        if (active) setHost(appHost)
+        const next = launchStage(appHost)
+        if (next) {
+          if (active) setStage(next)
+          return
+        }
+        const config = await appRuntimeConfiguration(
+          appHost.launch().runtimeConfig ?? ""
+        )
+        if (active) onReady(config)
+      },
+      () => {
+        if (active) onReady(invalidConfig)
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [onReady])
+
+  const connected = (result: ConnectResult) => {
+    void appRuntimeConfiguration(result.runtimeConfig).then(onReady)
+  }
+  const connect = (address: string) =>
+    host
+      ? host.connect(address)
+      : Promise.reject(new Error("The app has not started"))
+  const changeAddress = () => {
+    if (!host) return
+    setStage({ stage: "starting" })
+    host.forget().then(
+      (result) => {
+        // "restarting": the app is going away.
+        if (result === "restart_required")
+          setStage({ stage: "restart-required" })
+      },
+      () => setStage({ stage: "restart-required" })
+    )
+  }
+
+  return (
+    <ThemeProvider>
+      <DocumentLocale locale={locale} />
+      {stage.stage === "starting" ? (
+        <LaunchWaitingScreen locale={locale} dictionary={dictionary} />
+      ) : stage.stage === "address" ? (
+        <ServerAddressScreen
+          locale={locale}
+          dictionary={dictionary}
+          connect={connect}
+          onConnected={connected}
+        />
+      ) : stage.stage === "launch-failed" ? (
+        <LaunchFailureScreen
+          locale={locale}
+          dictionary={dictionary}
+          origin={stage.origin}
+          error={stage.error}
+          connect={connect}
+          onConnected={connected}
+          onChangeAddress={changeAddress}
+        />
+      ) : (
+        <NativeScreen
+          locale={locale}
+          title={dictionary.nativeApp.settings.restartRequired}
+        >
+          {null}
+        </NativeScreen>
+      )}
+    </ThemeProvider>
+  )
+}
+
+/**
+ * In the app: hands each custom-scheme link to the router, and keeps every
+ * other link click from taking the window off the app.
+ */
+export function AppLinks() {
+  const navigate = useNavigate()
+  const { setTheme } = useTheme()
+  // The theme and language are chosen in the settings window, which is another web view.
+  useEffect(() => onThemeAnnounced(setTheme), [setTheme])
+  useEffect(() => onLocaleAnnounced(setPreferredLocale), [])
+  useEffect(() => {
+    const host = currentHost()
+    if (host.kind !== "app") return
+    const stopGuard = host.guardLinks(document)
+    const stopLinks = host.listenForLinks((pathname) => void navigate(pathname))
+    return () => {
+      stopGuard()
+      stopLinks()
+    }
+  }, [navigate])
+  return null
+}

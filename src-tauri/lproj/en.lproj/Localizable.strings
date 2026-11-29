@@ -1,0 +1,12 @@
+/* Closed-app notification text (English), looked up by the APNs loc-key.
+   PLACEHOLDERS: the Notifications lane owns the final keys, argument order
+   and text shapes. One key pair per notification category
+   (PushCategory: input, failure, completion); the titles mirror
+   `activity.needsInput`, `activity.turnFailed` and `activity.turnFinished`
+   in src/lib/i18n/dictionaries/en.ts. */
+"push.input.title" = "Needs your input";
+"push.input.body" = "%1$@";
+"push.failure.title" = "Turn failed";
+"push.failure.body" = "%1$@";
+"push.completion.title" = "Finished";
+"push.completion.body" = "%1$@";

@@ -1,0 +1,70 @@
+//! aos-ui native shell (ALM-109): the bundled UI in one window, plus the
+//! commands of `src/host/shell-contract.ts`.
+//!
+//! The shell owns the deployment address. The page has no static http scope:
+//! `connect` grants the http plugin exactly the validated origin at run time.
+//! The page never gets the websocket plugin; `socket_open` is its only way to a
+//! socket and dials only the stored host and port. The page gets no fs,
+//! dialog, shell, process or notification permission
+//! (`capabilities/main.json`).
+
+mod address;
+mod connect;
+#[cfg(desktop)]
+mod menu;
+mod save;
+mod shell;
+mod socket;
+
+/// The workspace window. The settings window (`menu.rs`) has its own
+/// capability and none of this one's.
+pub(crate) const MAIN_WINDOW: &str = "main";
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // reqwest (rustls) and tokio-tungstenite both need a process-wide rustls
+    // provider; ring is the one the websocket plugin installs.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
+    tauri::Builder::default()
+        .manage(shell::Shell::default())
+        .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_opener::init())
+        // For the shell's own save dialog and write; no page permission.
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        // Registered for the Notifications lane; no page permission yet.
+        .plugin(tauri_plugin_notifications::init())
+        // Debug builds only: one line per page load, scheme and host only
+        // (the app page is tauri://localhost), so a build can be checked
+        // without the Web Inspector.
+        .on_page_load(|_webview, payload| {
+            if cfg!(debug_assertions) {
+                let url = payload.url();
+                eprintln!(
+                    "aos-ui shell: page load {:?} {}://{}",
+                    payload.event(),
+                    url.scheme(),
+                    url.host_str().unwrap_or_default()
+                );
+            }
+        })
+        .setup(|app| {
+            shell::restore_at_launch(app.handle());
+            #[cfg(desktop)]
+            menu::install(app.handle())?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            shell::shell_status,
+            shell::connect,
+            shell::forget_address,
+            socket::socket_open,
+            socket::socket_send,
+            socket::socket_close,
+            save::save_file,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running the aos-ui shell");
+}

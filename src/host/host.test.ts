@@ -1,0 +1,364 @@
+import {
+  agent,
+  methods,
+} from "@agentclientprotocol/sdk/experimental/v2/unstable"
+import { createAcpConnection, acpSocketUrl } from "@harness-gw/sdk"
+import {
+  HGW_ACP_PATH,
+  HGW_EXTENSION_VERSION,
+  HGW_META_KEY,
+} from "@harness-gw/sdk/protocol"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { DEPLOYMENT, fakeShell, shellStatus } from "./fake-shell.test-helpers"
+import {
+  createAppHost,
+  currentHost,
+  isAppPage,
+  saveFileHeaders,
+  setHostForTesting,
+  startAppHost,
+} from "./host"
+
+afterEach(() => setHostForTesting(undefined))
+
+/** A gateway that answers the ACP handshake, and nothing else. */
+const gatewayAgent = () =>
+  agent({ name: "fake-gateway" }).onRequest(methods.agent.initialize, () => ({
+    protocolVersion: 2,
+    info: { name: "harness-gw", version: "1" },
+    _meta: {
+      [HGW_META_KEY]: {
+        version: HGW_EXTENSION_VERSION,
+        role: "operator",
+        extensions: {
+          steer: true,
+          rewind: true,
+          composerPrefill: true,
+          agents: true,
+          invalidation: true,
+          activity: true,
+          readState: true,
+          focus: true,
+          guestProjection: false,
+        },
+      },
+    },
+  }))
+
+describe("outside the app", () => {
+  it("answers as the browser, for a page that is not the app's", () => {
+    expect(isAppPage()).toBe(false)
+    const host = currentHost()
+    expect(host.kind).toBe("browser")
+    expect(host.deploymentOrigin()).toBe(window.location.origin)
+  })
+
+  it.each([
+    ["https://docs.example/page", true],
+    ["http://docs.example/page", true],
+    [`${window.location.origin}/agent/session`, false],
+    ["/agent/session", false],
+    ["mailto:someone@example.com", false],
+    [undefined, false],
+  ])(
+    "treats %s as external: %s, as the browser always did",
+    (href, external) => {
+      expect(currentHost().isExternalLink(href)).toBe(external)
+    }
+  )
+
+  it.each([
+    [{ origin: "tauri://localhost" }, {}, true],
+    [{ origin: "tauri://localhost" }, undefined, false],
+    [{ origin: "https://gateway.example" }, {}, false],
+    [{ origin: "tauri://evil" }, {}, false],
+  ])(
+    "knows the app's page only by its origin and the Tauri bridge (%o, %o)",
+    (location, internals, app) => {
+      const scope = {
+        location,
+        ...(internals ? { __TAURI_INTERNALS__: internals } : {}),
+      } as unknown as typeof globalThis
+      expect(isAppPage(scope)).toBe(app)
+    }
+  )
+})
+
+describe("the app host", () => {
+  it("is what every caller gets once started", async () => {
+    const shell = fakeShell()
+    const host = await startAppHost(shell.bridge)
+    expect(currentHost()).toBe(host)
+    expect(host.deploymentOrigin()).toBe(DEPLOYMENT)
+    expect(host.launch().runtimeConfig).toBe('{"mode":"aos"}')
+  })
+
+  it("sends every deployment request through the http plugin, on the stored origin, with no Origin", async () => {
+    const shell = fakeShell()
+    const host = createAppHost(shell.bridge, shellStatus())
+
+    await host.fetcher()("/api/v1/runtime", {
+      headers: { accept: "application/json" },
+    })
+    expect(shell.fetches).toHaveLength(1)
+    const [{ url, init }] = shell.fetches
+    expect(url).toBe(`${DEPLOYMENT}/api/v1/runtime`)
+    const headers = new Headers(init?.headers)
+    expect(headers.get("origin")).toBe("")
+    expect(headers.get("accept")).toBe("application/json")
+  })
+
+  it.each([
+    "https://other.example/api/v1/runtime",
+    "http://gateway.example/api/v1/runtime",
+    "https://user@gateway.example/api/v1/runtime",
+  ])("refuses a request to %s before it reaches the plugin", async (url) => {
+    const shell = fakeShell()
+    const host = createAppHost(shell.bridge, shellStatus())
+    await expect(host.fetcher()(url)).rejects.toThrow(TypeError)
+    expect(shell.fetches).toEqual([])
+  })
+
+  it("stores the address the shell accepted, and nothing when it refuses", async () => {
+    const refusing = fakeShell({
+      status: shellStatus({ storedOrigin: null, runtimeConfig: null }),
+      connect: async () => {
+        throw { code: "wrong_host", detail: "421" }
+      },
+    })
+    const refused = createAppHost(
+      refusing.bridge,
+      shellStatus({ storedOrigin: null, runtimeConfig: null })
+    )
+    await expect(refused.connect("https://gateway.example")).rejects.toEqual({
+      code: "wrong_host",
+      detail: "421",
+    })
+    expect(refused.deploymentOrigin()).toBeNull()
+
+    const accepting = fakeShell({
+      connect: async (address) => ({
+        origin: address,
+        runtimeConfig: '{"mode":"aos"}',
+      }),
+    })
+    const host = createAppHost(
+      accepting.bridge,
+      shellStatus({ storedOrigin: null, runtimeConfig: null })
+    )
+    await host.connect(DEPLOYMENT)
+    expect(host.deploymentOrigin()).toBe(DEPLOYMENT)
+    expect(accepting.calls.at(-1)).toMatchObject({
+      command: "connect",
+      args: { address: DEPLOYMENT },
+    })
+  })
+
+  it("reads a rejection that is no refusal of the shell's as shell_error", async () => {
+    const shell = fakeShell({
+      connect: async () => {
+        throw "command connect not found"
+      },
+    })
+    const host = createAppHost(shell.bridge, shellStatus())
+    await expect(host.connect(DEPLOYMENT)).rejects.toEqual({
+      code: "shell_error",
+      detail: "command connect not found",
+    })
+  })
+
+  it("asks for a restart, without asking the shell, to connect after forgetting", async () => {
+    const shell = fakeShell({ forget: async () => "restart_required" })
+    const host = createAppHost(shell.bridge, shellStatus())
+    await expect(host.forget()).resolves.toBe("restart_required")
+    expect(host.deploymentOrigin()).toBeNull()
+    await expect(host.connect(DEPLOYMENT)).rejects.toMatchObject({
+      code: "restart_required",
+    })
+    expect(shell.calls.map(({ command }) => command)).toEqual([
+      "forget_address",
+    ])
+  })
+})
+
+describe("the shell socket", () => {
+  function connectionThroughShell(shell: ReturnType<typeof fakeShell>) {
+    const host = createAppHost(shell.bridge, shellStatus())
+    return createAcpConnection({
+      url: acpSocketUrl(HGW_ACP_PATH, DEPLOYMENT),
+      socketConstructor: host.socketConstructor(),
+      clientInfo: { name: "aos-ui", version: "1" },
+    })
+  }
+
+  it("carries the SDK's connection: it opens, and the handshake round-trips", async () => {
+    const shell = fakeShell({ agent: gatewayAgent })
+    const connection = connectionThroughShell(shell)
+    connection.start()
+
+    await vi.waitFor(() => expect(connection.status).toBe("ready"))
+    expect(shell.opened).toEqual([`wss://gateway.example${HGW_ACP_PATH}`])
+    // The page's initialize went out as text, and the agent's answer came
+    // back as text: the status is ready only once both crossed the shell.
+    expect(JSON.parse(shell.sockets[0]!.sent[0]!)).toMatchObject({
+      method: "initialize",
+    })
+    connection.close()
+  })
+
+  it.each([
+    [1008, "closed"],
+    [1013, "capacity"],
+    [1001, "reconnecting"],
+  ] as const)(
+    "hands the SDK the server's close code %i unchanged, which it answers with %s",
+    async (code, status) => {
+      const shell = fakeShell({ agent: gatewayAgent })
+      const connection = connectionThroughShell(shell)
+      connection.start()
+      await vi.waitFor(() => expect(connection.status).toBe("ready"))
+
+      // The first status the close leads to: a reconnect may pass quickly.
+      const after: string[] = []
+      connection.subscribeStatus((next) => after.push(next))
+      shell.sockets[0]!.closeFromServer(code)
+      await vi.waitFor(() => expect(after[0]).toBe(status))
+      connection.close()
+    }
+  )
+
+  it("refuses to open a socket anywhere but the stored deployment", () => {
+    const shell = fakeShell()
+    const Socket = createAppHost(
+      shell.bridge,
+      shellStatus()
+    ).socketConstructor()
+    for (const url of [
+      "wss://other.example/api/v1/acp",
+      "ws://gateway.example/api/v1/acp",
+      "wss://gateway.example:8443/api/v1/acp",
+    ])
+      expect(() => new Socket(url)).toThrow(/Not a socket on the deployment/u)
+    expect(shell.opened).toEqual([])
+  })
+})
+
+describe("native links and saves", () => {
+  it("opens only https links in the system browser", () => {
+    const shell = fakeShell()
+    const host = createAppHost(shell.bridge, shellStatus())
+    expect(host.openExternal("https://docs.example/page")).toBe(true)
+    for (const url of [
+      "http://docs.example/page",
+      "javascript:alert(1)",
+      "file:///etc/hosts",
+      "aos:///agent/session",
+      "not a url",
+    ])
+      expect(host.openExternal(url)).toBe(false)
+    expect(shell.openedUrls).toEqual(["https://docs.example/page"])
+  })
+
+  it("saves a file only from the stored deployment, through the shell, under its encoded name", async () => {
+    const shell = fakeShell()
+    const host = createAppHost(shell.bridge, shellStatus())
+
+    for (const address of [
+      "https://other.example/api/v1/file",
+      "http://gateway.example/api/v1/file",
+      "data:text/plain,synthetic",
+    ])
+      await expect(host.saveDeploymentFile(address, "notes.txt")).resolves.toBe(
+        false
+      )
+    expect(shell.fetches).toEqual([])
+    expect(shell.calls).toEqual([])
+
+    await expect(
+      host.saveDeploymentFile(
+        `${DEPLOYMENT}/api/v1/file?pass=synthetic`,
+        "סיכום.txt"
+      )
+    ).resolves.toBe(true)
+    expect(shell.fetches.map(({ url }) => url)).toEqual([
+      `${DEPLOYMENT}/api/v1/file?pass=synthetic`,
+    ])
+    const [save] = shell.calls
+    expect(save?.command).toBe("save_file")
+    expect(new TextDecoder().decode(save?.args as Uint8Array)).toBe(
+      "synthetic file"
+    )
+    expect(save?.headers).toEqual(saveFileHeaders("סיכום.txt"))
+    expect(decodeURIComponent(save!.headers!["file-name"]!)).toBe("סיכום.txt")
+  })
+
+  it("follows a custom-scheme link only while an address is stored", async () => {
+    const stored = fakeShell()
+    stored.launchedWith(["aos:///agent-1/session-1"])
+    const navigate = vi.fn()
+    const stop = createAppHost(stored.bridge, shellStatus()).listenForLinks(
+      navigate
+    )
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/agent-1/session-1")
+    )
+    stored.openLink(
+      "aos://evil.example/agent-1/session-1",
+      "aos:///agent-2/session-2"
+    )
+    expect(navigate.mock.calls).toEqual([
+      ["/agent-1/session-1"],
+      ["/agent-2/session-2"],
+    ])
+    stop()
+
+    const unstored = fakeShell({
+      status: shellStatus({ storedOrigin: null, runtimeConfig: null }),
+    })
+    unstored.launchedWith(["aos:///agent-1/session-1"])
+    const ignored = vi.fn()
+    createAppHost(
+      unstored.bridge,
+      shellStatus({ storedOrigin: null, runtimeConfig: null })
+    ).listenForLinks(ignored)
+    await vi.waitFor(() => expect(unstored.calls).toEqual([]))
+    unstored.openLink("aos:///agent-2/session-2")
+    await Promise.resolve()
+    expect(ignored).not.toHaveBeenCalled()
+  })
+
+  it("keeps link clicks in the app: https ones open outside, every other external one goes nowhere", () => {
+    const shell = fakeShell()
+    const stop = createAppHost(shell.bridge, shellStatus()).guardLinks(document)
+    const click = (href: string, download = false) => {
+      const anchor = document.createElement("a")
+      anchor.href = href
+      if (download) anchor.download = "file.txt"
+      document.body.append(anchor)
+      let prevented = false
+      // Last in line: reads what the guard did, then stops jsdom navigating.
+      window.addEventListener(
+        "click",
+        (event) => {
+          prevented = event.defaultPrevented
+          event.preventDefault()
+        },
+        { once: true }
+      )
+      anchor.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      )
+      anchor.remove()
+      return prevented
+    }
+
+    expect(click("https://docs.example/page")).toBe(true)
+    expect(click("http://docs.example/page")).toBe(true)
+    expect(click("/agent-1/session-1")).toBe(false)
+    expect(click("https://docs.example/file.txt", true)).toBe(false)
+    expect(shell.openedUrls).toEqual(["https://docs.example/page"])
+    stop()
+    expect(click("https://docs.example/page")).toBe(false)
+  })
+})

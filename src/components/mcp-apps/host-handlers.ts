@@ -4,12 +4,24 @@
  */
 
 import type { McpAppFiles } from "@harness-gw/sdk/protocol"
+import { currentHost } from "@/host"
 import { presentationViews } from "@shared/presentation/views"
 import type { McpAppAdapter, McpAppTarget } from "@/runtime-adapters/contracts"
 
 type ContentBlock = { readonly type: string; readonly text?: unknown }
 
 type OpenWindow = (url: string, target: string, features: string) => unknown
+
+/**
+ * A new browsing context in a browser; in the app, the system browser, which
+ * takes `https:` links only.
+ */
+const openWindow: OpenWindow = (url, target, features) => {
+  const host = currentHost()
+  return host.kind === "app"
+    ? host.openExternal(url)
+    : window.open(url, target, features)
+}
 
 /**
  * A view may open a link only in a new, unrelated `https` browsing context.
@@ -20,7 +32,7 @@ export function openAppLink(
   url: string,
   {
     ownFile = false,
-    open = (...args) => window.open(...args),
+    open = openWindow,
   }: { ownFile?: boolean; open?: OpenWindow } = {}
 ): { isError?: true } {
   let parsed: URL
@@ -82,9 +94,17 @@ export function downloadName(name: string): string {
 
 /**
  * Saves one of the view's own files as a click on a link to it would. Only a
- * same-origin address can be saved under a name of the host's choosing.
+ * same-origin address can be saved under a name of the host's choosing; in
+ * the app, only one on the stored deployment origin, through the shell's save
+ * dialog.
  */
-export function saveAppFile(address: string, name: string): boolean {
+export async function saveAppFile(
+  address: string,
+  name: string
+): Promise<boolean> {
+  const host = currentHost()
+  if (host.kind === "app")
+    return host.saveDeploymentFile(address, downloadName(name) || "download")
   let url: URL
   try {
     url = new URL(address)
@@ -110,10 +130,11 @@ export async function saveShownFile(
 ) {
   const { addresses } = await adapter.renewFiles(target)
   const [address, ...others] = Object.values(addresses)
+  const base = currentHost().deploymentOrigin() ?? window.location.origin
   const saved =
     address !== undefined &&
     others.length === 0 &&
-    saveAppFile(new URL(address, window.location.origin).href, name)
+    (await saveAppFile(new URL(address, base).href, name))
   if (!saved) throw new Error("The view's file could not be saved")
 }
 

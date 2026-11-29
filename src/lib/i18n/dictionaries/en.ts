@@ -404,4 +404,61 @@ export const en = {
     createdHidden:
       "Agent created but hidden until an operator finishes its setup. Find it under Manage Agents.",
   },
+  nativeApp: {
+    address: {
+      title: "Connect to your AOS deployment",
+      body: "Enter the address you open AOS at in a browser. AOS checks the address before it saves it.",
+      label: "Deployment address",
+      placeholder: "https://agents.example.com",
+      submit: "Connect",
+      checking: "Checking the address…",
+      details: "Details",
+    },
+    errors: {
+      invalid_address:
+        "Enter an https:// address with a host name and, if needed, a port, and nothing else: no path, query, or user name.",
+      unreachable:
+        "AOS could not reach this address. Check the address, and that this device is on the network the deployment is on.",
+      invalid_config:
+        "This address answered, but not with an AOS runtime configuration. Check that it is the address AOS opens at in a browser.",
+      redirect_refused:
+        "This address redirects to another host, which AOS does not follow. Enter the address the deployment itself is served at.",
+      wrong_host:
+        "The gateway does not accept this address. Add it to the gateway's publicOrigin or allowedOrigins setting, then try again.",
+      gateway_error:
+        "The gateway answered with an error. Try again in a moment.",
+      restart_required:
+        "Close AOS and open it again before you connect to an address.",
+      shell_error:
+        "The app could not save the address. Close AOS, open it again, and try once more.",
+    },
+    launch: {
+      title: "AOS could not reach your deployment",
+      waiting: "Reaching your deployment…",
+      retry: "Try again",
+      change: "Change address",
+    },
+    settings: {
+      title: "Settings",
+      language: "Language",
+      general: "General",
+      address: "Server",
+      noAddress: "No deployment is connected.",
+      heading: "Deployment",
+      current: "Connected to {origin}",
+      change: "Change address",
+      confirm:
+        "AOS forgets this address and restarts, then asks for a new one.",
+      confirmAction: "Forget and restart",
+      cancel: "Cancel",
+      restartRequired:
+        "The address is cleared. Close AOS and open it again to enter a new address.",
+      forgetFailed: "The address could not be cleared. Try again.",
+    },
+    update: {
+      title: "Update the app",
+      body: "This app and your deployment speak different versions of AOS. Install the version of the app that matches your deployment, then open it again.",
+      version: "App version {version}",
+    },
+  },
 } satisfies Dictionary

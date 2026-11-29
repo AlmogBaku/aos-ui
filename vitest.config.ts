@@ -18,6 +18,7 @@ const domTests = [
   "src/components/mcp-apps/sandbox-relay.test.ts",
   "src/components/workspace/session-tab-undo.test.ts",
   "src/components/workspace/use-install-prompt.test.ts",
+  "src/host/host.test.ts",
   "src/lib/keyboard/foundation.test.ts",
   "src/lib/notifications/browser-platform.test.ts",
   "src/lib/notifications/push-subscription.test.ts",

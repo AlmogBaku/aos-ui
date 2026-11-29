@@ -20,6 +20,7 @@ import {
 } from "react"
 
 import { saveShownFile } from "@/components/mcp-apps/host-handlers"
+import { currentHost } from "@/host"
 import type { McpAppPipFailure } from "@/components/mcp-apps/mcp-app-card"
 import {
   useMcpAppHost,
@@ -209,6 +210,13 @@ export function ArtifactWorkspaceProvider({
           sessionId,
           signal: controller.signal,
         })
+        const host = currentHost()
+        if (host.kind === "app") {
+          // The shell's save dialog, which also says where the file went.
+          await host.saveFile(blob, artifact.filename)
+          downloadControllersRef.current.delete(controller)
+          return
+        }
         const url = URL.createObjectURL(blob)
         downloadUrlsRef.current.add(url)
         const anchor = document.createElement("a")

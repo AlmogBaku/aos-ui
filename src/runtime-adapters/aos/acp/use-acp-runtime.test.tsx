@@ -2,7 +2,7 @@ import {
   RequestError,
   type RequestPermissionResponse,
   type SessionUpdate,
-} from "@agentclientprotocol/sdk/experimental/v2"
+} from "@agentclientprotocol/sdk/experimental/v2/unstable"
 import { AssistantRuntimeProvider } from "@assistant-ui/react"
 import {
   act,
@@ -191,6 +191,7 @@ function createFakeConnection(
     cancel,
     setConfigOption: unused,
     deleteSession: unused,
+    closeSession: unused,
     updateSession: unused,
     steer: unused,
     focus: unused,

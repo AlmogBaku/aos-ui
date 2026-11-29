@@ -460,6 +460,12 @@ export default defineConfig(({ mode }) => {
     environment.AOS_UI_RUNTIME_MODE ??
     DEFAULT_RUNTIME_MODE
   ).replace(/[^a-zA-Z0-9_-]/g, "-")
+  // The native app's bundle (`bun run build:app`): served from inside the app
+  // under its own page policy, which lets the page fetch nothing of its own
+  // (`connect-src` has no `'self'`) and names no `font-src`. So no module
+  // preload polyfill (it fetches chunks), no asset inlined as a `data:` URL,
+  // and no `.br`/`.gz` copies, which only the web server serves.
+  const appBuild = environment.AOS_UI_APP_BUILD === "1"
   const originsAt = deploymentOriginsAt(environment)
   const originsOf: DeploymentOriginsOf = (request) =>
     originsAt(request.socket.localPort)
@@ -569,7 +575,7 @@ export default defineConfig(({ mode }) => {
           ],
         },
       }),
-      precompressPlugin(),
+      appBuild ? [] : precompressPlugin(),
     ],
     resolve: {
       alias: {
@@ -598,6 +604,9 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       chunkSizeWarningLimit: 650,
+      ...(appBuild
+        ? { assetsInlineLimit: 0, modulePreload: { polyfill: false } }
+        : {}),
     },
   }
 })

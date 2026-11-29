@@ -19,6 +19,8 @@ import { cn } from "@/lib/utils"
 import { ActivityRow, rowCopy } from "./activity-row"
 import { AttentionBadge } from "./attention-badge"
 import styles from "./activity.module.css"
+import { ServerAddressSettings } from "@/app/server-address-settings"
+import { currentHost } from "@/host"
 
 export type BrowserSettingsView = {
   status: BrowserPermission | "not-configured"
@@ -465,6 +467,22 @@ export function ActivitySettings({
           {copy.install}
         </Button>
       ) : null}
+      <AppServerAddress dictionary={dictionary} />
     </div>
+  )
+}
+
+/** In the iOS app only: the stored deployment address, and the way to change it. */
+function AppServerAddress({ dictionary }: { dictionary: Dictionary }) {
+  const host = currentHost()
+  const origin = host.kind === "app" ? host.deploymentOrigin() : null
+  // macOS has the settings window (menu bar); iOS has only this.
+  if (host.kind !== "app" || host.os !== "ios" || origin === null) return null
+  return (
+    <ServerAddressSettings
+      dictionary={dictionary}
+      origin={origin}
+      forget={host.forget}
+    />
   )
 }

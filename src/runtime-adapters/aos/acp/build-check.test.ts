@@ -49,7 +49,7 @@ describe("reloadForServedBuild", () => {
 })
 
 describe("watchServedBuild", () => {
-  function harness(initial: AcpConnectionStatus) {
+  function harness(initial: AcpConnectionStatus, inApp?: boolean) {
     const statusListeners = new Set<(status: AcpConnectionStatus) => void>()
     const pageListeners = new Set<(signal: "visibility" | "online") => void>()
     let visible = true
@@ -71,6 +71,7 @@ describe("watchServedBuild", () => {
       },
       page,
       check,
+      inApp,
     })
     return {
       check,
@@ -110,6 +111,16 @@ describe("watchServedBuild", () => {
     tab.stop()
     tab.status("reconnecting")
     tab.status("ready")
+    tab.page("visibility", true)
+    expect(tab.check).not.toHaveBeenCalled()
+  })
+
+  it("never asks in the app, so the app never reloads for a served build", () => {
+    const tab = harness("ready", true)
+
+    tab.status("reconnecting")
+    tab.status("ready")
+    tab.page("visibility", false)
     tab.page("visibility", true)
     expect(tab.check).not.toHaveBeenCalled()
   })
