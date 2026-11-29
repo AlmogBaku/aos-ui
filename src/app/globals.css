@@ -267,6 +267,17 @@ html[lang="he"] {
   --app-window-buttons-clearance: 2.25rem;
 }
 
+/* On a phone the composer is a card inside the screen's rounded corners: it
+   keeps clear of the side edges, and sits just above the home indicator
+   rather than a full safe-area band away from it. */
+:root[data-app="ios"] .aui-thread-viewport-footer {
+  padding-inline: 0.5rem;
+  padding-block-end: max(
+    0.5rem,
+    calc(env(safe-area-inset-bottom, 0px) - 0.875rem)
+  );
+}
+
 @media (pointer: coarse) {
   button,
   [role="button"],
