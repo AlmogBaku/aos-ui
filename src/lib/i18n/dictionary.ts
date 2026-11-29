@@ -382,6 +382,8 @@ export type Dictionary = {
       retry: string
       change: string
     }
+    /** The names put above each turn when several are copied. */
+    copiedTurns: { user: string; assistant: string }
     settings: {
       /** The settings window: its title, and what it says with no address stored. */
       title: string

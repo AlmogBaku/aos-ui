@@ -429,6 +429,7 @@ export const he = {
       retry: "ניסיון נוסף",
       change: "שינוי כתובת",
     },
+    copiedTurns: { user: "אני", assistant: "סוכן" },
     settings: {
       title: "הגדרות",
       language: "שפה",

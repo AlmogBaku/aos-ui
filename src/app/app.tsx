@@ -331,7 +331,7 @@ function Application() {
       <DocumentLocale locale={locale} />
       <RuntimeErrorBoundary locale={locale}>
         <Suspense fallback={<LoadingWorkspace locale={locale} />}>
-          {inApp ? <AppLinks /> : null}
+          {inApp ? <AppLinks dictionary={dictionary} /> : null}
           <Routes>
             <Route
               path="/en/*"

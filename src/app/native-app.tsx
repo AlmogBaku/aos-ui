@@ -13,6 +13,7 @@ import {
   type ConnectError,
   type ConnectResult,
 } from "@/host"
+import { labelCopiedTurns } from "@/lib/copy-turns"
 import { setPreferredLocale } from "@/lib/i18n/client"
 import type { Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
@@ -175,12 +176,14 @@ export function NativeAppStart({
  * In the app: hands each custom-scheme link to the router, and keeps every
  * other link click from taking the window off the app.
  */
-export function AppLinks() {
+export function AppLinks({ dictionary }: { dictionary: Dictionary }) {
   const navigate = useNavigate()
   const { setTheme } = useTheme()
   // The theme and language are chosen in the settings window, which is another web view.
   useEffect(() => onThemeAnnounced(setTheme), [setTheme])
   useEffect(() => onLocaleAnnounced(setPreferredLocale), [])
+  const copiedTurns = dictionary.nativeApp.copiedTurns
+  useEffect(() => labelCopiedTurns(document, () => copiedTurns), [copiedTurns])
   useEffect(() => {
     const host = currentHost()
     if (host.kind !== "app") return

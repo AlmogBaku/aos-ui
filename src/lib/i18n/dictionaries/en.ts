@@ -438,6 +438,7 @@ export const en = {
       retry: "Try again",
       change: "Change address",
     },
+    copiedTurns: { user: "Me", assistant: "Agent" },
     settings: {
       title: "Settings",
       language: "Language",

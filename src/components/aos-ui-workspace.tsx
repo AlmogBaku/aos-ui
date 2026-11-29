@@ -399,7 +399,10 @@ function AgentIdentity({ agent }: { agent: AgentSummary | null }) {
   if (!agent) return null
 
   return (
-    <div className="mb-3 flex items-center gap-2 px-2 text-sm">
+    <div
+      className="mb-3 flex items-center gap-2 px-2 text-sm"
+      data-speaker={agent.name}
+    >
       <WorkspaceAgentTile agent={agent} size={28} />
       <bdi className="font-medium">{agent.name}</bdi>
     </div>
