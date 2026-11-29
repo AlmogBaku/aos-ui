@@ -258,3 +258,7 @@ nav.list {
     transition-duration: 0s !important;
   }
 }
+
+:global(:root[data-app="ios"]) .header {
+  min-block-size: 2.75rem;
+}

@@ -274,7 +274,7 @@ html[lang="he"] {
   padding-inline: 0.5rem;
   padding-block-end: max(
     0.5rem,
-    calc(env(safe-area-inset-bottom, 0px) - 0.875rem)
+    calc(env(safe-area-inset-bottom, 0px) - 1.125rem)
   );
 }
 

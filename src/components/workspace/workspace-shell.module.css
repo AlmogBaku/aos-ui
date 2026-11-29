@@ -1178,3 +1178,26 @@
   inline-size: calc(min(28rem, 100vw) + var(--drawer-bleed));
   box-shadow: none;
 }
+
+/* A phone's navigation bar is 44 points and sits close under the status bar;
+   the web's taller band reads as a gap above it. */
+:global(:root[data-app="ios"]) .mobileHeader {
+  --ios-bar-top: max(1.25rem, calc(env(safe-area-inset-top, 0px) - 0.375rem));
+  min-block-size: calc(2.75rem + var(--ios-bar-top));
+  padding-block: var(--ios-bar-top) 0;
+}
+
+:global(:root[data-app="ios"]) .drawer {
+  padding-block-start: max(
+    1.25rem,
+    calc(env(safe-area-inset-top, 0px) - 0.375rem)
+  );
+}
+
+:global(:root[data-app="ios"]) .drawerHeader {
+  inset-block-start: max(
+    1.25rem,
+    calc(env(safe-area-inset-top, 0px) - 0.375rem)
+  );
+  block-size: 2.75rem;
+}
