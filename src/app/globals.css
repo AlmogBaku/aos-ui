@@ -278,6 +278,65 @@ html[lang="he"] {
   );
 }
 
+/* The iOS app's settings rows: a switch and a pop-up menu drawn as the
+   system draws them. */
+.app-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  inline-size: 3.1875rem;
+  block-size: 1.9375rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 16%, transparent);
+  transition: background-color 200ms ease-out;
+}
+
+.app-switch::after {
+  position: absolute;
+  inset-block-start: 0.125rem;
+  inset-inline-start: 0.125rem;
+  inline-size: 1.6875rem;
+  block-size: 1.6875rem;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0.125rem 0.375rem rgb(0 0 0 / 0.2);
+  content: "";
+  transition: translate 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.app-switch:checked {
+  background: var(--primary);
+}
+
+.app-switch:checked::after {
+  translate: 1.25rem 0;
+}
+
+[dir="rtl"] .app-switch:checked::after {
+  translate: -1.25rem 0;
+}
+
+.app-switch:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.app-select {
+  max-inline-size: 60%;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
+  text-align: end;
+  text-align-last: end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-switch,
+  .app-switch::after {
+    transition: none;
+  }
+}
+
 /* The page is pinned to the visible height, so iOS has nothing to pan when
    the keyboard comes up. */
 :root[data-app="ios"],

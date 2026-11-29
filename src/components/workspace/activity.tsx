@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils"
 import { ActivityRow, rowCopy } from "./activity-row"
 import { AttentionBadge } from "./attention-badge"
 import styles from "./activity.module.css"
-import { ServerAddressSettings } from "@/app/server-address-settings"
+import { AppSettings } from "@/app/app-settings"
 import { currentHost } from "@/host"
 
 export type BrowserSettingsView = {
@@ -109,19 +109,28 @@ export function ActivityPanel({
   dictionary,
   onOpened,
   settings,
+  startInSettings = false,
 }: {
   activity?: ActivityView
   locale: Locale
   dictionary: Dictionary
   onOpened: () => void
   settings?: BrowserSettingsView
+  /** Opens on the settings instead of the inbox. */
+  startInSettings?: boolean
 }) {
   const copy = dictionary.activity
   const prefix = useId()
   const [opening, setOpening] = useState(false)
   // Each step in or out moves focus, as the phone drawer's levels do: to the
   // settings heading, then back to the button that opened them.
-  const [view, setView] = useState({ settings: false, moved: false })
+  const [view, setView] = useState({
+    settings: startInSettings,
+    moved: false,
+  })
+  // The iOS app keeps all of its settings here, not only the notification ones.
+  const host = currentHost()
+  const appSettings = host.kind === "app" && host.os === "ios" ? host : null
   const settingsButton = useRef<HTMLButtonElement>(null)
   const settingsHeading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
@@ -195,7 +204,7 @@ export function ActivityPanel({
             <ArrowLeft />
           </Button>
           <h2 ref={settingsHeading} tabIndex={-1}>
-            {copy.settings}
+            {appSettings ? dictionary.nativeApp.settings.title : copy.settings}
           </h2>
         </div>
       ) : (
@@ -214,7 +223,9 @@ export function ActivityPanel({
             ref={settingsButton}
             variant="ghost"
             size="icon-sm"
-            aria-label={copy.settings}
+            aria-label={
+              appSettings ? dictionary.nativeApp.settings.title : copy.settings
+            }
             onClick={() => setView({ settings: true, moved: true })}
           >
             <SlidersHorizontal />
@@ -228,7 +239,17 @@ export function ActivityPanel({
         </p>
         {view.settings ? (
           <div className={styles.settings}>
-            <ActivitySettings dictionary={dictionary} settings={settings} />
+            {appSettings ? (
+              <AppSettings
+                locale={locale}
+                dictionary={dictionary}
+                settings={settings}
+                origin={appSettings.deploymentOrigin()}
+                forget={appSettings.forget}
+              />
+            ) : (
+              <ActivitySettings dictionary={dictionary} settings={settings} />
+            )}
           </div>
         ) : (
           <>
@@ -467,22 +488,6 @@ export function ActivitySettings({
           {copy.install}
         </Button>
       ) : null}
-      <AppServerAddress dictionary={dictionary} />
     </div>
-  )
-}
-
-/** In the iOS app only: the stored deployment address, and the way to change it. */
-function AppServerAddress({ dictionary }: { dictionary: Dictionary }) {
-  const host = currentHost()
-  const origin = host.kind === "app" ? host.deploymentOrigin() : null
-  // macOS has the settings window (menu bar); iOS has only this.
-  if (host.kind !== "app" || host.os !== "ios" || origin === null) return null
-  return (
-    <ServerAddressSettings
-      dictionary={dictionary}
-      origin={origin}
-      forget={host.forget}
-    />
   )
 }

@@ -388,6 +388,7 @@ export type Dictionary = {
       /** The settings window: its title, and what it says with no address stored. */
       title: string
       noAddress: string
+      notificationsLater: string
       general: string
       address: string
       language: string

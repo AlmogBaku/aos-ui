@@ -213,3 +213,8 @@
     animation: none;
   }
 }
+
+/* The iOS app's bars are 44 points, as the navigator's are. */
+:global(:root[data-app="ios"]) .heading {
+  min-block-size: 2.75rem;
+}

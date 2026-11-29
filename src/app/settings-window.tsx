@@ -4,18 +4,18 @@ import { useEffect, useId, useState, type ReactNode } from "react"
 
 import { DocumentLocale } from "@/components/document-locale"
 import { ThemeProvider } from "@/components/theme-provider"
-import { Button } from "@/components/ui/button"
 import {
   announceLocale,
   announceTheme,
   startAppHost,
   type AppHost,
   type AppTheme,
-  type ForgetResult,
 } from "@/host"
 import { setPreferredLocale } from "@/lib/i18n/client"
 import type { Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
+
+import { ServerAddressSettings } from "./server-address-settings"
 
 /**
  * The app's settings window on macOS (menu bar, Settings…): the deployment
@@ -57,7 +57,17 @@ export function SettingsWindow({
       <main className="flex min-h-dvh flex-col gap-5 overflow-auto bg-(--canvas) px-5 pt-4 pb-3 text-[0.8125rem] text-foreground select-none">
         <h1 className="sr-only">{copy.title}</h1>
         <Group heading={copy.heading}>
-          <Deployment dictionary={dictionary} host={host} />
+          {host && host.deploymentOrigin() !== null ? (
+            <ServerAddressSettings
+              dictionary={dictionary}
+              origin={host.deploymentOrigin() ?? ""}
+              forget={host.forget}
+            />
+          ) : (
+            <p className="px-3 py-3 text-muted-foreground">
+              {host ? copy.noAddress : "\u00a0"}
+            </p>
+          )}
         </Group>
         <Group heading={copy.general}>
           <ThemeRow dictionary={dictionary} />
@@ -101,99 +111,6 @@ function Group({
 }
 
 const rowClass = "flex min-h-11 items-center justify-between gap-4 px-3 py-2"
-
-function Deployment({
-  dictionary,
-  host,
-}: {
-  dictionary: Dictionary
-  host: AppHost | undefined
-}) {
-  const copy = dictionary.nativeApp.settings
-  const [step, setStep] = useState<
-    "idle" | "confirm" | "forgetting" | "restart-required" | "failed"
-  >("idle")
-  const origin = host?.deploymentOrigin() ?? null
-
-  async function forgetAddress() {
-    if (!host) return
-    setStep("forgetting")
-    let result: ForgetResult
-    try {
-      result = await host.forget()
-    } catch {
-      setStep("failed")
-      return
-    }
-    // "restarting": the app is going away; nothing more to show.
-    if (result === "restart_required") setStep("restart-required")
-  }
-
-  if (step === "restart-required")
-    return (
-      <p role="status" className="px-3 py-3 leading-5">
-        {copy.restartRequired}
-      </p>
-    )
-
-  const asking = step === "confirm" || step === "forgetting"
-  return (
-    <>
-      <div className={rowClass}>
-        <span className="font-medium">{copy.address}</span>
-        <span className="flex min-w-0 items-center gap-3">
-          <bdi dir="ltr" className="truncate text-muted-foreground select-text">
-            {origin === null
-              ? host
-                ? copy.noAddress
-                : ""
-              : origin.replace(/^https:\/\//u, "")}
-          </bdi>
-          {origin !== null && !asking ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 flex-none text-[0.8125rem]"
-              onClick={() => setStep("confirm")}
-            >
-              {copy.change}
-            </Button>
-          ) : null}
-        </span>
-      </div>
-      {asking ? (
-        <div className="px-3 py-3">
-          <p className="leading-5 text-pretty">{copy.confirm}</p>
-          <div className="mt-2.5 flex justify-end gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 text-[0.8125rem]"
-              disabled={step === "forgetting"}
-              onClick={() => setStep("idle")}
-            >
-              {copy.cancel}
-            </Button>
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-7 text-[0.8125rem]"
-              disabled={step === "forgetting"}
-              onClick={() => void forgetAddress()}
-            >
-              {copy.confirmAction}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      {step === "failed" ? (
-        <p role="alert" className="px-3 py-2.5 text-destructive">
-          {copy.forgetFailed}
-        </p>
-      ) : null}
-    </>
-  )
-}
 
 const isTheme = (value: string | undefined): value is AppTheme =>
   value === "light" || value === "system" || value === "dark"

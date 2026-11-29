@@ -94,7 +94,7 @@ export const en = {
     searchingSessions: "Searching sessions…",
     openSessions: "Open sessions",
     history: "History",
-    preferences: "Preferences",
+    preferences: "Settings",
     clearSearch: "Clear search",
     loadMoreSessions: "Load more sessions",
     loadingMoreSessions: "Loading more sessions…",
@@ -444,6 +444,8 @@ export const en = {
       language: "Language",
       general: "General",
       address: "Server",
+      notificationsLater:
+        "Notifications are not part of the app yet. Activity keeps what needs you here.",
       noAddress: "No deployment is connected.",
       heading: "Deployment",
       current: "Connected to {origin}",

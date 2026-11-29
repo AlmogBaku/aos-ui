@@ -88,7 +88,7 @@ export const he = {
     searchingSessions: "מתבצע חיפוש בשיחות…",
     openSessions: "שיחות פתוחות",
     history: "היסטוריה",
-    preferences: "העדפות",
+    preferences: "הגדרות",
     clearSearch: "ניקוי החיפוש",
     loadMoreSessions: "טעינת שיחות נוספות",
     loadingMoreSessions: "שיחות נוספות בטעינה…",
@@ -435,6 +435,8 @@ export const he = {
       language: "שפה",
       general: "כללי",
       address: "שרת",
+      notificationsLater:
+        "התראות עדיין אינן חלק מהאפליקציה. מה שמחכה לך נשמר כאן בפעילות.",
       noAddress: "אין פריסה מחוברת.",
       heading: "פריסה",
       current: "מחובר אל {origin}",
