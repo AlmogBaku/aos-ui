@@ -1139,15 +1139,35 @@
 }
 
 /* In the native app the workspace's own labels are not text to select, as in
-   any app: only the conversation, what an Agent produced, and fields are. */
+   any app: only what was said (a message, reasoning, a tool's input and
+   output), what an Agent produced, and fields are. A code block's language
+   label and a diagram's node labels are chrome and a picture. */
 :global(:root[data-app]) .shell {
   -webkit-user-select: none;
   user-select: none;
 }
 
-:global(:root[data-app]) .shell .conversation,
-:global(:root[data-app]) .shell .inspectorOutputs,
-:global(:root[data-app]) .shell :is(input, textarea, [contenteditable]) {
+:global(:root[data-app])
+  .shell
+  :is(
+    :global(.aui-md),
+    :global(.aui-user-message-content),
+    :global(.aui-reasoning-text),
+    :global(.aui-tool-fallback-content),
+    :global([data-slot="terminal-block"]),
+    .inspectorOutputs,
+    input,
+    textarea,
+    [contenteditable]
+  ) {
   -webkit-user-select: text;
   user-select: text;
+}
+
+:global(:root[data-app])
+  .shell
+  :global(.aui-md)
+  :is(:global(.aui-code-header-root), svg) {
+  -webkit-user-select: none;
+  user-select: none;
 }
