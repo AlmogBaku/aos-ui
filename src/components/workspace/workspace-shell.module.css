@@ -1171,3 +1171,10 @@
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* On a phone the app's drawers are full screens, as a pushed screen is; the
+   web's sliver of page beside them is a browser habit. */
+:global(:root[data-app="ios"]) .drawer {
+  inline-size: calc(min(28rem, 100vw) + var(--drawer-bleed));
+  box-shadow: none;
+}
