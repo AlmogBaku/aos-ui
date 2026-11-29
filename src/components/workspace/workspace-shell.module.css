@@ -1137,3 +1137,17 @@
 :global(:root[data-app="macos"]:not([data-app-window])) .workspacePreferences {
   display: none;
 }
+
+/* In the native app the workspace's own labels are not text to select, as in
+   any app: only the conversation, what an Agent produced, and fields are. */
+:global(:root[data-app]) .shell {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:global(:root[data-app]) .shell .conversation,
+:global(:root[data-app]) .shell .inspectorOutputs,
+:global(:root[data-app]) .shell :is(input, textarea, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
