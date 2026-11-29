@@ -278,6 +278,60 @@ html[lang="he"] {
   );
 }
 
+/* On a phone the composer is one line, as a messaging field is: attach at
+   the start, the text in the middle, voice and send at the end. The model and
+   context controls take a second line only while the field has focus. */
+:root[data-app="ios"] [data-slot="aui_composer-shell"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0 0.125rem;
+  padding: 0.1875rem;
+  border-radius: 1.625rem;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-shell"] > .contents > * {
+  grid-column: 1 / -1;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-field"] {
+  grid-row: 2;
+  grid-column: 2;
+  align-self: center;
+  min-block-size: 2.75rem;
+  padding-inline: 0.25rem;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-toolbar"] {
+  display: contents;
+}
+
+:root[data-app="ios"]
+  [data-slot="aui_composer-toolbar"]
+  > :first-child:not([data-slot="aui_composer-features"]) {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-toolbar"] > :last-child {
+  grid-row: 2;
+  grid-column: 3;
+  margin: 0;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-features"] {
+  display: none;
+  grid-row: 3;
+  grid-column: 1 / -1;
+  padding: 0 0.75rem 0.25rem;
+}
+
+:root[data-app="ios"]
+  [data-slot="aui_composer-shell"]:focus-within
+  [data-slot="aui_composer-features"] {
+  display: flex;
+}
+
 @media (pointer: coarse) {
   button,
   [role="button"],
