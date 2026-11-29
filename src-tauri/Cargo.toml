@@ -46,6 +46,11 @@ url = "=2.5.9"
 base64 = "=0.22.1"
 percent-encoding = "=2.3.2"
 
+# The one piece of UIKit the shell touches itself (src/ios.rs).
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "=0.6.5"
+objc2-core-foundation = "=0.3.2"
+
 [profile.release]
 # Smaller binaries; the app has no hot Rust path.
 codegen-units = 1

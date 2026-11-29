@@ -278,6 +278,27 @@ html[lang="he"] {
   );
 }
 
+/* The page is pinned to the visible height, so iOS has nothing to pan when
+   the keyboard comes up. */
+:root[data-app="ios"],
+:root[data-app="ios"] body {
+  block-size: var(--app-viewport-height, 100dvh);
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+:root[data-app="ios"] body {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+}
+
+/* iOS draws the text caret where a sticky footer would sit in normal flow,
+   not where it is stuck. On its own layer the footer's place is known. */
+:root[data-app="ios"] .aui-thread-viewport-footer {
+  transform: translateZ(0);
+}
+
 /* With the keyboard up there is no home indicator to clear. */
 :root[data-app="ios"][data-app-keyboard] .aui-thread-viewport-footer {
   padding-block-end: 0.5rem;

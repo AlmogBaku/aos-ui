@@ -10,6 +10,8 @@
 
 mod address;
 mod connect;
+#[cfg(target_os = "ios")]
+mod ios;
 #[cfg(desktop)]
 mod menu;
 mod save;
@@ -54,6 +56,8 @@ pub fn run() {
             shell::restore_at_launch(app.handle());
             #[cfg(desktop)]
             menu::install(app.handle())?;
+            #[cfg(target_os = "ios")]
+            ios::pin_page_scroll(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -77,24 +77,45 @@ export function installAppWindowChrome(scope: typeof globalThis = globalThis) {
 }
 
 /**
- * iOS lays the keyboard over the web view instead of resizing the page, and
- * the workspace never scrolls, so its composer would sit under the keyboard.
- * The part of the page the keyboard covers is published as
- * `--app-keyboard-inset` (and `data-app-keyboard` while it is up); the
- * workspace shortens itself by it. The page is put back at its top, since
- * iOS also pans it to reveal the focused field.
+ * iOS lays the keyboard over the web view instead of resizing the page, then
+ * pans the page to reveal the focused field, which carries the header off the
+ * screen. The visible height is published as `--app-viewport-height` (and
+ * `data-app-keyboard` while the keyboard is up); the page is pinned to that
+ * height, so the workspace ends where the keyboard begins and there is
+ * nothing to pan.
  */
 function keepAboveKeyboard(scope: typeof globalThis, root: HTMLElement) {
   const viewport = scope.visualViewport
   if (!viewport) return
+  // The keyboard-free height, to tell the keyboard from a rotation.
+  let tallest = 0
+  let width = 0
   const sync = () => {
-    const covered = Math.max(
-      0,
-      Math.round(scope.innerHeight - viewport.height - viewport.offsetTop)
+    const height = Math.round(viewport.height)
+    if (Math.round(viewport.width) !== width) {
+      width = Math.round(viewport.width)
+      tallest = height
+    }
+    tallest = Math.max(tallest, height)
+    root.style.setProperty("--app-viewport-height", `${height}px`)
+    root.toggleAttribute("data-app-keyboard", tallest - height > 80)
+    if (viewport.offsetTop > 0 || scope.scrollY > 0) scope.scrollTo(0, 0)
+    scope.requestAnimationFrame(redrawCaret)
+  }
+  // The system draws the caret where the field was before the page changed
+  // height; setting the same selection again makes it look once more.
+  const redrawCaret = () => {
+    const field = scope.document.activeElement
+    if (
+      !(field instanceof HTMLTextAreaElement) &&
+      !(field instanceof HTMLInputElement)
     )
-    root.style.setProperty("--app-keyboard-inset", `${covered}px`)
-    root.toggleAttribute("data-app-keyboard", covered > 0)
-    if (covered > 0) scope.scrollTo(0, 0)
+      return
+    try {
+      field.setSelectionRange(field.selectionStart, field.selectionEnd)
+    } catch {
+      // Not a text field with a selection.
+    }
   }
   viewport.addEventListener("resize", sync)
   viewport.addEventListener("scroll", sync)
