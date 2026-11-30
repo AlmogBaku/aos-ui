@@ -6,6 +6,7 @@ import {
   isFramingPageOrigin,
   readDeploymentOrigins,
 } from "./lane-origins"
+import { sandboxPagePolicy, sandboxPolicyOrigins } from "./mcp-app-sandbox"
 import { parsePublicApplicationConfiguration } from "./runtime-config"
 
 const LANE = "https://aos.example.test"
@@ -60,6 +61,15 @@ describe("the app's page origin among a deployment's origins", () => {
       ).toEqual({ status: "unavailable", reason: "invalid-public-config" })
     }
   )
+
+  it("may frame the sandbox page, beside the https pages", () => {
+    const policy = sandboxPagePolicy(
+      sandboxPolicyOrigins(deployment({})),
+      new URLSearchParams()
+    )
+    const frameAncestors = /frame-ancestors ([^;]*)/u.exec(policy)?.[1]
+    expect(frameAncestors?.split(" ")).toEqual([LANE, APP_PAGE_ORIGIN])
+  })
 
   it("is never a sandbox origin or the stable origins", () => {
     expect(() =>

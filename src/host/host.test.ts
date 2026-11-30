@@ -19,17 +19,21 @@ import {
   setHostForTesting,
   startAppHost,
 } from "./host"
+import { subscribeWireVersionMismatch } from "./wire-version"
 
 afterEach(() => setHostForTesting(undefined))
 
-/** A gateway that answers the ACP handshake, and nothing else. */
-const gatewayAgent = () =>
+/**
+ * A gateway that answers the ACP handshake, and nothing else, speaking
+ * `version` of the hgw extension (this build's, unless a test says otherwise).
+ */
+const gatewayAgent = (version: number = HGW_EXTENSION_VERSION) =>
   agent({ name: "fake-gateway" }).onRequest(methods.agent.initialize, () => ({
     protocolVersion: 2,
     info: { name: "harness-gw", version: "1" },
     _meta: {
       [HGW_META_KEY]: {
-        version: HGW_EXTENSION_VERSION,
+        version,
         role: "operator",
         extensions: {
           steer: true,
@@ -227,6 +231,35 @@ describe("the shell socket", () => {
       connection.close()
     }
   )
+
+  it("reports a gateway on another hgw version as the mismatch, once", async () => {
+    const shell = fakeShell({
+      agent: () => gatewayAgent(HGW_EXTENSION_VERSION + 1),
+    })
+    const connection = connectionThroughShell(shell)
+    const mismatch = vi.fn()
+    subscribeWireVersionMismatch(connection, mismatch)
+    connection.start()
+    await expect(connection.initialized).rejects.toThrow()
+    await vi.waitFor(() => expect(connection.status).toBe("closed"))
+    expect(mismatch).toHaveBeenCalledTimes(1)
+    // Subscribing after the refusal still hears it.
+    const late = vi.fn()
+    subscribeWireVersionMismatch(connection, late)
+    expect(late).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not report an ordinary refusal as a mismatch", async () => {
+    const shell = fakeShell({ agent: gatewayAgent })
+    const connection = connectionThroughShell(shell)
+    const mismatch = vi.fn()
+    subscribeWireVersionMismatch(connection, mismatch)
+    connection.start()
+    await vi.waitFor(() => expect(connection.status).toBe("ready"))
+    shell.sockets[0]!.closeFromServer(1008)
+    await vi.waitFor(() => expect(connection.status).toBe("closed"))
+    expect(mismatch).not.toHaveBeenCalled()
+  })
 
   it("refuses to open a socket anywhere but the stored deployment", () => {
     const shell = fakeShell()

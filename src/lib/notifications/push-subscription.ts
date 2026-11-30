@@ -5,6 +5,7 @@ import {
   type PushInfo,
   type PushLocale,
   type PushRegistration,
+  type PushUnregistration,
 } from "@harness-gw/sdk/protocol"
 import { OPEN_ACK_MESSAGE_TYPE, OPEN_MESSAGE_TYPE } from "@/sw/open-messages"
 
@@ -26,7 +27,7 @@ export type PushStatus =
 export type PushClient = {
   pushInfo(): Promise<PushInfo>
   putPushSubscription(registration: PushRegistration): Promise<void>
-  deletePushSubscription(endpoint: string): Promise<void>
+  deletePushSubscription(device: PushUnregistration): Promise<void>
 }
 
 export type PushSubscriptionLike = {
@@ -142,7 +143,7 @@ export function createPushSubscriptionManager({
     heldAt = undefined
   }
   const retire = async (endpoint: string | undefined) => {
-    if (endpoint) await client.deletePushSubscription(endpoint)
+    if (endpoint) await client.deletePushSubscription({ endpoint })
   }
   /**
    * Permission can be granted without the ask ever appearing — re-allowed from

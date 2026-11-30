@@ -168,6 +168,7 @@ function createFakeConnection(
     subscribeStatus: () => () => {},
     outage: undefined,
     subscribeOutage: () => () => {},
+    versionMismatch: undefined,
     login: unused,
     newSession: unused,
     forkSession: unused,

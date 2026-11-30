@@ -545,9 +545,9 @@ it("retires this device's subscription when the browser resets the permission", 
   await act(async () => device.revoke("default", "watcher"))
   // Nothing can be displayed any more, so the gateway must stop pushing here.
   await waitFor(() =>
-    expect(device.client.deletePushSubscription).toHaveBeenCalledWith(
-      device.endpoint
-    )
+    expect(device.client.deletePushSubscription).toHaveBeenCalledWith({
+      endpoint: device.endpoint,
+    })
   )
 
   expect(device.subscription.unsubscribe).toHaveBeenCalledOnce()
@@ -570,9 +570,9 @@ it("retires it on the next focus when the browser blocks notifications", async (
 
   await act(async () => device.revoke("denied", "focus"))
   await waitFor(() =>
-    expect(device.client.deletePushSubscription).toHaveBeenCalledWith(
-      device.endpoint
-    )
+    expect(device.client.deletePushSubscription).toHaveBeenCalledWith({
+      endpoint: device.endpoint,
+    })
   )
 
   expect(device.subscription.unsubscribe).toHaveBeenCalledOnce()

@@ -1,4 +1,8 @@
-import { isMcpAppPolicyOrigin } from "@harness-gw/sdk/protocol"
+import {
+  isMcpAppFramingOrigin,
+  isMcpAppPolicyOrigin,
+  MCP_APP_BUNDLED_PAGE_ORIGIN,
+} from "@harness-gw/sdk/protocol"
 
 import {
   MCP_APP_STABLE_ORIGINS_SETTING,
@@ -33,16 +37,17 @@ export type DeploymentOrigins = {
  * tools MCP lane, and never loopback. `src/host/shell-contract.ts` names the
  * same literal for the app side.
  */
-export const APP_PAGE_ORIGIN = "tauri://localhost"
+export const APP_PAGE_ORIGIN = MCP_APP_BUNDLED_PAGE_ORIGIN
 
 /**
  * Whether `value` may be listed as a page that opens AOS UI and frames its
- * sandbox: an exact `http(s)` origin (`isMcpAppPolicyOrigin`), or exactly the
- * app's page origin. `tauri://evil`, `foo://localhost` and `null` are not.
+ * sandbox: an exact `http(s)` origin, or exactly the app's page origin, by
+ * the same rule the SDK builds the sandbox policy with
+ * (`isMcpAppFramingOrigin`). `tauri://evil`, `foo://localhost` and `null` are
+ * not.
  */
-export function isFramingPageOrigin(value: string): boolean {
-  return value === APP_PAGE_ORIGIN || isMcpAppPolicyOrigin(value)
-}
+export const isFramingPageOrigin: (value: string) => boolean =
+  isMcpAppFramingOrigin
 
 /** The setting every origin people open AOS UI at is read from. */
 export const PUBLIC_ORIGIN_SETTING = "AOS_UI_PUBLIC_ORIGIN"

@@ -73,6 +73,26 @@ membership.
 To change the address: **AOS → Settings…** (Cmd+,) → **Change address**. The
 app forgets the address and restarts, which drops the old grant.
 
+## MCP App views in the app
+
+The app shows MCP App views only when the deployment lists the app's page
+among the origins people open AOS UI at:
+
+```sh
+AOS_UI_PUBLIC_ORIGIN=https://agents.example,tauri://localhost
+```
+
+Deploy an AOS UI built on `@harness-gw/sdk` 0.18.0 or later first, and add
+`tauri://localhost` after. An older build's sandbox page refuses that origin,
+and every view fails, in the browser too. The app's page is never a sandbox
+origin or a stable origin.
+
+## When the gateway is newer than the app
+
+The app's page ships inside the app, so a reload cannot fetch a newer one. When
+the gateway speaks another hgw extension version, it refuses the connection
+and the app shows "update the app" with its version, instead of the workspace.
+
 ## Security shape
 
 - The page is served at `tauri://localhost` under a hand-written content
@@ -109,9 +129,5 @@ app forgets the address and restarts, which drops the old grant.
 ## Known gaps
 
 - No notifications in the app yet.
-- The "update the app" screen never shows: the SDK does not yet report a wire
-  version mismatch distinctly.
-- MCP App views need an SDK release that accepts `tauri://localhost` as a
-  framing origin. Do not add it to a deployment's public origins before that.
 - Voice input can lose the first words when the microphone is slow to start.
 - The Settings menu item and window title are English only.
