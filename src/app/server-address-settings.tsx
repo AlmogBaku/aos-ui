@@ -83,7 +83,7 @@ export function ServerAddressSettings({
           </div>
         </div>
       ) : (
-        <div className="flex min-h-11 items-center px-1.5">
+        <div className="flex min-h-11 items-center px-0.5">
           <Button
             size="sm"
             variant="ghost"

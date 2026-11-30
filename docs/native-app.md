@@ -50,6 +50,9 @@ iOS targets, ahead of any other Rust on `PATH`. `tauri ios dev` with
 `--no-dev-server` does not serve the bundled page, so build and install as
 above.
 
+On an iPhone the app runs upright only (`src-tauri/Info.ios.plist`); an iPad
+keeps every orientation.
+
 A device build needs an Apple ID signed in to Xcode and a development team in
 `tauri.identity.json`. Push notifications need a paid Apple Developer
 membership.
