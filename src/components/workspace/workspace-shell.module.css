@@ -1092,34 +1092,33 @@
   );
 }
 
-/* Left to right the buttons take the brand's place: the window carries the
-   name, and a signet beside the buttons reads as a fourth one. */
-:global(:root[data-app="macos"]:not([data-app-fullscreen], [dir="rtl"]))
-  .desktopBrand {
+/* The window carries the name, so the panel has no brand: left to right the
+   buttons take its place, and a signet beside them reads as a fourth one.
+   Right to left and in full screen the row stays, for the panel's actions. */
+:global(:root[data-app="macos"]) .desktopBrand {
   block-size: 1.25rem;
   margin-block-end: 0.75rem;
 }
 
-:global(:root[data-app="macos"]:not([data-app-fullscreen], [dir="rtl"]))
-  .desktopBrand
-  > * {
+:global(:root[data-app="macos"]) .desktopBrand > * {
   display: none;
 }
 
 /* The row the buttons opened also takes the panel's actions, a size down. */
-:global(:root[data-app="macos"]:not([data-app-fullscreen], [dir="rtl"]))
-  .desktopAgents {
+:global(:root[data-app="macos"]) .desktopAgents {
   position: relative;
 }
 
-:global(:root[data-app="macos"]:not([data-app-fullscreen], [dir="rtl"]))
-  .desktopAgents
-  .headingActions {
+:global(:root[data-app="macos"]) .desktopAgents .headingActions {
   position: absolute;
   inset-block-start: 0.6875rem;
   inset-inline-end: 0.75rem;
   scale: 0.85;
   transform-origin: right center;
+}
+
+:global(:root[data-app="macos"][dir="rtl"]) .desktopAgents .headingActions {
+  transform-origin: left center;
 }
 
 @container workspace (min-width: 64rem) {
