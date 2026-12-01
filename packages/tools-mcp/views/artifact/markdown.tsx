@@ -2,8 +2,10 @@ import { useMemo, type CSSProperties, type ReactNode } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
+import type { ViewLabels } from "../locale"
 import type { ViewApp } from "../view"
 import { Code, codeLanguage } from "./code"
+import { CopyOver } from "./copy-button"
 
 function ignore() {}
 
@@ -42,7 +44,8 @@ function text(
  */
 function components(
   openLink: ViewApp["openLink"],
-  read: ViewApp["readServerResource"]
+  read: ViewApp["readServerResource"],
+  labels: ViewLabels["artifact"]
 ): Components {
   return {
     h1: text("h1", `${HEADING} text-xl`),
@@ -88,15 +91,21 @@ function components(
             {children}
           </code>
         )
+      const code = source.replace(/\n$/u, "")
       return (
-        <div className="my-3">
+        <CopyOver
+          text={code}
+          labels={labels}
+          label={labels.copyCode}
+          className="my-3"
+        >
           <Code
-            code={source.replace(/\n$/u, "")}
+            code={code}
             language={codeLanguage(name)}
             read={read}
             className="max-h-96"
           />
-        </div>
+        </CopyOver>
       )
     },
     a: ({ href, children }) =>
@@ -123,15 +132,20 @@ export function Markdown({
   label,
   openLink,
   read,
+  labels,
   style,
 }: {
   source: string
   label: string
   openLink: ViewApp["openLink"]
   read: ViewApp["readServerResource"]
+  labels: ViewLabels["artifact"]
   style: CSSProperties
 }) {
-  const parts = useMemo(() => components(openLink, read), [openLink, read])
+  const parts = useMemo(
+    () => components(openLink, read, labels),
+    [openLink, read, labels]
+  )
   return (
     <div
       tabIndex={0}

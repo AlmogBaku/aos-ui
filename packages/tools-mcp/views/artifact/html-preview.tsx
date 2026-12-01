@@ -9,7 +9,7 @@ import type { ViewLabels } from "../locale"
 import { Tabs } from "../ui/tabs"
 import type { ViewApp } from "../view"
 import { Code } from "./code"
-import { CopyButton } from "./copy-button"
+import { CopyOver } from "./copy-button"
 import { DOCX_FAILED } from "./docx-frame"
 import { MAX_ZOOM } from "./zoom"
 
@@ -455,9 +455,7 @@ export function HtmlPreview({
             title={labels.htmlTitle}
           />
         ) : (
-          // Copy shows over the source on hover or focus, and always on a
-          // screen without hover.
-          <div className="group relative h-full">
+          <CopyOver text={text} labels={labels} className="h-full">
             <Code
               code={text}
               language="html"
@@ -465,10 +463,7 @@ export function HtmlPreview({
               read={read}
               className="h-full"
             />
-            <div className="absolute end-2 top-2 rounded-md bg-muted opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
-              <CopyButton text={text} labels={labels} />
-            </div>
-          </div>
+          </CopyOver>
         )}
       </Tabs>
     </div>

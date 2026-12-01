@@ -644,6 +644,18 @@ describe("artifact view", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeVisible()
   })
 
+  it("copies one Markdown code block on its own, and offers none for inline code", async () => {
+    const user = userEvent.setup()
+    showFile(
+      { filename: "runbook.md" },
+      "Run `deploy` twice.\n\n```bash\necho first\n```\n\n```\necho second\n```"
+    )
+    const copies = await screen.findAllByRole("button", { name: "Copy code" })
+    expect(copies).toHaveLength(2)
+    await user.click(copies[1]!)
+    expect(await navigator.clipboard.readText()).toBe("echo second")
+  })
+
   it("copies through a selection when the page withholds the clipboard", async () => {
     const user = userEvent.setup()
     const writeText = vi

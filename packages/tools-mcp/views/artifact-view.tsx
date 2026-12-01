@@ -163,6 +163,7 @@ function TextPreview({
           label={filename}
           openLink={app.openLink}
           read={app.readServerResource}
+          labels={labels}
           style={size}
         />
       )

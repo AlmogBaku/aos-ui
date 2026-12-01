@@ -50,6 +50,7 @@ export type ViewLabels = {
     preview: string
     source: string
     copy: string
+    copyCode: string
     copied: string
     copyFailed: string
     csvTruncated: (rows: number) => string
@@ -114,6 +115,7 @@ export const VIEW_LABELS: Record<ViewLocale, ViewLabels> = {
       preview: "Preview",
       source: "Source",
       copy: "Copy",
+      copyCode: "Copy code",
       copied: "Copied",
       copyFailed: "Copy failed",
       csvTruncated: (rows) => `Showing the first ${rows} rows.`,
@@ -177,6 +179,7 @@ export const VIEW_LABELS: Record<ViewLocale, ViewLabels> = {
       preview: "תצוגה מקדימה",
       source: "קוד מקור",
       copy: "העתקה",
+      copyCode: "העתקת קוד",
       copied: "הועתק",
       copyFailed: "ההעתקה נכשלה",
       csvTruncated: (rows) => `מוצגות ${rows} השורות הראשונות.`,
