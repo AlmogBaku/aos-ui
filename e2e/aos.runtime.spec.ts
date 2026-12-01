@@ -1176,10 +1176,13 @@ test("Gateway restores history, offers commands, streams one turn, stops, and re
   await expect
     .poll(async () => (await recorded(page, "initialize")).length)
     .toBe(2)
-  // The cursor names the first event still needed, inclusive.
+  // The cursor names the first event still needed, inclusive. The spare
+  // Session kept for New session rejoins too, so the shown one's is read.
   await expect
     .poll(async () => {
-      const resume = (await resumes(page)).at(-1)
+      const resume = (await resumes(page))
+        .filter((call) => call.sessionId === SESSION_ID)
+        .at(-1)
       return { replayFrom: resume?.replayFrom, hgw: resume?._meta?.hgw }
     })
     .toEqual({
