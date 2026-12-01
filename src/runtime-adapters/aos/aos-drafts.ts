@@ -12,34 +12,83 @@ export type DraftSessionHost = {
   hold(sessionId: string, gone: () => void): () => void
   /** Ends a Session nothing will prompt. */
   close(sessionId: string): void
+  /** Whether the Agent keeps a spare Session ready while it is on screen. */
+  spares(agentId: string): boolean
 }
 
-/** The Session created for one draft as it opened. */
+/** Whether the tab is shown, and a way to hear it change. */
+type TabVisibility = {
+  visible(): boolean
+  subscribe(listener: () => void): () => void
+}
+
+const documentVisibility: TabVisibility = {
+  visible: () => globalThis.document?.visibilityState !== "hidden",
+  subscribe(listener) {
+    const document = globalThis.document
+    if (!document) return () => undefined
+    document.addEventListener("visibilitychange", listener)
+    return () => document.removeEventListener("visibilitychange", listener)
+  },
+}
+
+/** A Session created ahead of the draft that will use it. */
 type Backing = {
   readonly agentId: string
   /** The Session, or undefined once its create has failed. */
   readonly session: Promise<string | undefined>
   sessionId?: string
+  /** When its create answered, which is how old its models and commands are. */
+  readyAt?: number
   failed: boolean
   release?: () => void
   /** The draft's first message took the Session, so its thread owns it. */
   claimed: boolean
   /** Let go of: a Session its create answers with afterwards is not held. */
   dropped: boolean
-  /** Sessions this opening of the draft has already lost and replaced. */
+  /** Sessions this opening of the draft, or this spare, has lost and replaced. */
   replaced: number
 }
 
-/** A draft recreates its backing Session at most this often per opening. */
+/** A draft or a spare recreates a lost Session at most this often. */
 const MAX_REPLACEMENTS = 1
 
 /**
+ * A spare older than this is replaced, so New session offers the models,
+ * commands, and tools the runtime has gained since. Ten minutes costs a visible
+ * tab about six background creates an hour, and a model or skill added to the
+ * runtime reaches New session within minutes rather than after a reload.
+ */
+const SPARE_MAX_AGE_MS = 10 * 60_000
+
+/**
+ * How often a visible tab checks its spare's age, and the first wait after a
+ * failed create. A check only compares a timestamp, so a minute costs nothing
+ * and keeps a spare at most a minute past its age.
+ */
+const SPARE_CHECK_MS = 60_000
+
+type DraftRegistryOptions = {
+  logger?: Pick<Logger, "warn">
+  /** A spare this old is replaced. */
+  maxAge?: number
+  /** How often a visible tab checks its spare; the first backoff, doubling. */
+  checkEvery?: number
+  visibility?: TabVisibility
+}
+
+/**
  * Keeps an AOS-only association between Assistant UI's optimistic local id
- * and the Agent chosen before a remote Session exists. Given a host, it also
- * creates the draft's Session as the draft opens, so the composer can read its
- * models and commands before the first message, and holds it while the draft
- * is on screen. Assistant UI keeps one new thread at a time and hands its id
- * out again, so a local id can name successive drafts.
+ * and the Agent chosen before a remote Session exists. Assistant UI keeps one
+ * new thread at a time and hands its id out again, so a local id can name
+ * successive drafts.
+ *
+ * Given a host, it also backs each draft with a Session, so the composer reads
+ * its models and commands before the first message, and holds it while the
+ * draft is on screen. The Session comes from the Agent's spare: one empty
+ * Session, made in the background for the Agent on screen and replaced as it
+ * ages, which New session takes at once. A draft opened without one creates
+ * its own. Neither ever names a thread, so no tab, row, or URL shows it.
  */
 export class AosDraftRegistry {
   readonly #agents = new Map<string, string>()
@@ -47,13 +96,34 @@ export class AosDraftRegistry {
   readonly #listeners = new Set<() => void>()
   readonly #host: DraftSessionHost | undefined
   readonly #logger: Pick<Logger, "warn">
+  readonly #maxAge: number
+  readonly #checkEvery: number
+  readonly #visibility: TabVisibility
+  /** The Agent on screen, as last known; a thread of unknown owner keeps it. */
+  #shown: string | undefined
+  #spare: Backing | undefined
+  /** The spare's successor, made before a stale spare is let go of. */
+  #renewal: Backing | undefined
+  /** The Agent whose spare was lost past its replacements, until it leaves. */
+  #gaveUp: string | undefined
+  #failures = 0
+  /** No create starts before this, after a create has failed. */
+  #retryAt = 0
 
   constructor(
     host?: DraftSessionHost,
-    logger: Pick<Logger, "warn"> = SILENT_LOGGER
+    {
+      logger = SILENT_LOGGER,
+      maxAge = SPARE_MAX_AGE_MS,
+      checkEvery = SPARE_CHECK_MS,
+      visibility = documentVisibility,
+    }: DraftRegistryOptions = {}
   ) {
     this.#host = host
     this.#logger = logger
+    this.#maxAge = maxAge
+    this.#checkEvery = checkEvery
+    this.#visibility = visibility
   }
 
   #notify() {
@@ -68,8 +138,12 @@ export class AosDraftRegistry {
       backing?.agentId === agentId && !backing.claimed && !backing.failed
     if (!kept) {
       if (backing) this.#drop(localId, backing)
-      this.#back(localId, agentId)
+      const spare = this.#takeSpare(agentId)
+      if (spare) this.#backings.set(localId, spare)
+      // While creates back off, the draft opens as one whose create failed.
+      else if (!this.#backingOff()) this.#back(localId, agentId)
     }
+    this.#show(agentId)
     this.#notify()
   }
 
@@ -90,18 +164,45 @@ export class AosDraftRegistry {
     const backing = this.#backings.get(localId)
     if (!backing) return Promise.resolve(undefined)
     backing.claimed = true
+    this.#settle()
     return backing.session
   }
 
   /**
    * Keeps only the backing Session of the thread on screen. Leaving an unsent
    * draft ends its Session, so a pick made on it is lost on return; a sent
-   * draft's Session is its thread's, and is only let go of.
+   * draft's Session is its thread's, and is only let go of. `agentId` names
+   * the owner of the Session the thread shows; a draft's is its own.
    */
-  follow(mainThreadId: string) {
+  follow(mainThreadId: string, agentId?: string) {
     const left = [...this.#backings].filter(([id]) => id !== mainThreadId)
     for (const [localId, backing] of left) this.#drop(localId, backing)
+    const shown = agentId ?? this.#backings.get(mainThreadId)?.agentId
+    if (shown === undefined) this.#settle()
+    else this.#show(shown)
     if (left.length > 0) this.#notify()
+  }
+
+  /**
+   * Replaces a stale spare on a timer while the tab is visible, and as it
+   * becomes visible again; a hidden tab replaces none. Returns the stop.
+   */
+  watch() {
+    if (!this.#host) return () => undefined
+    let timer: ReturnType<typeof setInterval> | undefined
+    const sync = () => {
+      clearInterval(timer)
+      timer = undefined
+      if (!this.#visibility.visible()) return
+      this.#check()
+      timer = setInterval(() => this.#check(), this.#checkEvery)
+    }
+    sync()
+    const unsubscribe = this.#visibility.subscribe(sync)
+    return () => {
+      clearInterval(timer)
+      unsubscribe()
+    }
   }
 
   subscribe(listener: () => void) {
@@ -109,9 +210,85 @@ export class AosDraftRegistry {
     return () => this.#listeners.delete(listener)
   }
 
-  #back(localId: string, agentId: string, replaced = 0) {
+  #show(agentId: string) {
+    if (agentId !== this.#shown) {
+      this.#shown = agentId
+      this.#gaveUp = undefined
+    }
+    this.#settle()
+  }
+
+  /**
+   * Gives the Agent on screen its one spare, and no other Agent any. A draft
+   * of it still waiting on its own Session has no use for one yet.
+   */
+  #settle() {
     const host = this.#host
     if (!host) return
+    const shown =
+      this.#shown !== undefined && host.spares(this.#shown)
+        ? this.#shown
+        : undefined
+    if (this.#spare && this.#spare.agentId !== shown) this.#dropSpare()
+    if (
+      this.#spare ||
+      shown === undefined ||
+      shown === this.#gaveUp ||
+      this.#drafting(shown) ||
+      this.#backingOff()
+    )
+      return
+    this.#spare = this.#create(shown)
+  }
+
+  /** A stale spare is replaced, the new one made before the old one ends. */
+  #check() {
+    this.#settle()
+    const spare = this.#spare
+    if (
+      spare?.readyAt === undefined ||
+      this.#renewal ||
+      Date.now() - spare.readyAt < this.#maxAge ||
+      this.#backingOff()
+    )
+      return
+    this.#renewal = this.#create(spare.agentId)
+  }
+
+  #drafting(agentId: string) {
+    return [...this.#backings.values()].some(
+      (backing) =>
+        backing.agentId === agentId &&
+        (!backing.claimed ||
+          (backing.sessionId === undefined && !backing.failed))
+    )
+  }
+
+  #backingOff() {
+    return Date.now() < this.#retryAt
+  }
+
+  /**
+   * The Agent's spare, ready or still being made. One that has aged stays
+   * the one handed over, so New session never waits on its successor.
+   */
+  #takeSpare(agentId: string) {
+    const spare = this.#spare
+    if (spare?.agentId !== agentId) return undefined
+    if (this.#renewal) this.#end(this.#renewal)
+    this.#spare = this.#renewal = undefined
+    // The draft's own opening may still replace a lost Session.
+    spare.replaced = 0
+    return spare
+  }
+
+  #back(localId: string, agentId: string, replaced = 0) {
+    if (this.#host) this.#backings.set(localId, this.#create(agentId, replaced))
+  }
+
+  #create(agentId: string, replaced = 0) {
+    // Only a registry given a host ever backs a draft or keeps a spare.
+    const host = this.#host!
     const backing: Backing = {
       agentId,
       failed: false,
@@ -120,38 +297,72 @@ export class AosDraftRegistry {
       replaced,
       session: host.create(agentId).then(
         ({ sessionId }) => {
+          this.#failures = 0
+          this.#retryAt = 0
           if (backing.dropped) {
             if (backing.claimed) return sessionId
             host.close(sessionId)
             return undefined
           }
           backing.sessionId = sessionId
-          backing.release = host.hold(sessionId, () =>
-            this.#lost(localId, backing)
-          )
+          backing.readyAt = Date.now()
+          backing.release = host.hold(sessionId, () => this.#lost(backing))
+          if (backing === this.#renewal) {
+            const stale = this.#spare
+            this.#spare = backing
+            this.#renewal = undefined
+            if (stale) this.#end(stale)
+          }
+          this.#settle()
           this.#notify()
           return sessionId
         },
         (err: unknown) => {
-          // The draft works as it did before it had one: its first message
+          // A draft works as it did before it had one: its first message
           // creates the Session.
           this.#logger.warn({ err, agentId }, "draft.session_create_failed")
           backing.failed = true
+          this.#failures += 1
+          this.#retryAt =
+            Date.now() +
+            Math.min(this.#checkEvery * 2 ** (this.#failures - 1), this.#maxAge)
+          if (backing === this.#spare) this.#spare = undefined
+          if (backing === this.#renewal) this.#renewal = undefined
+          this.#settle()
           return undefined
         }
       ),
     }
-    this.#backings.set(localId, backing)
+    return backing
   }
 
   /**
-   * The provider lost an unsent draft's Session, so the draft gets another,
-   * once; a second loss ends it as a draft whose create failed. A sent
+   * The provider lost an unsent draft's Session, or the spare, so it gets
+   * another, once; a draft that loses that too ends as one whose create
+   * failed, and the Agent keeps no spare until it leaves the screen. A sent
    * draft's thread reports the loss itself.
    */
-  #lost(localId: string, backing: Backing) {
-    if (backing.claimed || this.#backings.get(localId) !== backing) return
-    // Nothing is left to close.
+  #lost(backing: Backing) {
+    if (backing.claimed) return
+    if (backing === this.#spare) {
+      // Nothing is left to close.
+      backing.sessionId = undefined
+      this.#dropSpare()
+      if (backing.replaced < MAX_REPLACEMENTS)
+        this.#spare = this.#create(backing.agentId, backing.replaced + 1)
+      else {
+        this.#logger.warn(
+          { agentId: backing.agentId },
+          "draft.spare_replacement_gave_up"
+        )
+        this.#gaveUp = backing.agentId
+      }
+      return
+    }
+    const localId = [...this.#backings].find(
+      ([, held]) => held === backing
+    )?.[0]
+    if (localId === undefined) return
     backing.sessionId = undefined
     this.#drop(localId, backing)
     if (backing.replaced < MAX_REPLACEMENTS) {
@@ -172,9 +383,19 @@ export class AosDraftRegistry {
     this.#notify()
   }
 
-  /** Forgets a backing Session, ending it unless a first message took it. */
+  /** Forgets a draft's backing Session, ending it unless a first message took it. */
   #drop(localId: string, backing: Backing) {
     this.#backings.delete(localId)
+    this.#end(backing)
+  }
+
+  #dropSpare() {
+    for (const backing of [this.#spare, this.#renewal])
+      if (backing) this.#end(backing)
+    this.#spare = this.#renewal = undefined
+  }
+
+  #end(backing: Backing) {
     backing.dropped = true
     // Closing first forgets the Session, so the release parts nothing.
     if (!backing.claimed && backing.sessionId !== undefined)

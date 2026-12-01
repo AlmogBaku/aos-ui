@@ -46,6 +46,8 @@ vi.mock("react-router", () => ({
 type PromptParams = PromptRequest
 
 const AGENT_ID = "researcher"
+/** The hidden New Agent creator, where a gateway lists one. */
+const CREATOR_ID = "agent-creator"
 const SESSION_ID = "session-1"
 const SECOND_SESSION_ID = "session-2"
 /** Older than the active window, so only a URL names it. */
@@ -141,7 +143,8 @@ const catalogLatency = () =>
 function createGatewayAgent({
   rewind = true,
   forks = false,
-}: { rewind?: boolean; forks?: boolean } = {}) {
+  creator = false,
+}: { rewind?: boolean; forks?: boolean; creator?: boolean } = {}) {
   let peer: AgentContext | undefined
   const prompts: PromptParams[] = []
   const cancelled: string[] = []
@@ -401,6 +404,24 @@ function createGatewayAgent({
           muteEditable: true,
           revision: "revision-1",
         },
+        ...(creator
+          ? [
+              {
+                summary: {
+                  kind: "ready",
+                  id: CREATOR_ID,
+                  name: "Agent Creator",
+                  _meta: { aos: { role: "creator" } },
+                },
+                visibility: "hidden",
+                selectable: true,
+                editable: false,
+                avatarEditable: false,
+                muteEditable: false,
+                revision: "revision-1",
+              },
+            ]
+          : []),
       ],
     }))
     .onNotification(methods.agent.session.cancel, ({ params }) => {
@@ -826,6 +847,50 @@ describe("a draft backed by the Session made as it opens", () => {
     expect(sessionStatus).toBeUndefined()
   })
 
+  it("opens New session on the spare made for the Agent on screen, offering its models, efforts, and commands at once", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    const threads = () => runtime()!.assistantRuntime.threads
+    await threads().getLoadThreadsPromise()
+    await act(async () => {
+      await threads().switchToThread(SESSION_ID)
+    })
+    await waitFor(() => expect(gateway.created).toEqual([AGENT_ID]))
+    await settle()
+
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+
+    expect(runtime()!.composer?.model).toMatchObject({
+      selectedId: "model-fast",
+      effortId: "medium",
+      options: [
+        { id: "model-fast", efforts: [{ id: "medium" }, { id: "high" }] },
+        { id: "model-deep" },
+      ],
+    })
+    expect(runtime()!.composer?.slashCommands).toEqual([
+      { name: AGENT_COMMAND.name, description: AGENT_COMMAND.description },
+    ])
+    expect(gateway.created).toEqual([AGENT_ID])
+  })
+
+  it("keeps no spare for the hidden creator, whose interview runs on the Session it opens on", async () => {
+    const { gateway, runtime } = mount({ creator: true })
+    await waitFor(() => expect(runtime()).toBeDefined())
+    await runtime()!.workspace.listAgents()
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(CREATOR_ID)
+    })
+
+    await act(async () => sendFrom(runtime, "Make me an Agent"))
+    await waitFor(() => expect(gateway.prompts).toHaveLength(1))
+    await settle()
+
+    expect(gateway.created).toEqual([CREATOR_ID])
+  })
+
   it("keeps the Session past the client's grace, so the model picked on the draft is the one its first message runs on", async () => {
     const clock = useFakeClock()
     const { gateway, runtime } = mount()
@@ -848,7 +913,6 @@ describe("a draft backed by the Session made as it opens", () => {
       await clock.advance(10)
     })
 
-    expect(gateway.created).toEqual([AGENT_ID])
     expect(gateway.configWrites).toEqual([
       { sessionId: "created-1", configId: "model", value: "model-deep" },
     ])

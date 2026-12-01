@@ -127,6 +127,26 @@ function gatewaySocket() {
   }
 }
 
+/**
+ * The Session the main thread shows and the Agent that owns it, once both are
+ * known; a draft shows none.
+ */
+function mainSessionScope(
+  state: ReturnType<AssistantRuntime["threads"]["getState"]>,
+  agentFor: (sessionId: string) => string | undefined
+): [string, string] | undefined {
+  const item = state.threadItems[state.mainThreadId]
+  const sessionId = item?.remoteId ?? item?.externalId
+  const metadataAgentId = item?.custom?.agentId
+  const agentId =
+    typeof metadataAgentId === "string"
+      ? metadataAgentId
+      : sessionId
+        ? agentFor(sessionId)
+        : undefined
+  return sessionId && agentId !== undefined ? [sessionId, agentId] : undefined
+}
+
 function ReadyAosRuntimeProvider({
   children,
   config,
@@ -209,9 +229,9 @@ function ReadyAosRuntimeProvider({
       })
     }
   }, [client])
-  // A draft is backed by a Session made as it opens, so the composer offers
-  // its models and commands before the first message. Only this operator
-  // draft code ever closes a Session.
+  // A draft is backed by a Session made before it opens, the spare kept for
+  // the Agent on screen, so the composer offers its models and commands at
+  // once. Only this operator draft code ever closes a Session.
   const drafts = useMemo(
     () =>
       new AosDraftRegistry(
@@ -236,11 +256,14 @@ function ReadyAosRuntimeProvider({
                 compositionLog().warn({ err, sessionId }, "draft.close_failed")
               )
           },
+          // The hidden creator's interview opens on its own Session.
+          spares: (agentId) => agentId !== client.agentCreatorId(),
         },
-        compositionLog()
+        { logger: compositionLog() }
       ),
     [client, connection]
   )
+  useEffect(() => drafts.watch(), [drafts])
   const threadList = useMemo(
     () =>
       createAcpThreadListAdapter({
@@ -375,30 +398,28 @@ function ReadyAosRuntimeProvider({
       createAosSessionDraft(assistantRuntime, drafts, agentId),
     [assistantRuntime, drafts]
   )
-  // The registry holds only the shown draft's Session, so it hears every move
-  // off a draft, whichever way the workspace makes it.
+  // The registry holds only the shown draft's Session, and a spare for the
+  // Agent on screen, so it hears every move, whichever way the workspace
+  // makes it.
   useEffect(() => {
-    const follow = () =>
-      drafts.follow(assistantRuntime.threads.getState().mainThreadId)
+    const follow = () => {
+      const state = assistantRuntime.threads.getState()
+      drafts.follow(
+        state.mainThreadId,
+        mainSessionScope(state, threadList.agentFor)?.[1]
+      )
+    }
     follow()
     return assistantRuntime.threads.subscribe(follow)
-  }, [assistantRuntime, drafts])
+  }, [assistantRuntime, drafts, threadList])
   const selectedScopeKey = useSyncExternalStore(
     assistantRuntime.threads.subscribe,
     () => {
-      const state = assistantRuntime.threads.getState()
-      const item = state.threadItems[state.mainThreadId]
-      const sessionId = item?.remoteId ?? item?.externalId
-      const metadataAgentId = item?.custom?.agentId
-      const agentId =
-        typeof metadataAgentId === "string"
-          ? metadataAgentId
-          : sessionId
-            ? threadList.agentFor(sessionId)
-            : undefined
-      return sessionId && typeof agentId === "string"
-        ? JSON.stringify([sessionId, agentId])
-        : undefined
+      const scope = mainSessionScope(
+        assistantRuntime.threads.getState(),
+        threadList.agentFor
+      )
+      return scope ? JSON.stringify(scope) : undefined
     },
     () => undefined
   )
