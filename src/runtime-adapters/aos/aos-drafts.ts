@@ -7,9 +7,13 @@ export type DraftSessionHost = {
   create(agentId: string): Promise<{ sessionId: string }>
   /**
    * Holds the Session, so it outlives the client's grace, until the returned
-   * release; `gone` hears that its provider no longer has it.
+   * release. `gone` hears that its provider no longer has it, and `state` the
+   * run state each of its `state_update`s reports.
    */
-  hold(sessionId: string, gone: () => void): () => void
+  hold(
+    sessionId: string,
+    events: { gone(): void; state(state: string): void }
+  ): () => void
   /** Ends a Session nothing will prompt. */
   close(sessionId: string): void
   /** Whether the Agent keeps a spare Session ready while it is on screen. */
@@ -48,6 +52,10 @@ type Backing = {
   dropped: boolean
   /** Sessions this opening of the draft, or this spare, has lost and replaced. */
   replaced: number
+  /** A turn has run in the Session since its draft's first message took it. */
+  ran: boolean
+  /** That first turn has ended, so the draft no longer holds back a spare. */
+  ended: boolean
 }
 
 /** A draft or a spare recreates a lost Session at most this often. */
@@ -62,9 +70,9 @@ const MAX_REPLACEMENTS = 1
 const SPARE_MAX_AGE_MS = 10 * 60_000
 
 /**
- * How often a visible tab checks its spare's age, and the first wait after a
- * failed create. A check only compares a timestamp, so a minute costs nothing
- * and keeps a spare at most a minute past its age.
+ * How often a visible tab checks its spare's age, and the first wait after an
+ * Agent's spare create fails. A check only compares a timestamp, so a minute
+ * costs nothing and keeps a spare at most a minute past its age.
  */
 const SPARE_CHECK_MS = 60_000
 
@@ -87,8 +95,9 @@ type DraftRegistryOptions = {
  * its models and commands before the first message, and holds it while the
  * draft is on screen. The Session comes from the Agent's spare: one empty
  * Session, made in the background for the Agent on screen and replaced as it
- * ages, which New session takes at once. A draft opened without one creates
- * its own. Neither ever names a thread, so no tab, row, or URL shows it.
+ * ages, which New session takes at once. A draft opened without a fresh one
+ * creates its own. Neither ever names a thread, so no tab, row, or URL shows
+ * it.
  */
 export class AosDraftRegistry {
   readonly #agents = new Map<string, string>()
@@ -106,9 +115,8 @@ export class AosDraftRegistry {
   #renewal: Backing | undefined
   /** The Agent whose spare was lost past its replacements, until it leaves. */
   #gaveUp: string | undefined
-  #failures = 0
-  /** No create starts before this, after a create has failed. */
-  #retryAt = 0
+  /** Per Agent, how often its spare create has failed and when it may retry. */
+  readonly #backoff = new Map<string, { failures: number; retryAt: number }>()
 
   constructor(
     host?: DraftSessionHost,
@@ -140,8 +148,7 @@ export class AosDraftRegistry {
       if (backing) this.#drop(localId, backing)
       const spare = this.#takeSpare(agentId)
       if (spare) this.#backings.set(localId, spare)
-      // While creates back off, the draft opens as one whose create failed.
-      else if (!this.#backingOff()) this.#back(localId, agentId)
+      else this.#back(localId, agentId)
     }
     this.#show(agentId)
     this.#notify()
@@ -164,7 +171,6 @@ export class AosDraftRegistry {
     const backing = this.#backings.get(localId)
     if (!backing) return Promise.resolve(undefined)
     backing.claimed = true
-    this.#settle()
     return backing.session
   }
 
@@ -219,8 +225,9 @@ export class AosDraftRegistry {
   }
 
   /**
-   * Gives the Agent on screen its one spare, and no other Agent any. A draft
-   * of it still waiting on its own Session has no use for one yet.
+   * Gives the Agent on screen its one spare, and no other Agent any. While a
+   * draft of it is on screen, unsent or still running its first turn, the
+   * spare waits: until then the runtime has the reply to work on.
    */
   #settle() {
     const host = this.#host
@@ -235,7 +242,7 @@ export class AosDraftRegistry {
       shown === undefined ||
       shown === this.#gaveUp ||
       this.#drafting(shown) ||
-      this.#backingOff()
+      this.#backingOff(shown)
     )
       return
     this.#spare = this.#create(shown)
@@ -246,40 +253,60 @@ export class AosDraftRegistry {
     this.#settle()
     const spare = this.#spare
     if (
-      spare?.readyAt === undefined ||
+      !spare ||
+      !this.#stale(spare) ||
       this.#renewal ||
-      Date.now() - spare.readyAt < this.#maxAge ||
-      this.#backingOff()
+      this.#backingOff(spare.agentId)
     )
       return
     this.#renewal = this.#create(spare.agentId)
   }
 
-  #drafting(agentId: string) {
-    return [...this.#backings.values()].some(
-      (backing) =>
-        backing.agentId === agentId &&
-        (!backing.claimed ||
-          (backing.sessionId === undefined && !backing.failed))
+  #stale(backing: Backing) {
+    return (
+      backing.readyAt !== undefined &&
+      Date.now() - backing.readyAt >= this.#maxAge
     )
   }
 
-  #backingOff() {
-    return Date.now() < this.#retryAt
+  #drafting(agentId: string) {
+    return [...this.#backings.values()].some(
+      (backing) => backing.agentId === agentId && !backing.ended
+    )
+  }
+
+  #backingOff(agentId: string) {
+    return Date.now() < (this.#backoff.get(agentId)?.retryAt ?? 0)
   }
 
   /**
-   * The Agent's spare, ready or still being made. One that has aged stays
-   * the one handed over, so New session never waits on its successor.
+   * The Agent's spare, ready or still being made. An old empty Session never
+   * reaches the operator: a stale spare is ended, and the draft takes its
+   * successor still being made, or, with none, creates its own.
    */
   #takeSpare(agentId: string) {
     const spare = this.#spare
     if (spare?.agentId !== agentId) return undefined
-    if (this.#renewal) this.#end(this.#renewal)
+    const successor = this.#renewal
     this.#spare = this.#renewal = undefined
+    let taken: Backing | undefined = spare
+    if (successor || this.#stale(spare)) {
+      this.#end(spare)
+      taken = successor
+    }
     // The draft's own opening may still replace a lost Session.
-    spare.replaced = 0
-    return spare
+    if (taken) taken.replaced = 0
+    return taken
+  }
+
+  /** A draft's first turn ends once its Session, having run, is idle again. */
+  #stated(backing: Backing, state: string) {
+    if (!backing.claimed || backing.ended) return
+    if (state === "running") backing.ran = true
+    else if (state === "idle" && backing.ran) {
+      backing.ended = true
+      this.#settle()
+    }
   }
 
   #back(localId: string, agentId: string, replaced = 0) {
@@ -295,10 +322,11 @@ export class AosDraftRegistry {
       claimed: false,
       dropped: false,
       replaced,
+      ran: false,
+      ended: false,
       session: host.create(agentId).then(
         ({ sessionId }) => {
-          this.#failures = 0
-          this.#retryAt = 0
+          this.#backoff.delete(agentId)
           if (backing.dropped) {
             if (backing.claimed) return sessionId
             host.close(sessionId)
@@ -306,7 +334,10 @@ export class AosDraftRegistry {
           }
           backing.sessionId = sessionId
           backing.readyAt = Date.now()
-          backing.release = host.hold(sessionId, () => this.#lost(backing))
+          backing.release = host.hold(sessionId, {
+            gone: () => this.#lost(backing),
+            state: (state) => this.#stated(backing, state),
+          })
           if (backing === this.#renewal) {
             const stale = this.#spare
             this.#spare = backing
@@ -322,12 +353,18 @@ export class AosDraftRegistry {
           // creates the Session.
           this.#logger.warn({ err, agentId }, "draft.session_create_failed")
           backing.failed = true
-          this.#failures += 1
-          this.#retryAt =
-            Date.now() +
-            Math.min(this.#checkEvery * 2 ** (this.#failures - 1), this.#maxAge)
-          if (backing === this.#spare) this.#spare = undefined
-          if (backing === this.#renewal) this.#renewal = undefined
+          // Only a background create backs off; New session always tries.
+          if (backing === this.#spare || backing === this.#renewal) {
+            if (backing === this.#spare) this.#spare = undefined
+            else this.#renewal = undefined
+            const failures = (this.#backoff.get(agentId)?.failures ?? 0) + 1
+            this.#backoff.set(agentId, {
+              failures,
+              retryAt:
+                Date.now() +
+                Math.min(this.#checkEvery * 2 ** (failures - 1), this.#maxAge),
+            })
+          }
           this.#settle()
           return undefined
         }

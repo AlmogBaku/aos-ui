@@ -317,6 +317,8 @@ function createGatewayAgent({
       created.push(agentId ?? "")
       const sessionId = `created-${created.length}`
       active.add(sessionId)
+      // A created Session streams its updates to the connection that made it.
+      memberships.add(sessionId)
       configs.set(sessionId, createdConfigOptions())
       // ACP v2 answers with the Session's lists; `_meta.hgw` adds what it
       // supports.
@@ -891,6 +893,37 @@ describe("a draft backed by the Session made as it opens", () => {
     expect(gateway.created).toEqual([CREATOR_ID])
   })
 
+  it("makes the Agent's next spare once the first message's turn ends", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await waitFor(() => expect(runtime()!.composer?.model).toBeDefined())
+    await act(async () => sendFrom(runtime, "Ship it"))
+    await waitFor(() => expect(gateway.prompts).toHaveLength(1))
+    const report = (update: SessionUpdate) =>
+      act(() => {
+        gateway.push("created-1", update)
+      })
+
+    report({
+      sessionUpdate: "state_update",
+      state: "running",
+      _meta: { [HGW_META_KEY]: { turnId: "run-1", sequence: 3 } },
+    })
+    await settle()
+    expect(gateway.created).toEqual([AGENT_ID])
+
+    report({
+      sessionUpdate: "state_update",
+      state: "idle",
+      stopReason: "end_turn",
+      _meta: { [HGW_META_KEY]: { turnId: "run-1", sequence: 4 } },
+    })
+    await waitFor(() => expect(gateway.created).toEqual([AGENT_ID, AGENT_ID]))
+  })
+
   it("keeps the Session past the client's grace, so the model picked on the draft is the one its first message runs on", async () => {
     const clock = useFakeClock()
     const { gateway, runtime } = mount()
@@ -913,6 +946,7 @@ describe("a draft backed by the Session made as it opens", () => {
       await clock.advance(10)
     })
 
+    expect(gateway.created).toEqual([AGENT_ID])
     expect(gateway.configWrites).toEqual([
       { sessionId: "created-1", configId: "model", value: "model-deep" },
     ])

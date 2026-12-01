@@ -237,11 +237,18 @@ function ReadyAosRuntimeProvider({
       new AosDraftRegistry(
         {
           create: (agentId) => client.createSession(agentId),
-          hold(sessionId, gone) {
+          hold(sessionId, { gone, state }) {
             const release = client.subscribeSession(sessionId)
             const leave = connection.subscribe(sessionId, {
-              state: (state) => {
-                if (state === "gone") gone()
+              state: (joined) => {
+                if (joined === "gone") gone()
+              },
+              update: (update) => {
+                if (
+                  update.sessionUpdate === "state_update" &&
+                  typeof update.state === "string"
+                )
+                  state(update.state)
               },
             })
             return () => {

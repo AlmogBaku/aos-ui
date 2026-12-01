@@ -61,7 +61,8 @@ const CHECK_EVERY = 100
 
 /**
  * A host whose creates answer when the test says, recording what it holds and
- * closes, in a tab the test shows and hides.
+ * closes, whose Sessions report the run states the test names, in a tab the
+ * test shows and hides.
  */
 function backingHost() {
   const creates: PromiseWithResolvers<{ sessionId: string }>[] = []
@@ -69,6 +70,7 @@ function backingHost() {
   const held = new Set<string>()
   const closed: string[] = []
   const gone = new Map<string, () => void>()
+  const states = new Map<string, (state: string) => void>()
   const warn = vi.fn()
   const host: DraftSessionHost = {
     create: (agentId) => {
@@ -77,8 +79,9 @@ function backingHost() {
       createdFor.push(agentId)
       return created.promise
     },
-    hold: (sessionId, onGone) => {
-      gone.set(sessionId, onGone)
+    hold: (sessionId, events) => {
+      gone.set(sessionId, events.gone)
+      states.set(sessionId, events.state)
       held.add(sessionId)
       return () => held.delete(sessionId)
     },
@@ -118,6 +121,10 @@ function backingHost() {
     createdFor,
     gone,
     warn,
+    /** Reports a held Session's run state, as its `state_update` does. */
+    stated(sessionId: string, state: string) {
+      states.get(sessionId)?.(state)
+    },
     /** Shows or hides the tab, as `visibilitychange` reports it. */
     setVisible(next: boolean) {
       visible = next
@@ -169,17 +176,15 @@ describe("AOS draft backing Sessions", () => {
   })
 
   it("hands a first message the Session still being made, closing nothing", async () => {
-    const { drafts, answer, createdFor, closed } = backingHost()
+    const { drafts, answer, creates, closed } = backingHost()
     drafts.record("local-1", "alpha")
 
     const claimed = drafts.claim("local-1")
-    expect(createdFor).toEqual(["alpha"])
     await answer(0, "alpha-session")
 
     await expect(claimed).resolves.toBe("alpha-session")
+    expect(creates).toHaveLength(1)
     expect(closed).toEqual([])
-    // Only once the first message has its Session is the next spare made.
-    expect(createdFor).toEqual(["alpha", "alpha"])
   })
 })
 
@@ -226,6 +231,72 @@ describe("the spare Session kept for the Agent on screen", () => {
 
     expect(drafts.sessionFor("local-1")).toBe("spare")
   })
+
+  it.each([
+    {
+      case: "a stale spare's successor still being made",
+      visible: true,
+      gets: "the successor",
+    },
+    {
+      case: "its own Session in place of a stale spare with no successor",
+      visible: false,
+      gets: "its own",
+    },
+  ])(
+    "hands New session $case, never the stale spare",
+    async ({ visible, gets }) => {
+      const clock = useFakeClock()
+      const { drafts, answer, creates, closed, setVisible } = backingHost()
+      onTestFinished(drafts.watch())
+      drafts.follow("thread-a", "alpha")
+      await answer(0, "stale")
+      setVisible(visible)
+      await clock.advance(MAX_AGE)
+      expect(creates).toHaveLength(visible ? 2 : 1)
+
+      drafts.record("local-1", "alpha")
+
+      expect(closed).toEqual(["stale"])
+      expect(drafts.sessionFor("local-1")).toBeUndefined()
+      expect(creates).toHaveLength(2)
+      await answer(1, gets)
+      expect(drafts.sessionFor("local-1")).toBe(gets)
+    }
+  )
+
+  it.each([
+    {
+      case: "its turn ends",
+      end: (host: ReturnType<typeof backingHost>) =>
+        host.stated("spare", "idle"),
+    },
+    {
+      case: "the operator leaves it",
+      end: (host: ReturnType<typeof backingHost>) =>
+        host.drafts.follow("thread-b", "alpha"),
+    },
+  ])(
+    "makes no spare while a draft's first turn runs, and one once $case",
+    async ({ end }) => {
+      const host = backingHost()
+      const { drafts, answer, createdFor, stated } = host
+      drafts.follow("thread-a", "alpha")
+      await answer(0, "spare")
+      drafts.record("local-1", "alpha")
+      await drafts.claim("local-1")
+      // The thread now shows the Session its first message runs in.
+      drafts.follow("local-1", "alpha")
+      // Idle before anything ran is no turn ending.
+      stated("spare", "idle")
+      stated("spare", "running")
+      expect(createdFor).toEqual(["alpha"])
+
+      end(host)
+
+      expect(createdFor).toEqual(["alpha", "alpha"])
+    }
+  )
 
   it("makes a fresh spare once an unsent draft is left for its Agent, ending the draft's Session", async () => {
     const { drafts, answer, createdFor, closed } = backingHost()
@@ -289,20 +360,30 @@ describe("the spare Session kept for the Agent on screen", () => {
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
-  it("waits out a backoff after a refused spare, while New session still sends as when its own create failed", async () => {
+  it("waits out a backoff after its Agent's spare is refused, before trying again", async () => {
     const clock = useFakeClock()
-    const { drafts, refuse, creates } = backingHost()
+    const { drafts, refuse, createdFor } = backingHost()
     onTestFinished(drafts.watch())
     drafts.follow("thread-a", "alpha")
     await refuse(0)
 
     await clock.advance(CHECK_EVERY - 1)
-    drafts.record("local-1", "alpha")
-    expect(creates).toHaveLength(1)
-    expect(drafts.sessionFor("local-1")).toBeUndefined()
-    await expect(drafts.claim("local-1")).resolves.toBeUndefined()
+    drafts.follow("thread-a2", "alpha")
+    expect(createdFor).toEqual(["alpha"])
 
     await clock.advance(1)
-    expect(creates).toHaveLength(2)
+    expect(createdFor).toEqual(["alpha", "alpha"])
+  })
+
+  it("holds back neither New session's own create nor another Agent's spare after a refused spare", async () => {
+    const { drafts, refuse, createdFor } = backingHost()
+    drafts.follow("thread-a", "alpha")
+    await refuse(0)
+
+    drafts.record("local-1", "alpha")
+    expect(createdFor).toEqual(["alpha", "alpha"])
+
+    drafts.follow("thread-b", "beta")
+    expect(createdFor).toEqual(["alpha", "alpha", "beta"])
   })
 })
