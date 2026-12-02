@@ -3,7 +3,7 @@ import type {
   AvailableCommand,
   ContentBlock,
   SessionConfigOption,
-} from "@agentclientprotocol/sdk/experimental/v2"
+} from "@agentclientprotocol/sdk/experimental/v2/unstable"
 import {
   ExportedMessageRepository,
   MessageNotSentError,

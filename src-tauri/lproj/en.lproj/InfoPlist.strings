@@ -1,0 +1,4 @@
+/* Permission prompts (English). Keys are Info.plist keys. */
+"NSMicrophoneUsageDescription" = "AOS records your voice when you dictate a message or talk to an agent.";
+"NSCameraUsageDescription" = "AOS uses the camera when you take a photo to attach to a message.";
+"NSPhotoLibraryUsageDescription" = "AOS reads the photos you choose to attach to a message.";

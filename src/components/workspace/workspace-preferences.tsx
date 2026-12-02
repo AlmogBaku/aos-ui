@@ -35,15 +35,8 @@ function subscribeToClientReady() {
   return () => undefined
 }
 
-export function WorkspacePreferences({
-  locale,
-  dictionary,
-  commandsHost = false,
-}: {
-  locale: Locale
-  dictionary: Dictionary
-  commandsHost?: boolean
-}) {
+/** The light / system / dark switch. */
+export function ThemeControl({ dictionary }: { dictionary: Dictionary }) {
   const { setTheme, theme } = useTheme()
   const mounted = useSyncExternalStore(
     subscribeToClientReady,
@@ -51,16 +44,6 @@ export function WorkspacePreferences({
     () => false
   )
   const activeTheme = isThemeMode(theme) ? theme : "system"
-  const targetLocale: Locale = locale === "en" ? "he" : "en"
-  const targetLocaleLabel = targetLocale === "he" ? "עב" : "EN"
-  const switchLocaleLabel =
-    targetLocale === "he"
-      ? dictionary.actions.switchToHebrew
-      : dictionary.actions.switchToEnglish
-  function switchLocale() {
-    setPreferredLocale(targetLocale)
-  }
-
   const themeOptions: Array<{
     value: ThemeMode
     label: string
@@ -84,40 +67,64 @@ export function WorkspacePreferences({
   ]
 
   return (
+    <TooltipProvider>
+      <ToggleGroup
+        className={styles.themeControl}
+        size="sm"
+        spacing={0.5}
+        role="group"
+        aria-label={dictionary.appearance.label}
+        value={mounted ? [activeTheme] : []}
+        disabled={!mounted}
+        onValueChange={(values) => {
+          const nextTheme = values[0]
+          if (isThemeMode(nextTheme)) setTheme(nextTheme)
+        }}
+      >
+        {themeOptions.map(({ value, label, icon: Icon }) => (
+          <Tooltip key={value}>
+            <TooltipTrigger
+              render={
+                <ToggleGroupItem
+                  className={styles.themeButton}
+                  type="button"
+                  value={value}
+                  aria-label={label}
+                >
+                  <Icon aria-hidden="true" />
+                </ToggleGroupItem>
+              }
+            />
+            <TooltipContent>{label}</TooltipContent>
+          </Tooltip>
+        ))}
+      </ToggleGroup>
+    </TooltipProvider>
+  )
+}
+
+export function WorkspacePreferences({
+  locale,
+  dictionary,
+  commandsHost = false,
+}: {
+  locale: Locale
+  dictionary: Dictionary
+  commandsHost?: boolean
+}) {
+  const targetLocale: Locale = locale === "en" ? "he" : "en"
+  const targetLocaleLabel = targetLocale === "he" ? "עב" : "EN"
+  const switchLocaleLabel =
+    targetLocale === "he"
+      ? dictionary.actions.switchToHebrew
+      : dictionary.actions.switchToEnglish
+  function switchLocale() {
+    setPreferredLocale(targetLocale)
+  }
+
+  return (
     <div className={styles.workspacePreferences} data-workspace-preferences>
-      <TooltipProvider>
-        <ToggleGroup
-          className={styles.themeControl}
-          size="sm"
-          spacing={0.5}
-          role="group"
-          aria-label={dictionary.appearance.label}
-          value={mounted ? [activeTheme] : []}
-          disabled={!mounted}
-          onValueChange={(values) => {
-            const nextTheme = values[0]
-            if (isThemeMode(nextTheme)) setTheme(nextTheme)
-          }}
-        >
-          {themeOptions.map(({ value, label, icon: Icon }) => (
-            <Tooltip key={value}>
-              <TooltipTrigger
-                render={
-                  <ToggleGroupItem
-                    className={styles.themeButton}
-                    type="button"
-                    value={value}
-                    aria-label={label}
-                  >
-                    <Icon aria-hidden="true" />
-                  </ToggleGroupItem>
-                }
-              />
-              <TooltipContent>{label}</TooltipContent>
-            </Tooltip>
-          ))}
-        </ToggleGroup>
-      </TooltipProvider>
+      <ThemeControl dictionary={dictionary} />
 
       <div className={styles.preferenceActions}>
         {commandsHost ? <div data-keyboard-commands-host /> : null}

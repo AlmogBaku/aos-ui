@@ -25,6 +25,7 @@ Use this documentation to configure and operate AOS UI: a workspace for personal
 - [Configuration](configuration.md) — public runtime JSON, local environment variables, and deployment settings.
 - [Runtime capabilities](runtime-capabilities.md) — compare fixture and normalized provider capabilities.
 - [MCP Apps](mcp-apps.md) — register an MCP App server, and what an App view may do inside AOS.
+- [Native app](native-app.md) — build the macOS and iOS app, how it connects to a deployment, and its security shape.
 
 ## Understand
 

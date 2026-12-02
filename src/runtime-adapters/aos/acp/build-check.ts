@@ -31,17 +31,23 @@ export function reloadForServedBuild({
 /**
  * Asks the server which build it serves whenever the gateway socket comes
  * back and whenever the tab becomes visible: a deployment restarts the
- * gateway or happens while the tab sits in the background.
+ * gateway or happens while the tab sits in the background. The app
+ * (`inApp`) never asks: its bundle ships inside it, so a reload would load
+ * the same build again, and a deployment it cannot speak to shows "update
+ * the app" instead.
  */
 export function watchServedBuild({
   connection,
   page,
   check,
+  inApp = false,
 }: {
   connection: Pick<AcpConnection, "status" | "subscribeStatus">
   page: PageSignals
   check: () => void
+  inApp?: boolean
 }) {
+  if (inApp) return () => {}
   let ready = connection.status === "ready"
   let lost = false
   const stopStatus = connection.subscribeStatus((status) => {

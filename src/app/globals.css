@@ -239,7 +239,8 @@ html[lang="he"] {
    an ordinary tab wherever the feature is unknown. `fullscreen` is excluded
    because a browser tab at F11 reports it too. This must stay after `.dark` so
    the shadow reset wins in both themes. */
-@media (display-mode: standalone), (display-mode: minimal-ui),
+@media (display-mode: standalone),
+  (display-mode: minimal-ui),
   (display-mode: window-controls-overlay) {
   :root {
     --workspace-shell-gutter: 0rem;
@@ -247,6 +248,172 @@ html[lang="he"] {
     --workspace-shell-radius: 0;
     --workspace-shell-shadow: none;
   }
+}
+
+/* The native app (`data-app`, set by the host module): its window is the
+   frame, as for an installed window above. On macOS the window has no title
+   bar of its own and its buttons sit over the page's top left corner; the
+   workspace keeps that corner clear (`workspace-shell.module.css`). In full
+   screen macOS hides the buttons, and the room goes back. */
+:root[data-app] {
+  --workspace-shell-gutter: 0rem;
+  --workspace-shell-border-width: 0;
+  --workspace-shell-radius: 0;
+  --workspace-shell-shadow: none;
+}
+
+:root[data-app="macos"]:not([data-app-fullscreen], [data-app-window]) {
+  --app-window-buttons: 5.25rem;
+  --app-window-buttons-clearance: 2.25rem;
+}
+
+/* On a phone the composer is a card inside the screen's rounded corners: it
+   keeps clear of the side edges, and sits just above the home indicator
+   rather than a full safe-area band away from it. */
+:root[data-app="ios"] .aui-thread-viewport-footer {
+  padding-inline: 0.5rem;
+  padding-block-end: max(
+    0.5rem,
+    calc(env(safe-area-inset-bottom, 0px) - 1.125rem)
+  );
+}
+
+/* The iOS app's settings rows: a switch and a pop-up menu drawn as the
+   system draws them. */
+.app-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  inline-size: 3.1875rem;
+  block-size: 1.9375rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 16%, transparent);
+  transition: background-color 200ms ease-out;
+}
+
+.app-switch::after {
+  position: absolute;
+  inset-block-start: 0.125rem;
+  inset-inline-start: 0.125rem;
+  inline-size: 1.6875rem;
+  block-size: 1.6875rem;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0.125rem 0.375rem rgb(0 0 0 / 0.2);
+  content: "";
+  transition: translate 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.app-switch:checked {
+  background: var(--primary);
+}
+
+.app-switch:checked::after {
+  translate: 1.25rem 0;
+}
+
+[dir="rtl"] .app-switch:checked::after {
+  translate: -1.25rem 0;
+}
+
+.app-switch:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.app-select {
+  max-inline-size: 60%;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
+  text-align: end;
+  text-align-last: end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-switch,
+  .app-switch::after {
+    transition: none;
+  }
+}
+
+/* The page is pinned to the visible height, so iOS has nothing to pan when
+   the keyboard comes up. */
+:root[data-app="ios"],
+:root[data-app="ios"] body {
+  block-size: var(--app-viewport-height, 100dvh);
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+:root[data-app="ios"] body {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+}
+
+/* iOS draws the text caret where a sticky footer would sit in normal flow,
+   not where it is stuck. On its own layer the footer's place is known. */
+:root[data-app="ios"] .aui-thread-viewport-footer {
+  transform: translateZ(0);
+}
+
+/* With the keyboard up there is no home indicator to clear. */
+:root[data-app="ios"][data-app-keyboard] .aui-thread-viewport-footer {
+  padding-block-end: 0.5rem;
+}
+
+/* On a phone the composer is one line, as a messaging field is: attach at
+   the start, the text in the middle, voice and send at the end. The model and
+   context controls are a quiet second line under it. They are always there:
+   a line that came and went with focus moved under the finger mid-tap. */
+:root[data-app="ios"] [data-slot="aui_composer-shell"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0 0.125rem;
+  padding: 0.1875rem;
+  border-radius: 1.625rem;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-shell"] > .contents > * {
+  grid-column: 1 / -1;
+}
+
+:root[data-app="ios"] .aui-composer-attachments {
+  padding: 0.5rem 0.5rem 0.125rem;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-field"] {
+  grid-row: 2;
+  grid-column: 2;
+  align-self: center;
+  min-block-size: 2.75rem;
+  padding-block: 0.25rem;
+  padding-inline: 0.25rem;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-toolbar"] {
+  display: contents;
+}
+
+:root[data-app="ios"]
+  [data-slot="aui_composer-toolbar"]
+  > :first-child:not([data-slot="aui_composer-features"]) {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-toolbar"] > :last-child {
+  grid-row: 2;
+  grid-column: 3;
+  margin: 0;
+}
+
+:root[data-app="ios"] [data-slot="aui_composer-features"] {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  padding: 0 0.75rem 0.375rem;
 }
 
 @media (pointer: coarse) {

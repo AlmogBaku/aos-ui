@@ -51,6 +51,7 @@ import {
 import type { Locale } from "@/lib/i18n/config"
 import type { BrowserSettingsView } from "./activity"
 import { useInstallPrompt } from "./use-install-prompt"
+import { currentHost } from "@/host"
 import { useStableHandlers } from "@/hooks/use-stable-handlers"
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { sameData } from "@/lib/utils"
@@ -738,6 +739,8 @@ export function useActivityCoordinator(
     ...view,
     browserSettings: {
       ...browserState,
+      // The app has no notifications yet (its own lane), so it does not ask.
+      ask: browserState.ask && currentHost().kind !== "app",
       push: pushStatus,
       installable: install.installable,
       iosInstallHint: install.iosInstallHint,

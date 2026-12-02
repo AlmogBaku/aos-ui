@@ -2,12 +2,18 @@
 
 import { useEffect, useState } from "react"
 
+import { currentHost } from "@/host"
+
 type InstallPromptEvent = Event & { prompt(): Promise<unknown> }
 
-/** iOS and iPadOS install from the share sheet, which no API can raise. */
+/**
+ * iOS and iPadOS install from the share sheet, which no API can raise. The
+ * native app is already installed, so it never hints.
+ */
 function needsHomeScreenHint() {
   if (typeof navigator === "undefined" || typeof window === "undefined")
     return false
+  if (currentHost().kind === "app") return false
   const agent = navigator.userAgent
   const ios =
     /iPad|iPhone|iPod/.test(agent) ||

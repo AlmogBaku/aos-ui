@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react"
 import {
@@ -32,6 +33,8 @@ import {
   acpSocketUrl,
 } from "@harness-gw/sdk"
 import { HGW_ACP_PATH } from "@harness-gw/sdk/protocol"
+import { UpdateAppScreen } from "@/app/update-app-screen"
+import { currentHost, subscribeWireVersionMismatch } from "@/host"
 import {
   tabAcpLogger,
   tabConnectionOptions,
@@ -57,6 +60,7 @@ import {
 import {
   createBrowserPushPlatform,
   createPushSubscriptionManager,
+  type PushPlatform,
 } from "@/lib/notifications/push-subscription"
 import { AosDraftRegistry, createAosSessionDraft } from "./aos-drafts"
 import {
@@ -85,6 +89,36 @@ const CLIENT_INFO = { name: "aos-ui", version: "1" }
  */
 const runtimeDictionaries = { en, he }
 
+/**
+ * Web Push in the app: none. The app's page cannot register a service worker,
+ * and its notifications arrive through APNs instead (the Notifications lane).
+ */
+const APP_PUSH_PLATFORM: PushPlatform = {
+  secureContext: true,
+  supported: false,
+  register: async () => {},
+  getSubscription: async () => null,
+  subscribe: () => null,
+  subscribeMessages: () => () => {},
+}
+
+/**
+ * Where this page's ACP socket goes: the page's own origin in a browser,
+ * with the browser's `WebSocket`; the stored deployment in the app, through
+ * the shell.
+ */
+function gatewaySocket() {
+  const host = currentHost()
+  if (host.kind === "browser")
+    return { url: acpSocketUrl(HGW_ACP_PATH, globalThis.location.href) }
+  const origin = host.deploymentOrigin()
+  if (origin === null) throw new Error("No deployment address is stored")
+  return {
+    url: acpSocketUrl(HGW_ACP_PATH, origin),
+    socketConstructor: host.socketConstructor(),
+  }
+}
+
 function ReadyAosRuntimeProvider({
   children,
   config,
@@ -97,7 +131,10 @@ function ReadyAosRuntimeProvider({
     () =>
       createPushSubscriptionManager({
         client: rest,
-        platform: createBrowserPushPlatform(),
+        platform:
+          currentHost().kind === "app"
+            ? APP_PUSH_PLATFORM
+            : createBrowserPushPlatform(),
       }),
     [rest]
   )
@@ -105,7 +142,7 @@ function ReadyAosRuntimeProvider({
   const connection = useMemo(
     () =>
       createAcpConnection({
-        url: acpSocketUrl(HGW_ACP_PATH, globalThis.location.href),
+        ...gatewaySocket(),
         clientInfo: CLIENT_INFO,
         ...tabConnectionOptions(),
       }),
@@ -130,6 +167,14 @@ function ReadyAosRuntimeProvider({
     }
   }, [connection])
   const connectionStatus = useConnectionOutage(connection)
+  const [wireMismatch, setWireMismatch] = useState(false)
+  useEffect(
+    () =>
+      currentHost().kind === "app"
+        ? subscribeWireVersionMismatch(connection, () => setWireMismatch(true))
+        : undefined,
+    [connection]
+  )
   // The wrapper finds the creator and reports the Agents it makes, so every
   // consumer below reads it, never the bare client.
   const client = useMemo(
@@ -512,6 +557,13 @@ function ReadyAosRuntimeProvider({
     transcriptionAvailable,
   ])
 
+  if (wireMismatch)
+    return (
+      <UpdateAppScreen
+        locale={locale}
+        dictionary={runtimeDictionaries[locale]}
+      />
+    )
   return children({
     assistantRuntime,
     workspace: client,

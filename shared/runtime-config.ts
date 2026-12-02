@@ -1,7 +1,7 @@
 import { isMcpAppPolicyOrigin } from "@harness-gw/sdk/protocol"
 import { z } from "zod"
 
-import type { DeploymentOrigins } from "./lane-origins"
+import { isFramingPageOrigin, type DeploymentOrigins } from "./lane-origins"
 import { stableOriginsOf } from "./mcp-app-sandbox"
 import { DEFAULT_RUNTIME_MODE } from "./runtime-modes"
 
@@ -114,9 +114,16 @@ const buildIdField = { buildId: z.string().optional() }
 
 const policyOrigin = z.string().refine(isMcpAppPolicyOrigin)
 
-/** The deployment's origins, which the web server writes over any set. */
+/**
+ * The deployment's origins, which the web server writes over any set. A page
+ * may be the app's (`isFramingPageOrigin`); the sandbox is always an exact
+ * `http(s)` origin.
+ */
 const originFields = {
-  publicOrigins: z.array(policyOrigin).min(1).optional(),
+  publicOrigins: z
+    .array(z.string().refine(isFramingPageOrigin))
+    .min(1)
+    .optional(),
   mcpAppSandboxOrigin: policyOrigin.optional(),
   mcpAppStableOrigins: z
     .string()

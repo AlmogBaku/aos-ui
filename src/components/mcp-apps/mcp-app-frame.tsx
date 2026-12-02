@@ -485,11 +485,13 @@ export default function McpAppFrame({
       if (links.length === 0 || links.length !== contents.length)
         return { isError: true }
       const fresh = await renew().catch(() => undefined)
-      const saved = links.every(({ argument, name }) => {
+      // In order, stopping at the first file that cannot be saved.
+      for (const { argument, name } of links) {
         const address = fresh?.addresses[argument]
-        return address !== undefined && saveAppFile(address, name)
-      })
-      return saved ? {} : { isError: true }
+        if (address === undefined || !(await saveAppFile(address, name)))
+          return { isError: true }
+      }
+      return {}
     }
     bridge.onmessage = async (params) => {
       const text = admit() ? appMessageText(params) : undefined

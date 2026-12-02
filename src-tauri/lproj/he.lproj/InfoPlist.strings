@@ -1,0 +1,4 @@
+/* Permission prompts (Hebrew). Keys are Info.plist keys. */
+"NSMicrophoneUsageDescription" = "האפליקציה מקליטה את הקול שלכם כשאתם מכתיבים הודעה או מדברים עם סוכן.";
+"NSCameraUsageDescription" = "האפליקציה משתמשת במצלמה כשאתם מצלמים תמונה כדי לצרף אותה להודעה.";
+"NSPhotoLibraryUsageDescription" = "האפליקציה קוראת את התמונות שאתם בוחרים לצרף להודעה.";

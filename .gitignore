@@ -47,3 +47,11 @@ pnpm-debug.log*
 
 # typescript
 *.tsbuildinfo
+
+# native app (src-tauri): build output, generated Apple projects, signing
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/tauri.identity.json
+*.p8
+*.mobileprovision
+*.provisionprofile

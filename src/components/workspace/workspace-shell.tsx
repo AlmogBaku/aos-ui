@@ -48,6 +48,7 @@ import {
 } from "./agent-row-menu"
 import { WorkspacePreferences } from "./workspace-preferences"
 import styles from "./workspace-shell.module.css"
+import { currentHost } from "@/host"
 import {
   SessionRowContextMenu,
   SessionRowMenuButton,
@@ -1188,6 +1189,9 @@ export function WorkspaceShell({
     { view: "closed" }
   )
   const [activityOpen, setActivityOpen] = useState(false)
+  // The iOS app opens Activity straight on its settings from the navigator.
+  const [activityStartsInSettings, setActivityStartsInSettings] =
+    useState(false)
   const [sessionDialog, setSessionDialog] = useState<SessionDialog | null>(null)
   const [draftDiscard, setDraftDiscard] = useState<{
     agentId: string
@@ -1246,8 +1250,18 @@ export function WorkspaceShell({
   const openActivity = () => {
     dispatchMobileNavigator({ type: "DISMISS" })
     activity?.dismissNotice()
+    setActivityStartsInSettings(false)
     setActivityOpen(true)
   }
+  const host = currentHost()
+  const openAppSettings =
+    host.kind === "app" && host.os === "ios"
+      ? () => {
+          dispatchMobileNavigator({ type: "DISMISS" })
+          setActivityStartsInSettings(true)
+          setActivityOpen(true)
+        }
+      : undefined
   // One bell per layout. Closing Activity returns focus to the one on screen,
   // since the notice that may have opened it is gone by then.
   const headerBellRef = useRef<HTMLButtonElement>(null)
@@ -1942,12 +1956,15 @@ export function WorkspaceShell({
                     }
                   : undefined
               }
+              onPreferences={openAppSettings}
               preferences={
-                <WorkspacePreferences
-                  locale={locale}
-                  dictionary={dictionary}
-                  commandsHost
-                />
+                openAppSettings ? undefined : (
+                  <WorkspacePreferences
+                    locale={locale}
+                    dictionary={dictionary}
+                    commandsHost
+                  />
+                )
               }
               renderAgentIcon={(agent) => (
                 <WorkspaceAgentTile agent={agent} size={32} />
@@ -2066,10 +2083,12 @@ export function WorkspaceShell({
             returnFocusRef={desktopLayout ? railBellRef : headerBellRef}
           >
             <ActivityPanel
+              key={activityStartsInSettings ? "settings" : "inbox"}
               activity={activity}
               locale={locale}
               dictionary={dictionary}
               settings={browserSettings}
+              startInSettings={activityStartsInSettings}
               onOpened={() => setActivityOpen(false)}
             />
           </FocusDrawer>

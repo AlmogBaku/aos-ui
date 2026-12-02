@@ -219,15 +219,19 @@ function readUpstreams(value: string | undefined) {
 }
 
 /**
- * What the server answers file reads with, from its settings: the origins
- * `AOS_UI_PUBLIC_ORIGIN` lists, none while it is unset, and the upstreams
- * `AOS_UI_TOOLS_MCP_LANE_UPSTREAMS` names; `note` says which. Throws naming a
- * setting it refuses.
+ * What the server answers file reads with, from its settings: the `http(s)`
+ * origins `AOS_UI_PUBLIC_ORIGIN` lists, none while it is unset, and the
+ * upstreams `AOS_UI_TOOLS_MCP_LANE_UPSTREAMS` names; `note` says which. The
+ * app's page origin, which that list may name too, is no lane: nothing is
+ * served from it, so no file address is on it. Throws naming a setting it
+ * refuses.
  */
 export function fileReadSettings(
   environment: Readonly<Record<string, string | undefined>>
 ): { options: FileReadOptions; note: string } {
-  const origins = listedPublicOrigins((name) => environment[name])
+  const origins = listedPublicOrigins((name) => environment[name]).filter(
+    isMcpAppPolicyOrigin
+  )
   const upstreams = readUpstreams(environment[LANE_UPSTREAMS_SETTING])
   if (origins.length === 0)
     return {

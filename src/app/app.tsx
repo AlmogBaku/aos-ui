@@ -15,6 +15,7 @@ import {
 } from "react-router"
 
 import { DocumentLocale } from "@/components/document-locale"
+import { appWindowLabel, isAppPage, SETTINGS_WINDOW_LABEL } from "@/host/detect"
 import { RuntimeUnavailable } from "@/components/runtime-unavailable"
 import { ThemeProvider } from "@/components/theme-provider"
 import { defaultLocale, type Locale } from "@/lib/i18n/config"
@@ -45,6 +46,21 @@ const GuestAosSurface = lazy(() =>
   import("@/runtime-adapters/aos").then(({ GuestAosSurface }) => ({
     default: GuestAosSurface,
   }))
+)
+
+/** The native app's start and its link handling, loaded only inside the app. */
+const NativeAppStart = lazy(() =>
+  import("./native-app").then(({ NativeAppStart }) => ({
+    default: NativeAppStart,
+  }))
+)
+const SettingsWindow = lazy(() =>
+  import("./settings-window").then(({ SettingsWindow }) => ({
+    default: SettingsWindow,
+  }))
+)
+const AppLinks = lazy(() =>
+  import("./native-app").then(({ AppLinks }) => ({ default: AppLinks }))
 )
 
 const invalidConfig: RuntimeConfiguration = {
@@ -218,6 +234,10 @@ function Application() {
   const [dictionary, setDictionary] = useState<Dictionary | null>(null)
   const [nowIso] = useState(() => new Date().toISOString())
   const [inviteToken] = useState(captureInviteToken)
+  const [inApp] = useState(isAppPage)
+  const [inSettingsWindow] = useState(
+    () => appWindowLabel() === SETTINGS_WINDOW_LABEL
+  )
 
   useEffect(() => {
     const onLocaleChange = (event: Event) => {
@@ -238,6 +258,8 @@ function Application() {
   }, [locale])
 
   useEffect(() => {
+    // The app takes its configuration from the shell (`NativeAppStart`).
+    if (inApp) return
     let active = true
     void loadRuntimeConfiguration().then((value) => {
       if (active) setConfig(value)
@@ -245,11 +267,11 @@ function Application() {
     return () => {
       active = false
     }
-  }, [])
+  }, [inApp])
 
   useEffect(() => {
-    if (dictionary) document.title = dictionary.productName
-  }, [dictionary])
+    if (dictionary && !inSettingsWindow) document.title = dictionary.productName
+  }, [dictionary, inSettingsWindow])
 
   useEffect(() => {
     if (config?.status !== "ready" || "surface" in config) return
@@ -259,6 +281,32 @@ function Application() {
       // Rendering the lazy component reports failure to RuntimeErrorBoundary.
     })
   }, [config])
+
+  if (inSettingsWindow) {
+    if (!dictionary) return <LoadingWorkspace locale={locale} />
+    return (
+      <RuntimeErrorBoundary locale={locale}>
+        <Suspense fallback={<LoadingWorkspace locale={locale} />}>
+          <SettingsWindow locale={locale} dictionary={dictionary} />
+        </Suspense>
+      </RuntimeErrorBoundary>
+    )
+  }
+
+  if (inApp && !config) {
+    if (!dictionary) return <LoadingWorkspace locale={locale} />
+    return (
+      <RuntimeErrorBoundary locale={locale}>
+        <Suspense fallback={<LoadingWorkspace locale={locale} />}>
+          <NativeAppStart
+            locale={locale}
+            dictionary={dictionary}
+            onReady={setConfig}
+          />
+        </Suspense>
+      </RuntimeErrorBoundary>
+    )
+  }
 
   if (!config) return <LoadingWorkspace locale={locale} />
 
@@ -283,6 +331,7 @@ function Application() {
       <DocumentLocale locale={locale} />
       <RuntimeErrorBoundary locale={locale}>
         <Suspense fallback={<LoadingWorkspace locale={locale} />}>
+          {inApp ? <AppLinks dictionary={dictionary} /> : null}
           <Routes>
             <Route
               path="/en/*"

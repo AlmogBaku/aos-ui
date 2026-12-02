@@ -1,4 +1,8 @@
-import { isMcpAppPolicyOrigin } from "@harness-gw/sdk/protocol"
+import {
+  isMcpAppFramingOrigin,
+  isMcpAppPolicyOrigin,
+  MCP_APP_BUNDLED_PAGE_ORIGIN,
+} from "@harness-gw/sdk/protocol"
 
 import {
   MCP_APP_STABLE_ORIGINS_SETTING,
@@ -25,6 +29,26 @@ export type DeploymentOrigins = {
   mcpAppStableOrigins?: string
 }
 
+/**
+ * The page origin of AOS UI bundled in the native app (`src-tauri`), the one
+ * non-network origin a deployment may list among the pages people open AOS UI
+ * at, so that its sandbox lets that page frame MCP App views. It is never a
+ * host anything is served from: it is no sandbox origin, no stable origin, no
+ * tools MCP lane, and never loopback. `src/host/shell-contract.ts` names the
+ * same literal for the app side.
+ */
+export const APP_PAGE_ORIGIN = MCP_APP_BUNDLED_PAGE_ORIGIN
+
+/**
+ * Whether `value` may be listed as a page that opens AOS UI and frames its
+ * sandbox: an exact `http(s)` origin, or exactly the app's page origin, by
+ * the same rule the SDK builds the sandbox policy with
+ * (`isMcpAppFramingOrigin`). `tauri://evil`, `foo://localhost` and `null` are
+ * not.
+ */
+export const isFramingPageOrigin: (value: string) => boolean =
+  isMcpAppFramingOrigin
+
 /** The setting every origin people open AOS UI at is read from. */
 export const PUBLIC_ORIGIN_SETTING = "AOS_UI_PUBLIC_ORIGIN"
 
@@ -37,9 +61,11 @@ const EXAMPLE = "such as https://agents.example"
 
 /**
  * `localhost`, a name below it, or an IPv4 address in 127.0.0.0/8, which an
- * exact origin already writes as four decimal parts.
+ * exact origin already writes as four decimal parts. The app's page origin
+ * names `localhost` but is no network address, so it is never loopback.
  */
 function isLoopback(origin: string) {
+  if (origin === APP_PAGE_ORIGIN) return false
   const { hostname } = new URL(origin)
   return (
     hostname === "localhost" ||
@@ -54,16 +80,36 @@ function isLoopback(origin: string) {
  */
 const hostOf = (origin: string) => new URL(origin).host
 
+/** The pages served from a network host: every listed origin but the app's. */
+const servedPages = (publicOrigins: readonly string[]) =>
+  publicOrigins.filter((origin) => origin !== APP_PAGE_ORIGIN)
+
+/**
+ * Whether a page at `origin` is a secure context, which frames no `http:`
+ * page: an `https:` page, or the app's page.
+ */
+const isSecurePage = (origin: string) =>
+  origin.startsWith("https:") || origin === APP_PAGE_ORIGIN
+
 function exactOrigin(name: string, value: string) {
   if (!isMcpAppPolicyOrigin(value))
     throw new Error(`${name}: ${value} is not an exact origin, ${EXAMPLE}`)
   return value
 }
 
+/** A listed page's origin: an exact origin, or the app's page origin. */
+function pageOrigin(name: string, value: string) {
+  if (!isFramingPageOrigin(value))
+    throw new Error(
+      `${name}: ${value} is not an exact origin, ${EXAMPLE}, nor the app's ${APP_PAGE_ORIGIN}`
+    )
+  return value
+}
+
 /**
  * The origins `AOS_UI_PUBLIC_ORIGIN` lists, comma-separated, each once and an
- * exact origin (`isMcpAppPolicyOrigin`); none while it is unset. Throws naming
- * the setting.
+ * exact origin (`isMcpAppPolicyOrigin`) or the app's page origin
+ * (`isFramingPageOrigin`); none while it is unset. Throws naming the setting.
  */
 export function listedPublicOrigins(getenv: Getenv): string[] {
   const setting = PUBLIC_ORIGIN_SETTING
@@ -74,7 +120,7 @@ export function listedPublicOrigins(getenv: Getenv): string[] {
         .map((value) => value.trim())
         .filter(Boolean)
     ),
-  ].map((value) => exactOrigin(setting, value))
+  ].map((value) => pageOrigin(setting, value))
 }
 
 /**
@@ -110,7 +156,7 @@ function assertFramable(
     throw new Error(
       `${setting} is ${loopback ? "" : "not "}a loopback origin, but ${PUBLIC_ORIGIN_SETTING} lists ${mismatched}, which is${loopback ? " not" : ""}`
     )
-  const secure = publicOrigins.find((origin) => origin.startsWith("https:"))
+  const secure = publicOrigins.find(isSecurePage)
   if (secure !== undefined && framed.startsWith("http:"))
     throw new Error(
       `${setting} must be https:, since ${PUBLIC_ORIGIN_SETTING} lists ${secure}, whose page cannot frame an http: one`
@@ -135,7 +181,11 @@ function readSandboxOrigin(
       `${setting} must name the MCP App sandbox origin, such as https://mcp-apps.example.com`
     )
   const sandbox = exactOrigin(setting, value)
-  if (publicOrigins.some((origin) => hostOf(origin) === hostOf(sandbox)))
+  if (
+    servedPages(publicOrigins).some(
+      (origin) => hostOf(origin) === hostOf(sandbox)
+    )
+  )
     throw new Error(
       `${setting} must differ in host and port from every origin in ${PUBLIC_ORIGIN_SETTING}`
     )
@@ -170,7 +220,7 @@ function readStableOrigins(
     )
   const isBelow = (origin: string) =>
     new URL(origin).hostname.endsWith(`.${stable.domain}`)
-  const claimed = publicOrigins.find(
+  const claimed = servedPages(publicOrigins).find(
     (origin) => new URL(origin).hostname === stable.domain || isBelow(origin)
   )
   if (claimed !== undefined)

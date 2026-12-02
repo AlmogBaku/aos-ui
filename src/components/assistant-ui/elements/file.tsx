@@ -12,6 +12,7 @@ import {
   DownloadIcon,
 } from "lucide-react"
 import type { FileMessagePartComponent } from "@assistant-ui/react"
+import { currentHost } from "@/host"
 import { cn } from "@/lib/utils"
 
 const fileVariants = cva(
@@ -201,6 +202,25 @@ function FileDownload({
   if (kind === "id") return null
   if (kind === "url" && !/^(https?:\/\/|blob:)/i.test(data)) return null
   const href = kind === "base64" ? `data:${mimeType};base64,${data}` : data
+  const host = currentHost()
+  const name = filename || "download"
+  // In the app a download goes through the shell's save dialog: inline bytes
+  // as they are, an address only on the stored deployment.
+  const saveInApp =
+    host.kind === "app"
+      ? (event: React.MouseEvent<HTMLAnchorElement>) => {
+          props.onClick?.(event)
+          if (event.defaultPrevented) return
+          event.preventDefault()
+          const saved =
+            kind === "url" && !/^blob:/i.test(data)
+              ? host.saveDeploymentFile(data, name)
+              : fetch(href)
+                  .then((response) => response.blob())
+                  .then((blob) => host.saveFile(blob, name))
+          saved.catch(() => {})
+        }
+      : undefined
 
   return (
     <a
@@ -213,6 +233,7 @@ function FileDownload({
         className
       )}
       {...props}
+      {...(saveInApp && { onClick: saveInApp })}
     >
       {children || <DownloadIcon className="size-4" />}
     </a>

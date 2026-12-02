@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest"
 let outDir: string
 let chunks: Rollup.OutputChunk[]
 let buildId: string | undefined
+let page: string | undefined
 
 beforeAll(async () => {
   outDir = await mkdtemp(path.join(tmpdir(), "aos-ui-startup-bundle-"))
@@ -28,6 +29,8 @@ beforeAll(async () => {
   chunks = outputs.filter((output) => output.type === "chunk")
   const asset = outputs.find((output) => output.fileName === "build-id")
   buildId = asset?.type === "asset" ? String(asset.source) : undefined
+  const html = outputs.find((output) => output.fileName === "index.html")
+  page = html?.type === "asset" ? String(html.source) : undefined
 }, 90_000)
 
 afterAll(async () => {
@@ -131,4 +134,13 @@ it("bundles the client, and the lifecycle inside it, once", () => {
   expect(moduleIds.filter((id) => /\/lifecycle\/[^/]+\.ts$/u.test(id))).toEqual(
     []
   )
+})
+
+// The native app serves this page under `script-src 'self'`, which runs no
+// inline script: every script the page carries must load from a file.
+it("carries no inline script in the page", () => {
+  expect(page).toBeDefined()
+  const scripts = page!.match(/<script\b[^>]*>/gu) ?? []
+  expect(scripts.length).toBeGreaterThan(0)
+  expect(scripts.filter((tag) => !/\ssrc=/u.test(tag))).toEqual([])
 })

@@ -1,0 +1,7 @@
+# `tauri build` exports bundle.macOS.minimumSystemVersion as
+# MACOSX_DEPLOYMENT_TARGET (tauri-cli 2.12.6, src/build.rs). Plain cargo
+# (check, test, clippy) must use the same target: below macOS 12 the linker
+# loads the notifications plugin's Swift concurrency runtime through @rpath,
+# which a test binary does not have.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.0"

@@ -30,6 +30,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { useToolUiLocale } from "@/components/tool-ui/locale"
+import { currentHost } from "@/host"
 import { cn } from "@/lib/utils"
 
 const extensionForMimeType = (mimeType?: string): string => {
@@ -83,6 +84,16 @@ const downloadImagePart = (
   const ext = extensionForMimeType(mimeFromImage(part.image))
   const filename = part.filename ?? `image.${ext}`
   const isDataUri = /^data:/i.test(part.image)
+  const host = currentHost()
+  if (host.kind === "app") {
+    // The shell's save dialog; an address only on the stored deployment.
+    void (
+      isDataUri
+        ? host.saveFile(dataUriToBlob(part.image), filename)
+        : host.saveDeploymentFile(part.image, filename)
+    ).catch(() => {})
+    return
+  }
   const objectUrl = isDataUri
     ? URL.createObjectURL(dataUriToBlob(part.image))
     : null
@@ -107,9 +118,13 @@ const copyImagePart = async (
   ) {
     throw new Error("Clipboard API is not available in this environment.")
   }
+  const host = currentHost()
   const blob = /^data:/i.test(part.image)
     ? dataUriToBlob(part.image)
-    : await fetch(part.image).then((r) => r.blob())
+    : host.kind === "app"
+      ? await host.readDeploymentFile(part.image)
+      : await fetch(part.image).then((r) => r.blob())
+  if (!blob) throw new Error("The image is not on the deployment.")
   const mime = mimeFromImage(part.image) ?? blob.type ?? "image/png"
   await navigator.clipboard.write([new ClipboardItem({ [mime]: blob })])
 }

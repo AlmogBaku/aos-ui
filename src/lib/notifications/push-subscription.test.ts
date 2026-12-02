@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { OPEN_ACK_MESSAGE_TYPE, OPEN_MESSAGE_TYPE } from "@/sw/open-messages"
-import type { PushRegistration } from "@harness-gw/sdk/protocol"
+import type {
+  PushRegistration,
+  PushUnregistration,
+} from "@harness-gw/sdk/protocol"
 import { defaultBrowserPreferences } from "./policy"
 import {
   createBrowserPushPlatform,
@@ -50,9 +53,9 @@ function setup(
   const putPushSubscription = vi.fn<(body: PushRegistration) => Promise<void>>(
     async () => {}
   )
-  const deletePushSubscription = vi.fn<(endpoint: string) => Promise<void>>(
-    async () => {}
-  )
+  const deletePushSubscription = vi.fn<
+    (device: PushUnregistration) => Promise<void>
+  >(async () => {})
   const register = vi.fn(async () => {})
   const subscribe = vi.fn(
     (key: string): Promise<PushSubscriptionLike> | null => {
@@ -274,9 +277,9 @@ describe("keeping the gateway's copy of this device correct", () => {
     await h.manager.sync(sync({ enabled: false }))
 
     expect(subscription.unsubscribe).toHaveBeenCalledOnce()
-    expect(h.deletePushSubscription).toHaveBeenCalledWith(
-      "https://push.example/a"
-    )
+    expect(h.deletePushSubscription).toHaveBeenCalledWith({
+      endpoint: "https://push.example/a",
+    })
     expect(h.manager.active()).toBe(false)
   })
 
@@ -293,9 +296,9 @@ describe("keeping the gateway's copy of this device correct", () => {
     expect(h.putPushSubscription.mock.calls.at(-1)?.[0]).toMatchObject({
       subscription: registration("https://push.example/b"),
     })
-    expect(h.deletePushSubscription).toHaveBeenCalledWith(
-      "https://push.example/a"
-    )
+    expect(h.deletePushSubscription).toHaveBeenCalledWith({
+      endpoint: "https://push.example/a",
+    })
     expect(h.manager.active()).toBe(true)
   })
 
@@ -337,9 +340,9 @@ describe("keeping the gateway's copy of this device correct", () => {
 
     await h.manager.sync(sync())
 
-    expect(h.deletePushSubscription).toHaveBeenCalledWith(
-      "https://push.example/a"
-    )
+    expect(h.deletePushSubscription).toHaveBeenCalledWith({
+      endpoint: "https://push.example/a",
+    })
     expect(h.subscribed).toEqual([PUBLIC_KEY])
     expect(h.putPushSubscription.mock.calls.at(-1)?.[0]).toMatchObject({
       subscription: registration("https://push.example/fresh"),
