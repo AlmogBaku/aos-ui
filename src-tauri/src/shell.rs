@@ -24,8 +24,39 @@ const ADDRESS_FILE: &str = "deployment-address.json";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The launch-time runtime config fetch, once per process.
+/// The stored origin's runtime config as the page should load it: none
+/// while nothing is stored.
 type LaunchOutcome = Option<Result<String, ConnectError>>;
+
+/// The launch read, made once per process, then replaced by each successful
+/// connect: a page that reloads after a first-run connect or a Retry loads
+/// with that connect's config, not the launch's failure.
+#[derive(Default)]
+struct Launch {
+    read: bool,
+    outcome: LaunchOutcome,
+}
+
+impl Launch {
+    fn connected(&mut self, runtime_config: &str) {
+        self.read = true;
+        self.outcome = Some(Ok(runtime_config.to_owned()));
+    }
+}
+
+/// `storedOrigin`, `runtimeConfig` and `launchError` of the shell status.
+fn report(
+    state: &AddressState,
+    launch: &LaunchOutcome,
+) -> (Option<String>, Option<String>, Option<ConnectError>) {
+    let stored_origin = state.reported_origin().map(str::to_owned);
+    let (runtime_config, launch_error) = match (&stored_origin, launch) {
+        (Some(_), Some(Ok(config))) => (Some(config.clone()), None),
+        (Some(_), Some(Err(error))) => (None, Some(error.clone())),
+        _ => (None, None),
+    };
+    (stored_origin, runtime_config, launch_error)
+}
 
 #[derive(Default)]
 pub struct Shell {
@@ -33,7 +64,7 @@ pub struct Shell {
     /// One connect or forget at a time, so two origins can never both pass
     /// `may_connect` before either is granted.
     exclusive: tokio::sync::Mutex<()>,
-    launch: tokio::sync::OnceCell<LaunchOutcome>,
+    launch: tokio::sync::Mutex<Launch>,
     pub sockets: Sockets,
 }
 
@@ -67,7 +98,8 @@ impl<R: Runtime> Host for AppHost<'_, R> {
 
     fn grant(&self, origin: &str) -> Result<(), String> {
         let mut state = self.shell.lock();
-        if state.granted.iter().any(|g| g == origin) {
+        // Under the state lock: a launch grant runs outside `exclusive`.
+        if state.check_grant(origin)? {
             return Ok(());
         }
         // One capability, bound to the main window and local content only.
@@ -176,8 +208,8 @@ impl Fetch for NativeFetch {
     }
 }
 
-/// At launch: grant the stored origin again, if there is a valid one. The
-/// runtime config fetch starts right after, in the background.
+/// At launch: remember the stored origin, if there is a valid one, and read
+/// its runtime config in the background; the read grants it.
 pub fn restore_at_launch<R: Runtime>(app: &AppHandle<R>) {
     let shell = app.state::<Shell>();
     let text = config_dir(app)
@@ -190,27 +222,27 @@ pub fn restore_at_launch<R: Runtime>(app: &AppHandle<R>) {
     if connect::restore(&host, text.as_deref()).is_some() {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            launch_outcome(&app.state::<Shell>()).await;
+            launch_outcome(&app, &app.state::<Shell>()).await;
         });
     }
 }
 
-/// The launch-time runtime config for the stored origin, fetched once. A
-/// failure is reported and does not clear the stored origin.
-async fn launch_outcome(shell: &Shell) -> &LaunchOutcome {
-    shell
-        .launch
-        .get_or_init(|| async {
-            let origin = shell.address_state().stored?;
-            Some(match NativeFetch::new() {
-                Ok(fetch) => connect::fetch_runtime_config(&fetch, &origin).await,
-                Err(detail) => Err(ConnectError::new(
-                    connect::ConnectErrorCode::ShellError,
-                    detail,
-                )),
-            })
-        })
-        .await
+/// The stored origin's runtime config: read once at launch (which grants the
+/// origin), or the last successful connect's. A failed read is reported and
+/// does not clear the stored origin.
+async fn launch_outcome<R: Runtime>(app: &AppHandle<R>, shell: &Shell) -> LaunchOutcome {
+    let mut launch = shell.launch.lock().await;
+    if !launch.read {
+        launch.read = true;
+        launch.outcome = match shell.address_state().stored {
+            None => None,
+            Some(origin) => Some(match NativeFetch::new() {
+                Ok(fetch) => connect::launch(&fetch, &AppHost { app, shell }, &origin).await,
+                Err(detail) => Err(ConnectError::new(connect::ConnectErrorCode::ShellError, detail)),
+            }),
+        };
+    }
+    launch.outcome.clone()
 }
 
 /// `ShellStatus` in `src/host/shell-contract.ts`.
@@ -231,15 +263,8 @@ pub async fn shell_status<R: Runtime>(
     app: AppHandle<R>,
     shell: State<'_, Shell>,
 ) -> Result<ShellStatus, String> {
-    let launch = launch_outcome(&shell).await;
-    let state = shell.address_state();
-    let stored_origin = state.reported_origin().map(str::to_owned);
-    // Launch-time only: a connect in this run returns its own config.
-    let (runtime_config, launch_error) = match (&stored_origin, launch) {
-        (Some(_), Some(Ok(config))) => (Some(config.clone()), None),
-        (Some(_), Some(Err(error))) => (None, Some(error.clone())),
-        _ => (None, None),
-    };
+    let launch = launch_outcome(&app, &shell).await;
+    let (stored_origin, runtime_config, launch_error) = report(&shell.address_state(), &launch);
     Ok(ShellStatus {
         stored_origin,
         runtime_config,
@@ -263,7 +288,19 @@ pub async fn connect<R: Runtime>(
         app: &app,
         shell: &shell,
     };
-    connect::connect(&address, &fetch, &host).await
+    connect_and_record(&address, &fetch, &host, &shell.launch).await
+}
+
+/// The connect, and on success its config as the one a reload loads with.
+async fn connect_and_record<F: Fetch, H: Host>(
+    address: &str,
+    fetch: &F,
+    host: &H,
+    launch: &tokio::sync::Mutex<Launch>,
+) -> Result<ConnectResult, ConnectError> {
+    let result = connect::connect(address, fetch, host).await?;
+    launch.lock().await.connected(&result.runtime_config);
+    Ok(result)
 }
 
 /// `ForgetResult` in `src/host/shell-contract.ts`.
@@ -321,6 +358,56 @@ mod tests {
             serde_json::to_value(ForgetResult::RestartRequired).unwrap(),
             "restart_required"
         );
+    }
+
+    use crate::connect::fakes::{FakeFetch, FakeHost, CONFIG, ORIGIN};
+
+    /// What a reload sees after `launch`, then a connect to `ORIGIN`.
+    fn reload_after_connect(launch: Launch, host: &FakeHost) -> (Option<String>, Option<String>, Option<ConnectError>) {
+        let launch = tokio::sync::Mutex::new(launch);
+        tauri::async_runtime::block_on(connect_and_record(ORIGIN, &FakeFetch::healthy(), host, &launch))
+            .expect("connect");
+        let outcome = launch.blocking_lock().outcome.clone();
+        report(&host.state(), &outcome)
+    }
+
+    #[test]
+    fn after_a_first_run_connect_a_reload_loads_the_workspace() {
+        // Nothing was stored at launch.
+        let launch = Launch {
+            read: true,
+            outcome: None,
+        };
+        assert_eq!(
+            reload_after_connect(launch, &FakeHost::default()),
+            (Some(ORIGIN.into()), Some(CONFIG.into()), None)
+        );
+    }
+
+    #[test]
+    fn after_a_failed_launch_and_a_retry_a_reload_loads_the_workspace() {
+        let host = FakeHost::default();
+        crate::connect::restore(&host, Some(&crate::connect::stored_file_body(ORIGIN)));
+        let launch = Launch {
+            read: true,
+            outcome: Some(Err(ConnectError::new(connect::ConnectErrorCode::Unreachable, "timed out"))),
+        };
+        assert_eq!(
+            reload_after_connect(launch, &host),
+            (Some(ORIGIN.into()), Some(CONFIG.into()), None)
+        );
+    }
+
+    #[test]
+    fn a_forgotten_address_reports_nothing() {
+        let mut launch = Launch::default();
+        launch.connected(CONFIG);
+        let forgotten = AddressState {
+            stored: Some(ORIGIN.into()),
+            granted: vec![ORIGIN.into()],
+            forgotten: true,
+        };
+        assert_eq!(report(&forgotten, &launch.outcome), (None, None, None));
     }
 
     #[test]

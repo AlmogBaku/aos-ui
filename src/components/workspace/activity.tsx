@@ -10,7 +10,15 @@ import type {
   ActivityNoticeState,
   ActivityView,
 } from "./use-activity-coordinator"
-import { useId, useLayoutEffect, useRef, useState, type Ref } from "react"
+import {
+  lazy,
+  Suspense,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from "react"
 import { ArrowLeft, Bell, SlidersHorizontal, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { attentionLabels, type AttentionLevel } from "@/lib/attention-level"
@@ -19,8 +27,14 @@ import { cn } from "@/lib/utils"
 import { ActivityRow, rowCopy } from "./activity-row"
 import { AttentionBadge } from "./attention-badge"
 import styles from "./activity.module.css"
-import { AppSettings } from "@/app/app-settings"
 import { currentHost } from "@/host"
+
+/** The app's own settings, loaded only inside the app. */
+const AppSettings = lazy(() =>
+  import("@/app/app-settings").then(({ AppSettings }) => ({
+    default: AppSettings,
+  }))
+)
 
 export type BrowserSettingsView = {
   status: BrowserPermission | "not-configured"
@@ -240,13 +254,15 @@ export function ActivityPanel({
         {view.settings ? (
           <div className={styles.settings}>
             {appSettings ? (
-              <AppSettings
-                locale={locale}
-                dictionary={dictionary}
-                settings={settings}
-                origin={appSettings.deploymentOrigin()}
-                forget={appSettings.forget}
-              />
+              <Suspense fallback={null}>
+                <AppSettings
+                  locale={locale}
+                  dictionary={dictionary}
+                  settings={settings}
+                  origin={appSettings.deploymentOrigin()}
+                  forget={appSettings.forget}
+                />
+              </Suspense>
             ) : (
               <ActivitySettings dictionary={dictionary} settings={settings} />
             )}

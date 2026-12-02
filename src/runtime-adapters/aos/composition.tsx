@@ -1,6 +1,8 @@
 "use client"
 
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -33,7 +35,6 @@ import {
   acpSocketUrl,
 } from "@harness-gw/sdk"
 import { HGW_ACP_PATH } from "@harness-gw/sdk/protocol"
-import { UpdateAppScreen } from "@/app/update-app-screen"
 import { currentHost, subscribeWireVersionMismatch } from "@/host"
 import {
   tabAcpLogger,
@@ -42,6 +43,13 @@ import {
 } from "@/runtime-adapters/aos/acp/tab"
 import { createAcpThreadListAdapter } from "./acp/acp-thread-list"
 import { withAgentCreation } from "./aos-agent-creation"
+
+/** Shown only by the native app, so loaded only when it is. */
+const UpdateAppScreen = lazy(() =>
+  import("@/app/update-app-screen").then(({ UpdateAppScreen }) => ({
+    default: UpdateAppScreen,
+  }))
+)
 
 // Lazy logger for background error reporting in this module.
 let _compositionLog: ReturnType<typeof tabAcpLogger> | undefined
@@ -559,10 +567,12 @@ function ReadyAosRuntimeProvider({
 
   if (wireMismatch)
     return (
-      <UpdateAppScreen
-        locale={locale}
-        dictionary={runtimeDictionaries[locale]}
-      />
+      <Suspense fallback={null}>
+        <UpdateAppScreen
+          locale={locale}
+          dictionary={runtimeDictionaries[locale]}
+        />
+      </Suspense>
     )
   return children({
     assistantRuntime,
