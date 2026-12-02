@@ -57,6 +57,47 @@ A device build needs an Apple ID signed in to Xcode and a development team in
 `tauri.identity.json`. Push notifications need a paid Apple Developer
 membership.
 
+## Continuous integration
+
+- `.github/workflows/ci.yml` runs on every pull request and every push to
+  `main`. The `web` job runs `typecheck`, `lint`, `format:check`, `test`,
+  `test:gate` and `build`. The `shell` job runs
+  `cargo clippy --all-targets -- -D warnings` and `cargo test` in `src-tauri`
+  on macOS. It does not run `cargo fmt --check`, because the crate is not
+  rustfmt-clean yet.
+- `.github/workflows/app.yml` builds the app on a pull request that touches
+  `src-tauri`, `src/host`, `package.json`, `bun.lock`, `vite.config.ts` or the
+  workflow itself, and when run by hand. It builds the macOS app with the
+  placeholder identity, signed ad hoc, and the iOS app for the simulator. The
+  macOS build is kept as an artifact for three days. It is not notarized and
+  is for checking the build only.
+
+### Release
+
+The release path has not run yet. Pushing a tag `app-v<version>`, where
+`<version>` is `version` in `package.json`, starts it. It waits for a
+reviewer to approve the `app-release` environment. Then it builds the macOS
+app, signed with a Developer ID and notarized, and the iOS app, which it
+uploads to TestFlight. Both builds are kept as workflow artifacts; nothing is
+published as a GitHub release. TestFlight accepts each version once, so every
+release needs a new version.
+
+Create the `app-release` environment with required reviewers, and give it:
+
+| Name | Kind | Holds |
+| --- | --- | --- |
+| `APP_PRODUCT_NAME` | variable | The app's name |
+| `APP_IDENTIFIER` | secret | The bundle id |
+| `APPLE_TEAM_ID` | secret | The Apple developer team id |
+| `APPLE_CERTIFICATE` | secret | The Developer ID Application certificate with its private key, a `.p12` in base64 |
+| `APPLE_CERTIFICATE_PASSWORD` | secret | The `.p12` export password |
+| `APPLE_API_ISSUER` | secret | The App Store Connect API issuer id |
+| `APPLE_API_KEY` | secret | The App Store Connect API key id |
+| `APPLE_API_PRIVATE_KEY` | secret | The key's `.p8` file contents |
+
+The API key notarizes the macOS app, lets Xcode sign the iOS app, and uploads
+it. The app must already have a record in App Store Connect.
+
 ## How the app connects
 
 1. On first launch the app shows the server address screen. The operator
