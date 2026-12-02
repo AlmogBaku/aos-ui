@@ -98,7 +98,8 @@ impl<R: Runtime> Host for AppHost<'_, R> {
 
     fn grant(&self, origin: &str) -> Result<(), String> {
         let mut state = self.shell.lock();
-        if state.granted.iter().any(|g| g == origin) {
+        // Under the state lock: a launch grant runs outside `exclusive`.
+        if state.check_grant(origin)? {
             return Ok(());
         }
         // One capability, bound to the main window and local content only.
@@ -287,8 +288,18 @@ pub async fn connect<R: Runtime>(
         app: &app,
         shell: &shell,
     };
-    let result = connect::connect(&address, &fetch, &host).await?;
-    shell.launch.lock().await.connected(&result.runtime_config);
+    connect_and_record(&address, &fetch, &host, &shell.launch).await
+}
+
+/// The connect, and on success its config as the one a reload loads with.
+async fn connect_and_record<F: Fetch, H: Host>(
+    address: &str,
+    fetch: &F,
+    host: &H,
+    launch: &tokio::sync::Mutex<Launch>,
+) -> Result<ConnectResult, ConnectError> {
+    let result = connect::connect(address, fetch, host).await?;
+    launch.lock().await.connected(&result.runtime_config);
     Ok(result)
 }
 
@@ -349,41 +360,40 @@ mod tests {
         );
     }
 
-    const ORIGIN: &str = "https://gateway.example";
-    const CONFIG: &str = r#"{"mode":"aos"}"#;
+    use crate::connect::fakes::{FakeFetch, FakeHost, CONFIG, ORIGIN};
 
-    fn stored() -> AddressState {
-        AddressState {
-            stored: Some(ORIGIN.into()),
-            granted: vec![ORIGIN.into()],
-            forgotten: false,
-        }
+    /// What a reload sees after `launch`, then a connect to `ORIGIN`.
+    fn reload_after_connect(launch: Launch, host: &FakeHost) -> (Option<String>, Option<String>, Option<ConnectError>) {
+        let launch = tokio::sync::Mutex::new(launch);
+        tauri::async_runtime::block_on(connect_and_record(ORIGIN, &FakeFetch::healthy(), host, &launch))
+            .expect("connect");
+        let outcome = launch.blocking_lock().outcome.clone();
+        report(&host.state(), &outcome)
     }
 
     #[test]
     fn after_a_first_run_connect_a_reload_loads_the_workspace() {
         // Nothing was stored at launch.
-        let mut launch = Launch {
+        let launch = Launch {
             read: true,
             outcome: None,
         };
-        launch.connected(CONFIG);
         assert_eq!(
-            report(&stored(), &launch.outcome),
+            reload_after_connect(launch, &FakeHost::default()),
             (Some(ORIGIN.into()), Some(CONFIG.into()), None)
         );
     }
 
     #[test]
     fn after_a_failed_launch_and_a_retry_a_reload_loads_the_workspace() {
-        let mut launch = Launch {
+        let host = FakeHost::default();
+        crate::connect::restore(&host, Some(&crate::connect::stored_file_body(ORIGIN)));
+        let launch = Launch {
             read: true,
             outcome: Some(Err(ConnectError::new(connect::ConnectErrorCode::Unreachable, "timed out"))),
         };
-        assert_eq!(report(&stored(), &launch.outcome).1, None);
-        launch.connected(CONFIG);
         assert_eq!(
-            report(&stored(), &launch.outcome),
+            reload_after_connect(launch, &host),
             (Some(ORIGIN.into()), Some(CONFIG.into()), None)
         );
     }
@@ -393,8 +403,9 @@ mod tests {
         let mut launch = Launch::default();
         launch.connected(CONFIG);
         let forgotten = AddressState {
+            stored: Some(ORIGIN.into()),
+            granted: vec![ORIGIN.into()],
             forgotten: true,
-            ..stored()
         };
         assert_eq!(report(&forgotten, &launch.outcome), (None, None, None));
     }

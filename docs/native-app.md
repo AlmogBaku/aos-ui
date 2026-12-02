@@ -67,7 +67,8 @@ membership.
    accept that address as a public origin.
 3. Only then does the shell store the address and grant the http plugin
    exactly that origin, for this run. If the address cannot be stored, nothing
-   is granted.
+   is granted. If the grant fails, the address stays stored, and the next
+   launch checks it as in step 4.
 4. Every later launch checks that the stored address is still a bare `https://`
    origin and reads the deployment's `/runtime-config.json`; it does not repeat
    the gateway read. Only once that read succeeds does the shell grant the

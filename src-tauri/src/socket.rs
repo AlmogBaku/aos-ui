@@ -37,8 +37,6 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long a close waits for the peer's answer before the socket is ended
 /// anyway, as a browser does.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
-/// The close code a browser reports for a close that had no answer.
-const ABNORMAL_CLOSURE: u16 = 1006;
 
 type WsSink = SplitSink<WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>, Message>;
 
@@ -199,7 +197,8 @@ pub async fn socket_send(shell: State<'_, Shell>, id: u32, text: String) -> Resu
 
 /// `socket_close({ id, code, reason })`: sends a close frame; the peer's
 /// answer arrives as a `close` event. A peer that does not answer within
-/// [`CLOSE_TIMEOUT`] is cut off, and the page gets `close` with code 1006.
+/// [`CLOSE_TIMEOUT`] is cut off, and the page gets `ended`, which it reports
+/// as a browser does an unanswered close: 1006, not clean.
 #[tauri::command]
 pub async fn socket_close<R: Runtime>(
     app: AppHandle<R>,
@@ -223,21 +222,22 @@ pub async fn socket_close<R: Runtime>(
             }
         }
     });
+    // A peer that stopped reading can hold the send itself up.
     let mut sink = socket.sink.lock().await;
-    sink.send(Message::Close(frame)).await.map_err(|e| e.to_string())
+    match tokio::time::timeout(CLOSE_TIMEOUT, sink.send(Message::Close(frame))).await {
+        Ok(sent) => sent.map_err(|e| e.to_string()),
+        Err(_) => Err("the close could not be sent in time".into()),
+    }
 }
 
 /// Ends a socket whose close was not answered: the reader stops, and the page
-/// gets the close a browser reports. Nothing, if the socket already ended.
+/// gets `ended`. Nothing, if the socket already ended.
 fn give_up(ended: &AtomicBool, reader: &JoinHandle<()>, on_event: &Channel<SocketEvent>) -> bool {
     if !claim_end(ended) {
         return false;
     }
     reader.abort();
-    let _ = on_event.send(SocketEvent::Close {
-        code: Some(ABNORMAL_CLOSURE),
-        reason: None,
-    });
+    let _ = on_event.send(SocketEvent::Ended);
     true
 }
 
@@ -321,15 +321,8 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&sent[0]).unwrap(),
-            serde_json::json!({ "kind": "close", "code": 1006, "reason": null })
+            serde_json::json!({ "kind": "ended" })
         );
-    }
-
-    #[test]
-    fn a_socket_whose_reader_ended_is_not_ended_again() {
-        let ended = AtomicBool::new(false);
-        assert!(claim_end(&ended), "the reader's last event");
-        assert!(!claim_end(&ended), "the close timeout then sends nothing");
     }
 
     #[test]

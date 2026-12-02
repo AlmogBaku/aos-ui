@@ -136,6 +136,16 @@ impl AddressState {
         Ok(())
     }
 
+    /// Whether `origin` may be granted now: `Ok(true)` when it already is,
+    /// `Ok(false)` when it may be, and refused when another origin is granted
+    /// in this run or the address was forgotten. Every grant asks this under
+    /// the lock that guards the state, so a launch grant, which runs outside
+    /// the connect lock, cannot add a second origin.
+    pub fn check_grant(&self, origin: &str) -> Result<bool, String> {
+        self.may_connect(origin).map_err(|e| e.detail)?;
+        Ok(self.granted.iter().any(|g| g == origin))
+    }
+
     /// The socket URL `requested`, when it is `wss://` on exactly the stored
     /// host and port; refused while nothing is stored, before the stored
     /// origin answered in this run, or after a forget.
@@ -393,21 +403,21 @@ pub async fn launch<F: Fetch, H: Host>(
     origin: &str,
 ) -> Result<String, ConnectError> {
     let runtime_config = fetch_runtime_config(fetch, origin).await?;
-    host.state().may_connect(origin)?;
     host.grant(origin).map_err(shell_failure)?;
     Ok(runtime_config)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod fakes {
+    //! A fake client and host, shared with `shell.rs`'s tests.
     use super::*;
     use std::{collections::HashMap, sync::Mutex};
 
-    const ORIGIN: &str = "https://gateway.example";
-    const CONFIG: &str = r#"{"mode":"aos","publicOrigins":["https://gateway.example","tauri://localhost"],"mcpAppSandboxOrigin":"https://sandbox.example","buildId":"b1"}"#;
-    const RUNTIME: &str = r#"{"runtime":{"id":"r","name":"R"},"status":"ready","capabilities":{}}"#;
+    pub(crate) const ORIGIN: &str = "https://gateway.example";
+    pub(crate) const CONFIG: &str = r#"{"mode":"aos","publicOrigins":["https://gateway.example","tauri://localhost"],"mcpAppSandboxOrigin":"https://sandbox.example","buildId":"b1"}"#;
+    pub(crate) const RUNTIME: &str = r#"{"runtime":{"id":"r","name":"R"},"status":"ready","capabilities":{}}"#;
 
-    fn ok(body: &str) -> Response {
+    pub(crate) fn ok(body: &str) -> Response {
         Response {
             status: 200,
             location: None,
@@ -415,7 +425,7 @@ mod tests {
         }
     }
 
-    fn status(status: u16) -> Response {
+    pub(crate) fn status(status: u16) -> Response {
         Response {
             status,
             location: None,
@@ -423,7 +433,7 @@ mod tests {
         }
     }
 
-    fn redirect(to: &str) -> Response {
+    pub(crate) fn redirect(to: &str) -> Response {
         Response {
             status: 302,
             location: Some(to.into()),
@@ -433,22 +443,22 @@ mod tests {
 
     /// Answers by full URL; anything unlisted is unreachable. Records calls.
     #[derive(Default)]
-    struct FakeFetch {
+    pub(crate) struct FakeFetch {
         answers: HashMap<String, Result<Response, FetchFailure>>,
         calls: Mutex<Vec<String>>,
     }
 
     impl FakeFetch {
-        fn with(mut self, url: &str, answer: Result<Response, FetchFailure>) -> Self {
+        pub(crate) fn with(mut self, url: &str, answer: Result<Response, FetchFailure>) -> Self {
             self.answers.insert(url.into(), answer);
             self
         }
-        fn healthy() -> Self {
+        pub(crate) fn healthy() -> Self {
             Self::default()
                 .with("https://gateway.example/runtime-config.json", Ok(ok(CONFIG)))
                 .with("https://gateway.example/api/v1/runtime", Ok(ok(RUNTIME)))
         }
-        fn calls(&self) -> Vec<String> {
+        pub(crate) fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
         }
     }
@@ -470,24 +480,24 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct FakeHost {
-        state: Mutex<AddressState>,
-        persisted: Mutex<Option<String>>,
-        fail_grant: bool,
-        fail_persist: bool,
+    pub(crate) struct FakeHost {
+        pub(crate) state: Mutex<AddressState>,
+        pub(crate) persisted: Mutex<Option<String>>,
+        pub(crate) fail_grant: bool,
+        pub(crate) fail_persist: bool,
     }
 
     impl FakeHost {
-        fn granted(&self) -> Vec<String> {
+        pub(crate) fn granted(&self) -> Vec<String> {
             self.state.lock().unwrap().granted.clone()
         }
-        fn stored(&self) -> Option<String> {
+        pub(crate) fn stored(&self) -> Option<String> {
             self.state.lock().unwrap().stored.clone()
         }
-        fn persisted(&self) -> Option<String> {
+        pub(crate) fn persisted(&self) -> Option<String> {
             self.persisted.lock().unwrap().clone()
         }
-        fn assert_untouched(&self) {
+        pub(crate) fn assert_untouched(&self) {
             assert!(self.granted().is_empty(), "granted {:?}", self.granted());
             assert_eq!(self.stored(), None, "stored");
             assert_eq!(self.persisted(), None, "persisted");
@@ -502,7 +512,10 @@ mod tests {
             if self.fail_grant {
                 return Err("grant failed".into());
             }
-            self.state.lock().unwrap().granted.push(origin.into());
+            let mut state = self.state.lock().unwrap();
+            if !state.check_grant(origin)? {
+                state.granted.push(origin.into());
+            }
             Ok(())
         }
         fn persist(&self, origin: &str) -> Result<(), String> {
@@ -516,6 +529,12 @@ mod tests {
             self.state.lock().unwrap().stored = Some(origin.into());
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fakes::*;
+    use super::*;
 
     fn run(address: &str, fetch: &FakeFetch, host: &FakeHost) -> Result<ConnectResult, ConnectError> {
         tauri::async_runtime::block_on(connect(address, fetch, host))
@@ -695,6 +714,7 @@ mod tests {
         assert!(run(ORIGIN, &fetch, &host).is_err());
         assert!(host.granted().is_empty());
         assert_eq!(host.stored(), None);
+        assert_eq!(host.persisted().as_deref(), Some(ORIGIN));
 
         let host = FakeHost {
             fail_persist: true,
@@ -793,6 +813,19 @@ mod tests {
         restore(&host, Some(&stored_file_body(ORIGIN)));
         assert_eq!(launch_with(&FakeFetch::healthy(), &host).as_deref(), Ok(CONFIG));
         assert_eq!(host.granted(), vec![ORIGIN.to_string()]);
+    }
+
+    #[test]
+    fn a_launch_never_grants_beside_another_granted_origin() {
+        // A connect to another address granted it while the launch read ran.
+        let host = FakeHost::default();
+        restore(&host, Some(&stored_file_body(ORIGIN)));
+        host.state.lock().unwrap().granted.push("https://other.example".into());
+        assert_eq!(
+            launch_with(&FakeFetch::healthy(), &host).map_err(|e| e.code),
+            Err(ConnectErrorCode::ShellError)
+        );
+        assert_eq!(host.granted(), vec!["https://other.example".to_string()]);
     }
 
     #[test]
