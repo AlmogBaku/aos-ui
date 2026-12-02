@@ -3,7 +3,9 @@
 //! The shell, not the page, owns the address (ALM-109 decision 4). `connect`
 //! parses a strict https origin, makes the two validation requests itself
 //! (the deployment's `/runtime-config.json`, then one gateway read), and only
-//! when both succeed grants the http plugin that origin and stores it.
+//! when both succeed stores that origin and grants the http plugin it. At
+//! launch the stored origin is granted again only once its runtime config
+//! has been read.
 //!
 //! Everything here is generic over [`Fetch`] (one HTTP GET, no redirects
 //! followed) and [`Host`] (grant, persist, remember), so the outcome logic is
@@ -135,11 +137,15 @@ impl AddressState {
     }
 
     /// The socket URL `requested`, when it is `wss://` on exactly the stored
-    /// host and port; refused while nothing is stored or after a forget.
+    /// host and port; refused while nothing is stored, before the stored
+    /// origin answered in this run, or after a forget.
     pub fn socket_url(&self, requested: &str) -> Result<Url, String> {
         let stored = self
             .reported_origin()
             .ok_or("no deployment address is stored")?;
+        if !self.granted.iter().any(|g| g == stored) {
+            return Err("the deployment has not answered in this run".into());
+        }
         address::socket_target(stored, requested)
     }
 }
@@ -159,12 +165,11 @@ fn shell_failure(detail: String) -> ConnectError {
     ConnectError::new(ConnectErrorCode::ShellError, detail)
 }
 
-/// The full connect: parse, refuse a second origin, validate, then grant,
-/// persist and remember. A refusal before the grant, or a failed grant,
-/// leaves nothing granted and nothing stored. A failed persist stores
-/// nothing but leaves the origin granted for the rest of the run, since a
-/// runtime capability cannot be removed: only that origin can connect again
-/// before a restart. The caller serialises calls (one connect at a time).
+/// The full connect: parse, refuse a second origin, validate, then persist,
+/// grant and remember. A refusal or a failed persist leaves nothing granted
+/// and nothing stored. A failed grant leaves the file written but nothing
+/// granted or remembered; the next launch validates it before granting. The
+/// caller serialises calls (one connect at a time).
 pub async fn connect<F: Fetch, H: Host>(
     address: &str,
     fetch: &F,
@@ -174,8 +179,8 @@ pub async fn connect<F: Fetch, H: Host>(
         .map_err(|detail| ConnectError::new(ConnectErrorCode::InvalidAddress, detail))?;
     host.state().may_connect(&origin)?;
     let runtime_config = validate(fetch, &origin).await?;
-    host.grant(&origin).map_err(shell_failure)?;
     host.persist(&origin).map_err(shell_failure)?;
+    host.grant(&origin).map_err(shell_failure)?;
     host.remember(&origin);
     Ok(ConnectResult {
         origin,
@@ -372,13 +377,25 @@ pub fn parse_stored_file(text: &str) -> Option<String> {
     (canonical == origin).then_some(canonical)
 }
 
-/// At launch: grant and remember the stored origin, if the file holds a valid
-/// one. Returns the origin restored.
+/// At launch: remember the stored origin, if the file holds a valid one.
+/// Nothing is granted until [`launch`] has read from it. Returns the origin.
 pub fn restore<H: Host>(host: &H, stored_file: Option<&str>) -> Option<String> {
     let origin = parse_stored_file(stored_file?)?;
-    host.grant(&origin).ok()?;
     host.remember(&origin);
     Some(origin)
+}
+
+/// At launch: the stored origin's runtime config, and only once it has been
+/// read, the grant. A failure grants nothing and keeps the stored origin.
+pub async fn launch<F: Fetch, H: Host>(
+    fetch: &F,
+    host: &H,
+    origin: &str,
+) -> Result<String, ConnectError> {
+    let runtime_config = fetch_runtime_config(fetch, origin).await?;
+    host.state().may_connect(origin)?;
+    host.grant(origin).map_err(shell_failure)?;
+    Ok(runtime_config)
 }
 
 #[cfg(test)]
@@ -668,21 +685,23 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_grant_stores_nothing() {
+    fn a_failed_persist_or_grant_leaves_nothing_granted() {
         let fetch = FakeFetch::healthy();
+        // The file is written first; the next launch validates it again.
         let host = FakeHost {
             fail_grant: true,
             ..FakeHost::default()
         };
         assert!(run(ORIGIN, &fetch, &host).is_err());
-        host.assert_untouched();
+        assert!(host.granted().is_empty());
+        assert_eq!(host.stored(), None);
 
         let host = FakeHost {
             fail_persist: true,
             ..FakeHost::default()
         };
         assert!(run(ORIGIN, &fetch, &host).is_err());
-        assert_eq!(host.stored(), None);
+        host.assert_untouched();
     }
 
     #[test]
@@ -704,6 +723,12 @@ mod tests {
 
         let nothing = AddressState::default();
         assert!(nothing.socket_url("wss://gateway.example/api/v1/acp").is_err());
+
+        let not_answered = AddressState {
+            granted: Vec::new(),
+            ..state.clone()
+        };
+        assert!(not_answered.socket_url("wss://gateway.example:8443/api/v1/acp").is_err());
 
         let forgotten = AddressState {
             forgotten: true,
@@ -736,10 +761,10 @@ mod tests {
     }
 
     #[test]
-    fn restore_grants_only_a_valid_stored_origin() {
+    fn restore_remembers_only_a_valid_stored_origin_and_grants_nothing() {
         let host = FakeHost::default();
         assert_eq!(restore(&host, Some(&stored_file_body(ORIGIN))).as_deref(), Some(ORIGIN));
-        assert_eq!(host.granted(), vec![ORIGIN.to_string()]);
+        assert!(host.granted().is_empty(), "granted before any request");
         assert_eq!(host.stored().as_deref(), Some(ORIGIN));
 
         for bad in [
@@ -755,6 +780,36 @@ mod tests {
             assert_eq!(restore(&host, bad), None, "{bad:?}");
             assert!(host.granted().is_empty());
             assert_eq!(host.stored(), None);
+        }
+    }
+
+    fn launch_with(fetch: &FakeFetch, host: &FakeHost) -> Result<String, ConnectError> {
+        tauri::async_runtime::block_on(launch(fetch, host, ORIGIN))
+    }
+
+    #[test]
+    fn launch_grants_the_stored_origin_once_it_answered() {
+        let host = FakeHost::default();
+        restore(&host, Some(&stored_file_body(ORIGIN)));
+        assert_eq!(launch_with(&FakeFetch::healthy(), &host).as_deref(), Ok(CONFIG));
+        assert_eq!(host.granted(), vec![ORIGIN.to_string()]);
+    }
+
+    #[test]
+    fn a_failed_launch_grants_nothing_and_keeps_the_address() {
+        for fetch in [
+            FakeFetch::default(),
+            FakeFetch::default().with("https://gateway.example/runtime-config.json", Ok(status(421))),
+            FakeFetch::default().with(
+                "https://gateway.example/runtime-config.json",
+                Ok(ok(r#"{"mode":"fixture"}"#)),
+            ),
+        ] {
+            let host = FakeHost::default();
+            restore(&host, Some(&stored_file_body(ORIGIN)));
+            assert!(launch_with(&fetch, &host).is_err());
+            assert!(host.granted().is_empty());
+            assert_eq!(host.stored().as_deref(), Some(ORIGIN));
         }
     }
 
