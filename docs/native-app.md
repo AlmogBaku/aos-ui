@@ -66,13 +66,17 @@ membership.
    redirect to another host is refused. A `421` means the deployment does not
    accept that address as a public origin.
 3. Only then does the shell store the address and grant the http plugin
-   exactly that origin, for this run.
+   exactly that origin, for this run. If the address cannot be stored, nothing
+   is granted.
 4. Every later launch checks that the stored address is still a bare `https://`
-   origin, grants the http plugin that origin again for the new run, and then
-   reads only the deployment's `/runtime-config.json` before the workspace
-   loads; it does not repeat the gateway read. If that read fails, the address
-   stays stored and granted and the app shows why, with **Try again**, which
-   runs the full check of step 2.
+   origin and reads the deployment's `/runtime-config.json`; it does not repeat
+   the gateway read. Only once that read succeeds does the shell grant the
+   origin again for the new run. If it fails, the address stays stored but
+   nothing is granted, no socket opens, and the app shows why, with **Try
+   again**, which runs the full check of step 2.
+5. A page reload in the same run (iOS reloads the page when it ends the web
+   process) loads with the last successful check, the launch's or a later
+   **Try again**'s.
 
 To change the address: **AOS → Settings…** (Cmd+,) → **Change address**. The
 app forgets the address and restarts, which drops the old grant.
@@ -103,7 +107,9 @@ and the app shows "update the app" with its version, instead of the workspace.
   security policy (`src-tauri/tauri.conf.json`).
 - The page has no static http scope. `connect` grants one origin at run time.
 - The page cannot open a socket itself. `socket_open` in the shell dials only
-  the stored host and port, and sends no `Origin` header.
+  the stored host and port, once that origin is granted in this run, and sends
+  no `Origin` header. A close the peer does not answer within 5 seconds ends
+  the socket with code 1006, as a browser does.
 - The page has no fs, dialog, shell or process permission. Saving a file goes
   through the shell's `save_file`, which shows the system save dialog.
 - Two windows hold capabilities, each for local content only: `main`, the
