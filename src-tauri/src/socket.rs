@@ -12,7 +12,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Arc,
     },
     time::Duration,
@@ -34,6 +34,11 @@ use tokio_tungstenite::{
 use crate::shell::Shell;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a close waits for the peer's answer before the socket is ended
+/// anyway, as a browser does.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// The close code a browser reports for a close that had no answer.
+const ABNORMAL_CLOSURE: u16 = 1006;
 
 type WsSink = SplitSink<WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>, Message>;
 
@@ -53,6 +58,15 @@ pub enum SocketEvent {
 struct OpenSocket {
     sink: tokio::sync::Mutex<WsSink>,
     reader: JoinHandle<()>,
+    on_event: Channel<SocketEvent>,
+    /// Set by whichever sends the socket's last event: the reader, or a close
+    /// that ran out of time. The page gets exactly one.
+    ended: Arc<AtomicBool>,
+}
+
+/// Claims the socket's last event; true only for the first caller.
+fn claim_end(ended: &AtomicBool) -> bool {
+    !ended.swap(true, Ordering::SeqCst)
 }
 
 #[derive(Default)]
@@ -140,29 +154,36 @@ pub async fn socket_open<R: Runtime>(
     let sockets = &shell.sockets;
     let id = sockets.next.fetch_add(1, Ordering::Relaxed) + 1;
     let (sink, mut source) = stream.split();
+    let ended = Arc::new(AtomicBool::new(false));
     let mut open = sockets.open.lock().await;
-    let reader = tauri::async_runtime::spawn(async move {
-        let mut closed = false;
-        while let Some(message) = source.next().await {
-            let Some((event, last)) = event_of(message) else {
-                continue;
-            };
-            let _ = on_event.send(event);
-            if last {
-                closed = true;
-                break;
+    let reader = tauri::async_runtime::spawn({
+        let on_event = on_event.clone();
+        let ended = ended.clone();
+        async move {
+            let mut last_event = SocketEvent::Ended;
+            while let Some(message) = source.next().await {
+                let Some((event, last)) = event_of(message) else {
+                    continue;
+                };
+                if last {
+                    last_event = event;
+                    break;
+                }
+                let _ = on_event.send(event);
             }
+            if claim_end(&ended) {
+                let _ = on_event.send(last_event);
+            }
+            app.state::<Shell>().sockets.open.lock().await.remove(&id);
         }
-        if !closed {
-            let _ = on_event.send(SocketEvent::Ended);
-        }
-        app.state::<Shell>().sockets.open.lock().await.remove(&id);
     });
     open.insert(
         id,
         Arc::new(OpenSocket {
             sink: tokio::sync::Mutex::new(sink),
             reader,
+            on_event,
+            ended,
         }),
     );
     Ok(id)
@@ -177,9 +198,11 @@ pub async fn socket_send(shell: State<'_, Shell>, id: u32, text: String) -> Resu
 }
 
 /// `socket_close({ id, code, reason })`: sends a close frame; the peer's
-/// answer arrives as a `close` event.
+/// answer arrives as a `close` event. A peer that does not answer within
+/// [`CLOSE_TIMEOUT`] is cut off, and the page gets `close` with code 1006.
 #[tauri::command]
-pub async fn socket_close(
+pub async fn socket_close<R: Runtime>(
+    app: AppHandle<R>,
     shell: State<'_, Shell>,
     id: u32,
     code: Option<u16>,
@@ -190,8 +213,32 @@ pub async fn socket_close(
         code: CloseCode::from(code),
         reason: reason.unwrap_or_default().into(),
     });
+    // Started first: a send the peer never reads must not hold the close up.
+    tauri::async_runtime::spawn({
+        let socket = socket.clone();
+        async move {
+            tokio::time::sleep(CLOSE_TIMEOUT).await;
+            if give_up(&socket.ended, &socket.reader, &socket.on_event) {
+                app.state::<Shell>().sockets.open.lock().await.remove(&id);
+            }
+        }
+    });
     let mut sink = socket.sink.lock().await;
     sink.send(Message::Close(frame)).await.map_err(|e| e.to_string())
+}
+
+/// Ends a socket whose close was not answered: the reader stops, and the page
+/// gets the close a browser reports. Nothing, if the socket already ended.
+fn give_up(ended: &AtomicBool, reader: &JoinHandle<()>, on_event: &Channel<SocketEvent>) -> bool {
+    if !claim_end(ended) {
+        return false;
+    }
+    reader.abort();
+    let _ = on_event.send(SocketEvent::Close {
+        code: Some(ABNORMAL_CLOSURE),
+        reason: None,
+    });
+    true
 }
 
 #[cfg(test)]
@@ -250,6 +297,39 @@ mod tests {
                 reason: Some("version".into())
             }
         );
+    }
+
+    #[test]
+    fn an_unanswered_close_ends_the_socket_once() {
+        let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let on_event = Channel::new({
+            let sent = sent.clone();
+            move |body| {
+                if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                    sent.lock().unwrap().push(json);
+                }
+                Ok(())
+            }
+        });
+        // A reader still waiting on a peer that never answers.
+        let reader = tauri::async_runtime::spawn(std::future::pending::<()>());
+        let ended = AtomicBool::new(false);
+
+        assert!(give_up(&ended, &reader, &on_event));
+        assert!(!give_up(&ended, &reader, &on_event), "a second end sends nothing");
+        let sent = sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&sent[0]).unwrap(),
+            serde_json::json!({ "kind": "close", "code": 1006, "reason": null })
+        );
+    }
+
+    #[test]
+    fn a_socket_whose_reader_ended_is_not_ended_again() {
+        let ended = AtomicBool::new(false);
+        assert!(claim_end(&ended), "the reader's last event");
+        assert!(!claim_end(&ended), "the close timeout then sends nothing");
     }
 
     #[test]
