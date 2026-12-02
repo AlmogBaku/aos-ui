@@ -74,9 +74,11 @@ export function fakeShell({
   >()
   const links: {
     current: string[] | null
+    reads: Promise<string[] | null>[]
     listeners: Set<(urls: string[]) => void>
   } = {
     current: null,
+    reads: [],
     listeners: new Set(),
   }
 
@@ -159,7 +161,11 @@ export function fakeShell({
       openedUrls.push(url)
     },
     deepLinks: {
-      current: async () => links.current,
+      current: () => {
+        const read = Promise.resolve(links.current)
+        links.reads.push(read)
+        return read
+      },
       listen: async (handler) => {
         links.listeners.add(handler)
         return () => links.listeners.delete(handler)
@@ -177,9 +183,18 @@ export function fakeShell({
     launchedWith(urls: string[] | null) {
       links.current = urls
     },
-    /** A link opened while the app runs. */
+    /**
+     * Settles once every read of the launch links so far has been answered
+     * and whatever the host chained to it has run; resolves with the number
+     * of reads.
+     */
+    async launchLinksRead() {
+      return (await Promise.all(links.reads)).length
+    },
+    /** A link opened while the app runs; returns how many listeners heard it. */
     openLink(...urls: string[]) {
       for (const listener of links.listeners) listener(urls)
+      return links.listeners.size
     },
   }
 }

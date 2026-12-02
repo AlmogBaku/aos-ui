@@ -326,39 +326,34 @@ describe("native links and saves", () => {
     expect(decodeURIComponent(save!.headers!["file-name"]!)).toBe("סיכום.txt")
   })
 
-  it("follows a custom-scheme link only while an address is stored", async () => {
-    const stored = fakeShell()
-    stored.launchedWith(["aos:///agent-1/session-1"])
+  it.each([
+    [
+      "while an address is stored",
+      shellStatus(),
+      [["/agent-1/session-1"], ["/agent-2/session-2"]],
+    ],
+    [
+      "not at all while none is",
+      shellStatus({ storedOrigin: null, runtimeConfig: null }),
+      [],
+    ],
+  ])("follows custom-scheme links %s", async (_, status, followed) => {
+    const shell = fakeShell({ status })
+    shell.launchedWith(["aos:///agent-1/session-1"])
     const navigate = vi.fn()
-    const stop = createAppHost(stored.bridge, shellStatus()).listenForLinks(
-      navigate
-    )
-    await vi.waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith("/agent-1/session-1")
-    )
-    stored.openLink(
-      "aos://evil.example/agent-1/session-1",
-      "aos:///agent-2/session-2"
-    )
-    expect(navigate.mock.calls).toEqual([
-      ["/agent-1/session-1"],
-      ["/agent-2/session-2"],
-    ])
-    stop()
+    const stop = createAppHost(shell.bridge, status).listenForLinks(navigate)
 
-    const unstored = fakeShell({
-      status: shellStatus({ storedOrigin: null, runtimeConfig: null }),
-    })
-    unstored.launchedWith(["aos:///agent-1/session-1"])
-    const ignored = vi.fn()
-    createAppHost(
-      unstored.bridge,
-      shellStatus({ storedOrigin: null, runtimeConfig: null })
-    ).listenForLinks(ignored)
-    await vi.waitFor(() => expect(unstored.calls).toEqual([]))
-    unstored.openLink("aos:///agent-2/session-2")
-    await Promise.resolve()
-    expect(ignored).not.toHaveBeenCalled()
+    // Both links reach the host's handler in both rows; only what it does
+    // with them differs.
+    expect(await shell.launchLinksRead()).toBe(1)
+    expect(
+      shell.openLink(
+        "aos://evil.example/agent-1/session-1",
+        "aos:///agent-2/session-2"
+      )
+    ).toBe(1)
+    expect(navigate.mock.calls).toEqual(followed)
+    stop()
   })
 
   it("keeps link clicks in the app: https ones open outside, every other external one goes nowhere", () => {
