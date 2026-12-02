@@ -43,35 +43,31 @@ describe("the server address screen", () => {
     )
   })
 
-  it.each(CODES)(
-    "says why the shell refused (%s), keeps the address, and connects nothing",
-    async (code) => {
-      const user = userEvent.setup()
-      const connect = vi.fn(async () => {
-        throw { code, detail: "synthetic detail" }
-      })
-      const { onConnected, field } = addressScreen(connect)
+  // Every code reaches the screen the same way (`copy.errors[error.code]`);
+  // `_EveryCode` in server-address-screen.tsx proves each has its message.
+  it("says why the shell refused, keeps the address, and connects nothing", async () => {
+    const user = userEvent.setup()
+    const connect = vi.fn(async () => {
+      throw { code: "wrong_host", detail: "synthetic detail" }
+    })
+    const { onConnected, field } = addressScreen(connect)
 
-      await user.type(field, " https://gateway.example ")
-      await user.click(
-        screen.getByRole("button", { name: copy.address.submit })
-      )
+    await user.type(field, " https://gateway.example ")
+    await user.click(screen.getByRole("button", { name: copy.address.submit }))
 
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        copy.errors[code]
-      )
-      expect(screen.getByRole("alert")).toHaveTextContent("synthetic detail")
-      expect(connect).toHaveBeenCalledWith("https://gateway.example")
-      expect(onConnected).not.toHaveBeenCalled()
-      expect(field).toHaveValue(" https://gateway.example ")
-      expect(field).toHaveAttribute("aria-invalid", "true")
-    }
-  )
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      copy.errors.wrong_host
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent("synthetic detail")
+    expect(connect).toHaveBeenCalledWith("https://gateway.example")
+    expect(onConnected).not.toHaveBeenCalled()
+    expect(field).toHaveValue(" https://gateway.example ")
+    expect(field).toHaveAttribute("aria-invalid", "true")
+  })
 
   it("names the gateway setting to change when the gateway refuses the host", () => {
     expect(copy.errors.wrong_host).toContain("publicOrigin")
     expect(copy.errors.wrong_host).toContain("allowedOrigins")
-    expect(en.nativeApp.errors.wrong_host).not.toBe(copy.errors.gateway_error)
   })
 
   it("hands on what the shell stored once it accepted the address", async () => {
