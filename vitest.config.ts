@@ -19,6 +19,8 @@ const domTests = [
   "src/components/workspace/session-tab-undo.test.ts",
   "src/components/workspace/use-install-prompt.test.ts",
   "src/host/host.test.ts",
+  "src/host/window-chrome.test.ts",
+  "src/lib/copy-turns.test.ts",
   "src/lib/keyboard/foundation.test.ts",
   "src/lib/notifications/browser-platform.test.ts",
   "src/lib/notifications/push-subscription.test.ts",
