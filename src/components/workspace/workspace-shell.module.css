@@ -123,22 +123,6 @@
   text-overflow: ellipsis;
 }
 
-.brand {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 0.625rem;
-  color: var(--foreground);
-  font-size: 1.0625rem;
-}
-
-.brandLogo {
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
-  flex: none;
-  object-fit: contain;
-}
-
 .environmentLabel {
   color: var(--muted-foreground);
   font-size: 0.6875rem;
@@ -169,17 +153,17 @@
   padding: 1rem 0.875rem 0.875rem;
 }
 
-.desktopBrand {
-  margin-block-end: 1.25rem;
-  padding-inline: 0.625rem;
-}
-
+/* No brand on a desktop: the panel opens on its heading. */
 .panelHeading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
   padding-inline: 0.625rem;
+}
+
+.panelHeading > .environmentLabel {
+  margin-inline-end: auto;
 }
 
 .headingActions {
@@ -1092,16 +1076,11 @@
   );
 }
 
-/* The window carries the name, so the panel has no brand: left to right the
-   buttons take its place, and a signet beside them reads as a fourth one.
-   Right to left the row stays, for the panel's actions. */
-:global(:root[data-app="macos"]) .desktopBrand {
-  block-size: 1.25rem;
-  margin-block-end: 0.75rem;
-}
-
-:global(:root[data-app="macos"]) .desktopBrand > * {
-  display: none;
+/* The window buttons sit over the panel's top corner, so the panel keeps a
+   clear 2rem row for them above its heading. Right to left the row stays too,
+   for the panel's actions, so both directions read as one app. */
+:global(:root[data-app="macos"]:not([data-app-fullscreen])) .agentsPanel {
+  padding-block-start: 3rem;
 }
 
 /* The row the buttons opened also takes the panel's actions, a size down. */
@@ -1123,10 +1102,6 @@
 
 /* In full screen there are no buttons and no row for them: the actions go
    back beside the heading, at their own size. */
-:global(:root[data-app="macos"][data-app-fullscreen]) .desktopBrand {
-  display: none;
-}
-
 :global(:root[data-app="macos"][data-app-fullscreen])
   .desktopAgents
   .headingActions {

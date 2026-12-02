@@ -18,6 +18,8 @@ Implementation invariants:
   tab strip and expose multi-Session navigation through the Agent and Session
   drawer.
 - Use the temporary AOS placeholder mark at small scale and the violet/teal palette sparingly.
+  The desktop workspace shows no brand: its Agents panel opens on its heading.
+  Phone layouts are unchanged.
 - Give every primary Agent a persistent, distinctive icon and a separate status indicator.
 - Keep the inspector limited to Agent identity, status, description, and
   Sessions. An MCP App view in the side panel may temporarily take its place;
@@ -135,3 +137,15 @@ Any intentional visual departure must be called out before it is introduced.
   reloading, so the view reloads each time it moves. Its message keeps a "Shown
   in the side panel" note with a control that returns it, as the panel's close
   control and Esc do, and leaving the Session returns it to its message.
+
+## Intentional departures introduced 2026-12
+
+- **No brand in the desktop workspace (2026-12-02):** the mark and the
+  wordmark left the top of the Agents panel in a browser tab, an installed
+  window, and the macOS app alike, since the tab, the window, and the app
+  already name the product. The panel opens on the Agents heading with its
+  actions on the same line, and an environment label sits beside the heading.
+  In the macOS app the panel keeps a clear top row for the window buttons and
+  its actions move up into that row, except in full screen. The mobile header
+  and the drawer are unchanged; the header still names the product when no
+  Agent is selected.
