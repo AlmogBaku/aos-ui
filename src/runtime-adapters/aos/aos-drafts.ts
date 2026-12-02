@@ -1,6 +1,13 @@
 import { ExportedMessageRepository } from "@assistant-ui/core"
 import type { AssistantRuntime } from "@assistant-ui/react"
-import { SILENT_LOGGER, type Logger } from "@harness-gw/sdk"
+import {
+  AcpConnectionClosedError,
+  SILENT_LOGGER,
+  type Logger,
+} from "@harness-gw/sdk"
+import { HGW_JSONRPC_ERRORS } from "@harness-gw/sdk/protocol"
+
+import { isRecord } from "./acp/projector-messages"
 
 /** How a draft's backing Session is made, held, and ended. */
 export type DraftSessionHost = {
@@ -18,6 +25,23 @@ export type DraftSessionHost = {
   close(sessionId: string): void
   /** Whether the Agent keeps a spare Session ready while it is on screen. */
   spares(agentId: string): boolean
+  /** Hears the gateway connection come back after it dropped. */
+  recovered(listener: () => void): () => void
+}
+
+/**
+ * Whether a create failed for now rather than for good: the gateway names the
+ * runtime temporarily unavailable, by its JSON-RPC code or its error's code,
+ * or the connection closed under the request. Anything else is a refusal.
+ */
+function isTemporary(error: unknown) {
+  return (
+    error instanceof AcpConnectionClosedError ||
+    (isRecord(error) &&
+      (error.code === HGW_JSONRPC_ERRORS.temporarilyUnavailable ||
+        (isRecord(error.data) &&
+          error.data.code === "temporarily_unavailable")))
+  )
 }
 
 /** Whether the tab is shown, and a way to hear it change. */
@@ -56,6 +80,10 @@ type Backing = {
   ran: boolean
   /** That first turn has ended, so the draft no longer holds back a spare. */
   ended: boolean
+  /** Creates of the draft's Session that failed for now, before this one. */
+  attempts: number
+  /** The draft's next try after a create that failed for now. */
+  retry?: ReturnType<typeof setTimeout>
 }
 
 /** A draft or a spare recreates a lost Session at most this often. */
@@ -76,12 +104,25 @@ const SPARE_MAX_AGE_MS = 10 * 60_000
  */
 const SPARE_CHECK_MS = 60_000
 
+/**
+ * The first wait before a create that failed for now is tried again, doubling
+ * to at most `TEMPORARY_RETRY_MAX_MS`: a runtime restart takes seconds, so the
+ * picker returns soon after it, and a longer outage costs a create every half
+ * minute while a draft waits on it.
+ */
+const TEMPORARY_RETRY_MS = 1_000
+const TEMPORARY_RETRY_MAX_MS = 30_000
+
 type DraftRegistryOptions = {
   logger?: Pick<Logger, "warn">
   /** A spare this old is replaced. */
   maxAge?: number
   /** How often a visible tab checks its spare; the first backoff, doubling. */
   checkEvery?: number
+  /** The first wait after a create that failed for now, doubling. */
+  retryFirst?: number
+  /** The longest wait after a create that failed for now. */
+  retryMax?: number
   visibility?: TabVisibility
 }
 
@@ -107,6 +148,8 @@ export class AosDraftRegistry {
   readonly #logger: Pick<Logger, "warn">
   readonly #maxAge: number
   readonly #checkEvery: number
+  readonly #retryFirst: number
+  readonly #retryMax: number
   readonly #visibility: TabVisibility
   /** The Agent on screen, as last known; a thread of unknown owner keeps it. */
   #shown: string | undefined
@@ -115,8 +158,17 @@ export class AosDraftRegistry {
   #renewal: Backing | undefined
   /** The Agent whose spare was lost past its replacements, until it leaves. */
   #gaveUp: string | undefined
-  /** Per Agent, how often its spare create has failed and when it may retry. */
-  readonly #backoff = new Map<string, { failures: number; retryAt: number }>()
+  /**
+   * Per Agent, how often its spare create has failed, when it may retry, and
+   * whether the last failure was only for now.
+   */
+  readonly #backoff = new Map<
+    string,
+    { failures: number; retryAt: number; temporary: boolean }
+  >()
+  /** Retries wait on timers only while `watch` runs, so none outlives it. */
+  #watching = false
+  readonly #timers = new Set<ReturnType<typeof setTimeout>>()
 
   constructor(
     host?: DraftSessionHost,
@@ -124,6 +176,8 @@ export class AosDraftRegistry {
       logger = SILENT_LOGGER,
       maxAge = SPARE_MAX_AGE_MS,
       checkEvery = SPARE_CHECK_MS,
+      retryFirst = TEMPORARY_RETRY_MS,
+      retryMax = TEMPORARY_RETRY_MAX_MS,
       visibility = documentVisibility,
     }: DraftRegistryOptions = {}
   ) {
@@ -131,6 +185,8 @@ export class AosDraftRegistry {
     this.#logger = logger
     this.#maxAge = maxAge
     this.#checkEvery = checkEvery
+    this.#retryFirst = retryFirst
+    this.#retryMax = retryMax
     this.#visibility = visibility
   }
 
@@ -171,6 +227,8 @@ export class AosDraftRegistry {
     const backing = this.#backings.get(localId)
     if (!backing) return Promise.resolve(undefined)
     backing.claimed = true
+    // A failed create stays failed: the first message creates the Session.
+    this.#stopRetry(backing)
     return backing.session
   }
 
@@ -190,11 +248,15 @@ export class AosDraftRegistry {
   }
 
   /**
-   * Replaces a stale spare on a timer while the tab is visible, and as it
-   * becomes visible again; a hidden tab replaces none. Returns the stop.
+   * Runs the registry's timers: it replaces a stale spare on a timer while the
+   * tab is visible, and as it becomes visible again (a hidden tab replaces
+   * none), and retries a create that failed for now, at once when the
+   * connection comes back. Returns the stop, which ends every timer.
    */
   watch() {
-    if (!this.#host) return () => undefined
+    const host = this.#host
+    if (!host) return () => undefined
+    this.#watching = true
     let timer: ReturnType<typeof setInterval> | undefined
     const sync = () => {
       clearInterval(timer)
@@ -205,9 +267,14 @@ export class AosDraftRegistry {
     }
     sync()
     const unsubscribe = this.#visibility.subscribe(sync)
+    const unrecovered = host.recovered(() => this.#recovered())
     return () => {
+      this.#watching = false
       clearInterval(timer)
       unsubscribe()
+      unrecovered()
+      for (const retry of this.#timers) clearTimeout(retry)
+      this.#timers.clear()
     }
   }
 
@@ -313,7 +380,66 @@ export class AosDraftRegistry {
     if (this.#host) this.#backings.set(localId, this.#create(agentId, replaced))
   }
 
-  #create(agentId: string, replaced = 0) {
+  #retryDelay(failures: number) {
+    return Math.min(this.#retryFirst * 2 ** failures, this.#retryMax)
+  }
+
+  #later(ms: number, run: () => void) {
+    if (!this.#watching) return undefined
+    const timer = setTimeout(() => {
+      this.#timers.delete(timer)
+      run()
+    }, ms)
+    this.#timers.add(timer)
+    return timer
+  }
+
+  #stopRetry(backing: Backing) {
+    if (backing.retry === undefined) return
+    clearTimeout(backing.retry)
+    this.#timers.delete(backing.retry)
+    backing.retry = undefined
+  }
+
+  /**
+   * An empty draft on screen whose create failed for now tries again; leaving
+   * or sending it stops its retry.
+   */
+  #retry(localId: string, backing: Backing) {
+    this.#stopRetry(backing)
+    this.#backings.set(
+      localId,
+      this.#create(backing.agentId, backing.replaced, backing.attempts + 1)
+    )
+  }
+
+  /** What waited out the outage tries again at once. */
+  #recovered() {
+    for (const [localId, backing] of [...this.#backings])
+      if (backing.retry !== undefined) this.#retry(localId, backing)
+    for (const [agentId, { temporary }] of [...this.#backoff])
+      if (temporary) this.#backoff.delete(agentId)
+    this.#settle()
+  }
+
+  /**
+   * A failed spare create waits before the Agent's next: briefly when it
+   * failed for now, a check interval and doubling when it was refused.
+   */
+  #backOff(agentId: string, temporary: boolean) {
+    const failures = (this.#backoff.get(agentId)?.failures ?? 0) + 1
+    const delay = temporary
+      ? this.#retryDelay(failures - 1)
+      : Math.min(this.#checkEvery * 2 ** (failures - 1), this.#maxAge)
+    this.#backoff.set(agentId, {
+      failures,
+      retryAt: Date.now() + delay,
+      temporary,
+    })
+    if (temporary) this.#later(delay, () => this.#settle())
+  }
+
+  #create(agentId: string, replaced = 0, attempts = 0) {
     // Only a registry given a host ever backs a draft or keeps a spare.
     const host = this.#host!
     const backing: Backing = {
@@ -324,6 +450,7 @@ export class AosDraftRegistry {
       replaced,
       ran: false,
       ended: false,
+      attempts,
       session: host.create(agentId).then(
         ({ sessionId }) => {
           this.#backoff.delete(agentId)
@@ -349,21 +476,23 @@ export class AosDraftRegistry {
           return sessionId
         },
         (err: unknown) => {
-          // A draft works as it did before it had one: its first message
-          // creates the Session.
+          // Until a retry gains it one, a draft works as it did before it had
+          // one: its first message creates the Session.
           this.#logger.warn({ err, agentId }, "draft.session_create_failed")
           backing.failed = true
+          const temporary = isTemporary(err)
           // Only a background create backs off; New session always tries.
           if (backing === this.#spare || backing === this.#renewal) {
             if (backing === this.#spare) this.#spare = undefined
             else this.#renewal = undefined
-            const failures = (this.#backoff.get(agentId)?.failures ?? 0) + 1
-            this.#backoff.set(agentId, {
-              failures,
-              retryAt:
-                Date.now() +
-                Math.min(this.#checkEvery * 2 ** (failures - 1), this.#maxAge),
-            })
+            this.#backOff(agentId, temporary)
+          } else if (temporary) {
+            const localId = this.#localIdOf(backing)
+            if (localId !== undefined && !backing.claimed)
+              backing.retry = this.#later(
+                this.#retryDelay(backing.attempts),
+                () => this.#retry(localId, backing)
+              )
           }
           this.#settle()
           return undefined
@@ -396,9 +525,7 @@ export class AosDraftRegistry {
       }
       return
     }
-    const localId = [...this.#backings].find(
-      ([, held]) => held === backing
-    )?.[0]
+    const localId = this.#localIdOf(backing)
     if (localId === undefined) return
     backing.sessionId = undefined
     this.#drop(localId, backing)
@@ -420,6 +547,10 @@ export class AosDraftRegistry {
     this.#notify()
   }
 
+  #localIdOf(backing: Backing) {
+    return [...this.#backings].find(([, held]) => held === backing)?.[0]
+  }
+
   /** Forgets a draft's backing Session, ending it unless a first message took it. */
   #drop(localId: string, backing: Backing) {
     this.#backings.delete(localId)
@@ -434,6 +565,7 @@ export class AosDraftRegistry {
 
   #end(backing: Backing) {
     backing.dropped = true
+    this.#stopRetry(backing)
     // Closing first forgets the Session, so the release parts nothing.
     if (!backing.claimed && backing.sessionId !== undefined)
       this.#host?.close(backing.sessionId)

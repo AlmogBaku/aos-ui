@@ -1,5 +1,8 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
+import { AcpConnectionClosedError } from "@harness-gw/sdk"
+import { HGW_JSONRPC_ERRORS } from "@harness-gw/sdk/protocol"
+
 import { useFakeClock } from "../../../test/support/fake-clock"
 import {
   AosDraftRegistry,
@@ -58,6 +61,15 @@ const CREATOR = "creator"
 /** A spare this old is replaced, checked this often. */
 const MAX_AGE = 1_000
 const CHECK_EVERY = 100
+/** A create that failed for now is tried again after this, doubling to the most. */
+const RETRY_FIRST = 10
+const RETRY_MAX = 40
+
+/** How the gateway reports the runtime temporarily unavailable. */
+const UNAVAILABLE = {
+  code: HGW_JSONRPC_ERRORS.temporarilyUnavailable,
+  message: "temporarily_unavailable",
+}
 
 /**
  * A host whose creates answer when the test says, recording what it holds and
@@ -71,6 +83,7 @@ function backingHost() {
   const closed: string[] = []
   const gone = new Map<string, () => void>()
   const states = new Map<string, (state: string) => void>()
+  const recoveries = new Set<() => void>()
   const warn = vi.fn()
   const host: DraftSessionHost = {
     create: (agentId) => {
@@ -87,6 +100,10 @@ function backingHost() {
     },
     close: (sessionId) => closed.push(sessionId),
     spares: (agentId) => agentId !== CREATOR,
+    recovered: (listener) => {
+      recoveries.add(listener)
+      return () => recoveries.delete(listener)
+    },
   }
   let visible = true
   const visibilityListeners = new Set<() => void>()
@@ -95,9 +112,12 @@ function backingHost() {
     creates[index]?.resolve({ sessionId })
     await Promise.resolve()
   }
-  /** Refuses the nth create and lets the registry hear it. */
-  const refuse = async (index: number) => {
-    creates[index]?.reject(new Error("provider_unavailable"))
+  /** Fails the nth create, for good unless the error says otherwise. */
+  const refuse = async (
+    index: number,
+    error: unknown = new Error("refused")
+  ) => {
+    creates[index]?.reject(error)
     await Promise.resolve()
   }
   return {
@@ -105,6 +125,8 @@ function backingHost() {
       logger: { warn },
       maxAge: MAX_AGE,
       checkEvery: CHECK_EVERY,
+      retryFirst: RETRY_FIRST,
+      retryMax: RETRY_MAX,
       visibility: {
         visible: () => visible,
         subscribe: (listener) => {
@@ -124,6 +146,10 @@ function backingHost() {
     /** Reports a held Session's run state, as its `state_update` does. */
     stated(sessionId: string, state: string) {
       states.get(sessionId)?.(state)
+    },
+    /** Brings the gateway connection back after a drop. */
+    recover() {
+      recoveries.forEach((listener) => listener())
     },
     /** Shows or hides the tab, as `visibilitychange` reports it. */
     setVisible(next: boolean) {
@@ -375,6 +401,19 @@ describe("the spare Session kept for the Agent on screen", () => {
     expect(createdFor).toEqual(["alpha", "alpha"])
   })
 
+  it("retries the Agent's spare briefly when its create failed for now", async () => {
+    const clock = useFakeClock()
+    const { drafts, refuse, createdFor } = backingHost()
+    onTestFinished(drafts.watch())
+    drafts.follow("thread-a", "alpha")
+    await refuse(0, UNAVAILABLE)
+
+    await clock.advance(RETRY_FIRST - 1)
+    expect(createdFor).toEqual(["alpha"])
+    await clock.advance(1)
+    expect(createdFor).toEqual(["alpha", "alpha"])
+  })
+
   it("holds back neither New session's own create nor another Agent's spare after a refused spare", async () => {
     const { drafts, refuse, createdFor } = backingHost()
     drafts.follow("thread-a", "alpha")
@@ -386,4 +425,119 @@ describe("the spare Session kept for the Agent on screen", () => {
     drafts.follow("thread-b", "beta")
     expect(createdFor).toEqual(["alpha", "alpha", "beta"])
   })
+})
+
+describe("a draft whose create failed for now", () => {
+  it("gains its Session on a retry, backing off, and tells the composer", async () => {
+    const clock = useFakeClock()
+    const { drafts, answer, refuse, createdFor } = backingHost()
+    onTestFinished(drafts.watch())
+    drafts.record("local-1", "alpha")
+    await refuse(0, UNAVAILABLE)
+
+    await clock.advance(RETRY_FIRST - 1)
+    expect(createdFor).toEqual(["alpha"])
+    await clock.advance(1)
+    expect(createdFor).toEqual(["alpha", "alpha"])
+    await refuse(1, UNAVAILABLE)
+    await clock.advance(RETRY_FIRST * 2 - 1)
+    expect(createdFor).toHaveLength(2)
+    await clock.advance(1)
+    expect(createdFor).toHaveLength(3)
+
+    const heard = vi.fn()
+    drafts.subscribe(heard)
+    await answer(2, "back")
+
+    expect(drafts.sessionFor("local-1")).toBe("back")
+    expect(heard).toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      case: "the gateway's temporarily unavailable code",
+      error: UNAVAILABLE,
+      retried: true,
+    },
+    {
+      case: "an error named temporarily_unavailable",
+      error: { code: -32603, data: { code: "temporarily_unavailable" } },
+      retried: true,
+    },
+    {
+      case: "a connection that closed under it",
+      error: new AcpConnectionClosedError(),
+      retried: true,
+    },
+    { case: "invalid params", error: { code: -32602 }, retried: false },
+    { case: "a Session not found", error: { code: -32002 }, retried: false },
+    {
+      case: "authentication required",
+      error: { code: -32000 },
+      retried: false,
+    },
+    { case: "a plain failure", error: new Error("refused"), retried: false },
+  ])(
+    "tries a draft again after $case: $retried",
+    async ({ error, retried }) => {
+      const clock = useFakeClock()
+      const { drafts, refuse, createdFor } = backingHost()
+      onTestFinished(drafts.watch())
+      drafts.record("local-1", "alpha")
+      await refuse(0, error)
+
+      await clock.advance(RETRY_MAX)
+
+      expect(createdFor).toHaveLength(retried ? 2 : 1)
+    }
+  )
+
+  it.each([
+    {
+      case: "left",
+      stop: (drafts: AosDraftRegistry) => drafts.follow("thread-b", "beta"),
+      created: ["alpha", "beta"],
+    },
+    {
+      case: "sent, its first message creating the Session",
+      stop: (drafts: AosDraftRegistry) => drafts.claim("local-1"),
+      created: ["alpha"],
+    },
+  ])("stops retrying once the draft is $case", async ({ stop, created }) => {
+    const clock = useFakeClock()
+    const { drafts, refuse, createdFor } = backingHost()
+    onTestFinished(drafts.watch())
+    drafts.record("local-1", "alpha")
+    await refuse(0, UNAVAILABLE)
+
+    void stop(drafts)
+    await clock.advance(RETRY_MAX * 4)
+
+    expect(createdFor).toEqual(created)
+  })
+
+  it.each([
+    {
+      case: "a draft",
+      open: (drafts: AosDraftRegistry) => drafts.record("local-1", "alpha"),
+    },
+    {
+      case: "a spare",
+      open: (drafts: AosDraftRegistry) => drafts.follow("thread-a", "alpha"),
+    },
+  ])(
+    "retries $case at once when the connection comes back",
+    async ({ open }) => {
+      useFakeClock()
+      const host = backingHost()
+      onTestFinished(host.drafts.watch())
+      open(host.drafts)
+      await host.refuse(0, new AcpConnectionClosedError())
+      expect(host.createdFor).toEqual(["alpha"])
+
+      host.recover()
+
+      expect(host.createdFor).toEqual(["alpha", "alpha"])
+    }
+  )
 })

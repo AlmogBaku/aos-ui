@@ -265,6 +265,13 @@ function ReadyAosRuntimeProvider({
           },
           // The hidden creator's interview opens on its own Session.
           spares: (agentId) => agentId !== client.agentCreatorId(),
+          recovered(listener) {
+            let ready = connection.status === "ready"
+            return connection.subscribeStatus((status) => {
+              if (status === "ready" && !ready) listener()
+              ready = status === "ready"
+            })
+          },
         },
         { logger: compositionLog() }
       ),
