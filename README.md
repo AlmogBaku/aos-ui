@@ -92,7 +92,7 @@ and explicit `fixture` mode):
 docker run --rm -p 127.0.0.1:4100:4100 \
   -v /absolute/private/path/config.yaml:/run/harness-gw/config.yaml:ro \
   -v /absolute/private/path/hermes-token:/run/secrets/hermes-token:ro \
-  ghcr.io/almogbaku/harness-gw:0.16.1 \
+  ghcr.io/almogbaku/harness-gw:0.18.0 \
   serve --config /run/harness-gw/config.yaml
 
 # Terminal 2, in this checkout
@@ -176,6 +176,21 @@ On a host that runs the stack with host networking, add
 [Deployment](docs/deployment.md) for native-runtime overlays, networking,
 health checks, and persistence.
 
+## Native app
+
+AOS UI also builds as a Tauri 2 app for macOS and iOS that connects to one
+AOS deployment, entered on first launch. Building it needs Xcode and Rust as
+well as Bun. See [Native app](docs/native-app.md) for requirements, your own
+bundle identity, iOS simulator builds, and how the app connects:
+
+```bash
+bun run app:mac        # macOS bundle in src-tauri/target/release/bundle/macos/
+bun run app:mac:dev    # run the macOS app from source
+bun run app:ios:init   # generate the iOS project in src-tauri/gen/apple
+bun run app:ios:dev    # tauri ios dev; the guide builds for the simulator instead
+bun run build:app      # the bundled UI alone; app:mac and both dev commands run it
+```
+
 ## Documentation
 
 | Goal                                      | Guide                                            |
@@ -185,6 +200,7 @@ health checks, and persistence.
 | Configure a deployment                    | [Configuration reference](docs/configuration.md) |
 | Resolve a problem                         | [Troubleshooting](docs/troubleshooting.md)       |
 | Understand ownership and trust boundaries | [Architecture](docs/architecture.md)             |
+| Build and connect the macOS or iOS app    | [Native app](docs/native-app.md)                 |
 
 The [operator documentation index](docs/README.md) lists every maintained guide.
 

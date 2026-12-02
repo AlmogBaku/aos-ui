@@ -66,7 +66,7 @@ const copy: MobileNavigatorCopy = {
   newAgent: "New Agent",
   newSession: "New Session",
   manageAgents: "Manage Agents",
-  preferences: "Preferences",
+  preferences: "Settings",
   agentDetails: "Agent details",
   clearSearch: "Clear search",
   loadMoreSessions: "Load more sessions",

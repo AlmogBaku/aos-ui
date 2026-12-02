@@ -475,22 +475,11 @@ function AgentsPanel({
   const rowCopy = agentRowCopy(dictionary)
   return (
     <div className={styles.agentsPanel}>
-      <div className={cn(styles.brand, styles.desktopBrand)}>
-        <img
-          className={styles.brandLogo}
-          src="/logo-adaptive.svg"
-          alt=""
-          width={32}
-          height={32}
-        />
-        <span className="aos-wordmark">{dictionary.productName}</span>
+      <div className={styles.panelHeading}>
+        <h2>{dictionary.workspace.agents}</h2>
         {environmentLabel ? (
           <span className={styles.environmentLabel}>{environmentLabel}</span>
         ) : null}
-      </div>
-
-      <div className={styles.panelHeading}>
-        <h2>{dictionary.workspace.agents}</h2>
         <div className={styles.headingActions}>
           {activityButton}
           {agentBuilderAvailable ? (

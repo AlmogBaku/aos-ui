@@ -56,8 +56,7 @@ export class PipedSocket extends EventTarget {
       }
       if (this.readyState !== OPEN || this.#halfOpen) continue
       this.dispatchEvent(
-        (console.log("S>", JSON.stringify(next.value).slice(0, 400)),
-        new MessageEvent("message", { data: JSON.stringify(next.value) }))
+        new MessageEvent("message", { data: JSON.stringify(next.value) })
       )
     }
   }
@@ -67,7 +66,6 @@ export class PipedSocket extends EventTarget {
     if (this.#held) this.#held.push(data)
     else if (this.#inbound) {
       const frame = JSON.parse(data) as AnyMessage
-      console.log("C>", data.slice(0, 300))
       this.sent.push(frame)
       this.#inbound
         .write(frame)

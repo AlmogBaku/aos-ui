@@ -31,8 +31,12 @@ export type ShellStatus = {
 }
 
 /**
- * Why `connect` (or the launch-time validation) refused. Nothing is stored
- * and nothing is granted on any of these.
+ * Why `connect` refused, or why the launch-time read of the stored
+ * deployment's `/runtime-config.json` failed. A `connect` refusal stores
+ * nothing and grants nothing, except when storing the address fails
+ * (`shell_error`): the origin then stays granted for the rest of the run. At
+ * launch the stored origin is granted again before that read, and a failed
+ * read leaves it stored and granted.
  */
 export type ConnectErrorCode =
   /** Not a bare `https://host[:port]` origin: wrong scheme, a path, a query, credentials, a pattern character. */

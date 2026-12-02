@@ -55,3 +55,6 @@ pnpm-debug.log*
 *.p8
 *.mobileprovision
 *.provisionprofile
+*.p12
+*.cer
+*.keychain*

@@ -147,7 +147,9 @@ only.
 **Mono Font:** `--font-geist-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace`
 is available for code-like material; it is not the default interface voice.
 **Wordmark Font:** `--font-aos-wordmark: "Michroma"` — the only imported webfont
-(`@fontsource/michroma/400.css`).
+(`@fontsource/michroma/400.css`), for the wordmark on the full-page screens
+(runtime unavailable and the native app's own screens). The desktop workspace
+shows no wordmark.
 
 **Character:** The interface uses one compact sans-serif system with moderate
 weights, short headings, and durable body text. Labels support scanning; they
@@ -155,7 +157,8 @@ do not become a second decorative typographic layer.
 
 ### Hierarchy
 
-- **Heading** (600, `heading`): workspace brand and concise panel hierarchy.
+- **Heading** (600, `heading`): concise panel hierarchy, and the product name
+  the mobile header shows when no Agent is selected.
 - **Body** (400, `body`): messages, descriptions, and tool content; rich-tool
   descriptions cap readable line length rather than stretching across the
   workspace.
@@ -185,7 +188,11 @@ open, and as real tabs with an active underline while it is collapsed. The
 strip and the inspector trade places in one 240 ms motion that reduced motion
 removes, and one toggle rides the conversation's top-end edge. Supporting
 panels hold agent identity, status, description, and sessions rather than
-dashboard cards or extra navigation.
+dashboard cards or extra navigation. The desktop workspace carries no brand:
+the browser tab, the installed window, or the app's window already names the
+product, so the Agents panel opens on its heading, with its actions on that
+line. In the macOS app the panel's top row stays clear for the window buttons
+and takes the panel's actions, except in full screen.
 
 At narrow capacity (below 64rem) the workspace is edge-to-edge, viewport-
 filling, with compact system-style chrome. Mobile has its own two-level drawer
