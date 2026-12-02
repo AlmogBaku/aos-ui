@@ -160,8 +160,11 @@ fn shell_failure(detail: String) -> ConnectError {
 }
 
 /// The full connect: parse, refuse a second origin, validate, then grant,
-/// persist and remember. Any refusal leaves nothing granted and nothing
-/// stored. The caller serialises calls (one connect at a time).
+/// persist and remember. A refusal before the grant, or a failed grant,
+/// leaves nothing granted and nothing stored. A failed persist stores
+/// nothing but leaves the origin granted for the rest of the run, since a
+/// runtime capability cannot be removed: only that origin can connect again
+/// before a restart. The caller serialises calls (one connect at a time).
 pub async fn connect<F: Fetch, H: Host>(
     address: &str,
     fetch: &F,

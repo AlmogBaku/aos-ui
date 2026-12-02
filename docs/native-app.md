@@ -67,8 +67,12 @@ membership.
    accept that address as a public origin.
 3. Only then does the shell store the address and grant the http plugin
    exactly that origin, for this run.
-4. Every later launch validates the stored address again before the workspace
-   loads.
+4. Every later launch checks that the stored address is still a bare `https://`
+   origin, grants the http plugin that origin again for the new run, and then
+   reads only the deployment's `/runtime-config.json` before the workspace
+   loads; it does not repeat the gateway read. If that read fails, the address
+   stays stored and granted and the app shows why, with **Try again**, which
+   runs the full check of step 2.
 
 To change the address: **AOS → Settings…** (Cmd+,) → **Change address**. The
 app forgets the address and restarts, which drops the old grant.
@@ -102,9 +106,13 @@ and the app shows "update the app" with its version, instead of the workspace.
   the stored host and port, and sends no `Origin` header.
 - The page has no fs, dialog, shell or process permission. Saving a file goes
   through the shell's `save_file`, which shows the system save dialog.
-- Capabilities are per window and local content only:
-  `src-tauri/capabilities/main.json` for the workspace window and
-  `settings.json` for the Settings window.
+- Two windows hold capabilities, each for local content only: `main`, the
+  workspace window (`src-tauri/capabilities/main.json`), and on macOS the
+  `settings` window (`src-tauri/capabilities/settings.json`). `settings` holds
+  three permissions and nothing else: `allow-shell-status` (read the stored
+  address), `allow-forget-address` (forget it, which restarts the app), and
+  `core:event:allow-emit-to`, with which it tells `main` the chosen theme and
+  language. It has no connect, socket, save, http or opener permission.
 - Links to other sites open in the system browser.
 
 ## Where the code lives
