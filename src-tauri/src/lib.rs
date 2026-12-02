@@ -10,6 +10,8 @@
 
 mod address;
 mod connect;
+#[cfg(target_os = "macos")]
+mod full_screen;
 #[cfg(target_os = "ios")]
 mod ios;
 #[cfg(desktop)]
@@ -41,7 +43,19 @@ pub fn run() {
         // Debug builds only: one line per page load, scheme and host only
         // (the app page is tauri://localhost), so a build can be checked
         // without the Web Inspector.
+        .on_window_event(|_window, _event| {
+            #[cfg(target_os = "macos")]
+            if _window.label() == MAIN_WINDOW && matches!(_event, tauri::WindowEvent::Resized(_)) {
+                full_screen::sync(_window);
+            }
+        })
         .on_page_load(|_webview, payload| {
+            #[cfg(target_os = "macos")]
+            if _webview.label() == MAIN_WINDOW
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+            {
+                full_screen::sync(_webview);
+            }
             if cfg!(debug_assertions) {
                 let url = payload.url();
                 eprintln!(

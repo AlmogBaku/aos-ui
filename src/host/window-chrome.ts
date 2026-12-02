@@ -53,14 +53,9 @@ export function installAppWindowChrome(scope: typeof globalThis = globalThis) {
     return
   }
 
-  const syncFullScreen = () => {
-    root.toggleAttribute(
-      "data-app-fullscreen",
-      scope.innerHeight >= scope.screen.height
-    )
-  }
-  syncFullScreen()
-  scope.addEventListener("resize", syncFullScreen)
+  // `data-app-fullscreen` comes from the shell (`src-tauri/src/full_screen.rs`):
+  // under a camera housing a full screen window is shorter than the screen,
+  // so the page cannot tell by its size.
 
   // Loaded now: a drag has to start while the button is still down.
   const core = import("@tauri-apps/api/core")

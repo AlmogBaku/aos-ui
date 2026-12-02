@@ -1094,7 +1094,7 @@
 
 /* The window carries the name, so the panel has no brand: left to right the
    buttons take its place, and a signet beside them reads as a fourth one.
-   Right to left and in full screen the row stays, for the panel's actions. */
+   Right to left the row stays, for the panel's actions. */
 :global(:root[data-app="macos"]) .desktopBrand {
   block-size: 1.25rem;
   margin-block-end: 0.75rem;
@@ -1119,6 +1119,19 @@
 
 :global(:root[data-app="macos"][dir="rtl"]) .desktopAgents .headingActions {
   transform-origin: left center;
+}
+
+/* In full screen there are no buttons and no row for them: the actions go
+   back beside the heading, at their own size. */
+:global(:root[data-app="macos"][data-app-fullscreen]) .desktopBrand {
+  display: none;
+}
+
+:global(:root[data-app="macos"][data-app-fullscreen])
+  .desktopAgents
+  .headingActions {
+  position: static;
+  scale: 1;
 }
 
 @container workspace (min-width: 64rem) {
