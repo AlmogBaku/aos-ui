@@ -109,8 +109,11 @@ the guest lane. An external TLS reverse proxy is optional.
   creation; configured real runtimes may expose the hidden creator through
   `New Agent`.
 - The browser supports only the normalized `aos` runtime, which speaks to the
-  harness-gw gateway, and explicit `fixture` mode. The gateway selects one
-  server adapter per deployment; Hermes is the primary V1 implementation.
+  harness-gw gateway, and explicit `fixture` mode; the native app is the same
+  UI served at `tauri://localhost`, in `aos` mode only, and its requests and
+  socket go through the shell to one stored deployment address. The gateway
+  selects one server adapter per deployment; Hermes is the primary V1
+  implementation.
   OpenClaw and OpenCode keep their distinct native transports inside the
   gateway, never in this repository.
 - The three `AOS_UI_OPENAI_COMPATIBLE_*` values (`AOS_UI_OPENAI_COMPATIBLE_BASE_URL`,
@@ -119,13 +122,16 @@ the guest lane. An external TLS reverse proxy is optional.
 - Provider-owned read state: the browser reports the focused Session via a
   `_hgw/session/focus` request (the gateway's acknowledgment is the liveness
   check); the runtime decides when that Session becomes read and delivers an
-  `unread` update. One ACP WebSocket is opened per browser tab; the gateway
+  `unread` update. One ACP WebSocket is opened per browser tab (in the app,
+  one for the workspace window, through the shell's `socket_open`); the gateway
   closes a connection that does not complete `initialize` within 15 s, and a
   gateway whose `_meta.hgw` extension version differs ends the connection
   without reconnecting. The web server's `/runtime-config.json` carries the
   served `buildId`; the browser refetches it when the socket comes back and
   when the tab becomes visible, and reloads once when it differs from its
-  compiled id (a `sessionStorage` entry prevents a loop).
+  compiled id (a `sessionStorage` entry prevents a loop). The app does not
+  reload, since its page ships inside it; on a wire-version mismatch it shows
+  "update the app" instead of the workspace.
   Usage is reported via ACP `usage_update`; model and effort are set via
   `session/set_config_option`.
 - A pinned Session is always open. It sits in Open sessions and in the tab
@@ -195,6 +201,12 @@ the guest lane. An external TLS reverse proxy is optional.
   checks; `deploy/compose.host.yaml` (plus `deploy/compose.host.opencode.yaml`
   for OpenCode) is the host-networking shape, and
   `deploy/compose.operator-only.yaml` drops the guest site.
+- `src/host` is the only UI code that knows it runs in the native app and the
+  only importer of `@tauri-apps/*`; `test/architecture/host-boundary.test.ts`
+  fails on any other file that imports Tauri or detects the app. `src-tauri`
+  is the Rust shell: address validation and storage, the run-time http grant,
+  the socket command, and save-file. `docs/native-app.md` covers building it
+  and its security shape.
 - MCP Apps: `src/components/mcp-apps` owns the sandbox frame, its CSP, and the
   host handlers; `src/runtime-adapters/aos/aos-mcp-apps.ts` adapts the SDK's
   MCP App client to `contracts.ts`. The view schemas come from
