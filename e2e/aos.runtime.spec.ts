@@ -573,6 +573,27 @@ function installAcpStub(script: AcpScript) {
 
   class AcpStubSocket extends EventTarget {
     readyState = 0
+    /**
+     * The Sessions this connection created or resumed and has not closed or
+     * parted. ACP v2 answers a Session-scoped request on any other with -32002.
+     */
+    active = new Set<string>()
+
+    /** Answers -32002 and returns true when the request's Session is not active. */
+    refusesInactive(params: Record<string, unknown>, id: unknown) {
+      if (this.active.has(String(params.sessionId))) return false
+      this.deliver({
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: -32002,
+          message: "session_not_active",
+          data: { sessionId: params.sessionId },
+        },
+      })
+      return true
+    }
+
     handlers = new Map<
       string,
       (params: Record<string, unknown>, id: unknown) => void
@@ -705,8 +726,28 @@ function installAcpStub(script: AcpScript) {
     }
 
     /**
+     * What a setup response carries, as the real gateway always puts it there:
+     * the Session's config options and commands, with its capabilities in
+     * `_meta.hgw`. A client replaces what it holds with these lists.
+     */
+    setup(hgw: Record<string, unknown> = {}) {
+      return {
+        configOptions: script.configOptions,
+        availableCommands: this.commands(),
+        _meta: { hgw: { ...hgw, capabilities: script.restated.capabilities } },
+      }
+    }
+
+    commands() {
+      const { capabilities } = script.restated
+      return capabilities.workspace.slashCommands.commands.map(
+        (command: Record<string, unknown>) => ({ type: "command", ...command })
+      )
+    }
+
+    /**
      * The Session's row, models, and capabilities, which follow a resume's
-     * answer as updates rather than riding in it.
+     * answer as updates as well as riding in it.
      */
     restate() {
       const { session, capabilities } = script.restated
@@ -720,7 +761,7 @@ function installAcpStub(script: AcpScript) {
       })
       this.update({
         sessionUpdate: "available_commands_update",
-        availableCommands: capabilities.workspace.slashCommands.commands,
+        availableCommands: this.commands(),
         _meta: { hgw: { capabilities } },
       })
     }
@@ -752,6 +793,11 @@ function installAcpStub(script: AcpScript) {
       const start = Math.max(0, end - paged.pageSize)
       for (const entry of paged.messages.slice(start, end))
         this.message(entry.role, entry.messageId, entry.text, meta)
+      // A history-bearing replay and every page read end with this marker.
+      this.update({
+        sessionUpdate: "replay_complete",
+        ...(meta ? { _meta: { hgw: meta } } : {}),
+      })
       return start > 0 ? { nextCursor: `offset-${offset + end - start}` } : {}
     }
 
@@ -775,13 +821,14 @@ function installAcpStub(script: AcpScript) {
       // the `_hgw/position` cursor reports only what the dropped transport
       // missed. As the gateway does, any other cursor is invalid params.
       this.handlers.set("session/resume", (params, id) => {
+        this.active.add(String(params.sessionId))
         // Any other Session opens with nothing stored.
         if (params.sessionId !== script.sessionId)
-          return this.respond(id, { _meta: { hgw: {} } })
+          return this.respond(id, this.setup())
         const replayFrom = asRecord(params.replayFrom)
         const paged = script.pagedHistory
-        // An older page is its own read: tagged updates and a cursor, with no
-        // resume, so neither the configuration nor the window is restated.
+        // An older page is its own read: tagged updates and a cursor. Its
+        // answer carries the lists as any resume's does; nothing is restated.
         if (paged && replayFrom.type === "_hgw/before") {
           const cursor = String(replayFrom.cursor)
           const offset = Number(cursor.replace("offset-", ""))
@@ -790,13 +837,16 @@ function installAcpStub(script: AcpScript) {
             const history = this.historyPage(paged, offset, {
               historyPage: { cursor },
             })
-            this.respond(id, { _meta: { hgw: { history } } })
+            // The Session's current state closes a page read, untagged, ahead
+            // of the answer, as the gateway sends it.
+            this.update({ sessionUpdate: "state_update", state: "idle" })
+            this.respond(id, this.setup({ history }))
           }
           return
         }
         if (paged && replayFrom.type === "start") {
           const history = this.historyPage(paged, 0)
-          this.respond(id, { _meta: { hgw: { history } } })
+          this.respond(id, this.setup({ history }))
           this.restate()
           return
         }
@@ -816,7 +866,7 @@ function installAcpStub(script: AcpScript) {
               script.recovered.messageId,
               script.recovered.text
             )
-          this.respond(id, { _meta: { hgw: {} } })
+          this.respond(id, this.setup())
           this.restate()
           this.update({ sessionUpdate: "usage_update", ...script.usage })
         }
@@ -834,6 +884,7 @@ function installAcpStub(script: AcpScript) {
       // turn streams. The pending prompt stays running until it is cancelled.
       // A prompt sent while a turn is active gets a JSON-RPC error (-31010).
       this.handlers.set("session/prompt", (params, id) => {
+        if (this.refusesInactive(params, id)) return
         if (busy) {
           this.deliver({
             jsonrpc: "2.0",
@@ -932,14 +983,16 @@ function installAcpStub(script: AcpScript) {
         })
       })
       // session/close stops the active work and detaches this connection.
-      this.handlers.set("session/close", (_params, id) => {
+      this.handlers.set("session/close", (params, id) => {
+        this.active.delete(String(params.sessionId))
         busy = false
         this.respond(id, {})
       })
       // _hgw/session/part detaches this connection only; work continues.
-      this.handlers.set("_hgw/session/part", (_params, id) =>
+      this.handlers.set("_hgw/session/part", (params, id) => {
+        this.active.delete(String(params.sessionId))
         this.respond(id, {})
-      )
+      })
       this.handlers.set("_hgw/sessions/search", (params, id) => {
         const meta = asRecord(asRecord(params._meta).hgw)
         const query = String(meta.query ?? "").toLowerCase()
@@ -954,6 +1007,7 @@ function installAcpStub(script: AcpScript) {
         this.respond(id, { sessions })
       })
       this.handlers.set("session/set_config_option", (params, id) => {
+        if (this.refusesInactive(params, id)) return
         const configOptions = script.configOptions.map((option) =>
           option.configId === params.configId &&
           typeof params.value === "string"
@@ -970,7 +1024,7 @@ function installAcpStub(script: AcpScript) {
       this.handlers.set("_hgw/session/focus", (_params, id) =>
         this.respond(id, {})
       )
-      // A new Session's answer carries only its id; the row arrives as
+      // A new Session's answer carries its id and lists; the row arrives as
       // session_info_update so the workspace sees it without a resume.
       this.handlers.set("session/new", (params, id) => {
         const newSessionId = crypto.randomUUID()
@@ -982,7 +1036,8 @@ function installAcpStub(script: AcpScript) {
           typeof hgwMeta === "object" && hgwMeta !== null
             ? String((hgwMeta as Record<string, unknown>).agentId ?? AGENT_ID)
             : AGENT_ID
-        this.respond(id, { sessionId: newSessionId })
+        this.active.add(newSessionId)
+        this.respond(id, { sessionId: newSessionId, ...this.setup() })
         this.notify("session/update", {
           sessionId: newSessionId,
           update: {
@@ -1121,10 +1176,13 @@ test("Gateway restores history, offers commands, streams one turn, stops, and re
   await expect
     .poll(async () => (await recorded(page, "initialize")).length)
     .toBe(2)
-  // The cursor names the first event still needed, inclusive.
+  // The cursor names the first event still needed, inclusive. The spare
+  // Session kept for New session rejoins too, so the shown one's is read.
   await expect
     .poll(async () => {
-      const resume = (await resumes(page)).at(-1)
+      const resume = (await resumes(page))
+        .filter((call) => call.sessionId === SESSION_ID)
+        .at(-1)
       return { replayFrom: resume?.replayFrom, hgw: resume?._meta?.hgw }
     })
     .toEqual({

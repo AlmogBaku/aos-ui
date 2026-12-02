@@ -127,6 +127,26 @@ function gatewaySocket() {
   }
 }
 
+/**
+ * The Session the main thread shows and the Agent that owns it, once both are
+ * known; a draft shows none.
+ */
+function mainSessionScope(
+  state: ReturnType<AssistantRuntime["threads"]["getState"]>,
+  agentFor: (sessionId: string) => string | undefined
+): [string, string] | undefined {
+  const item = state.threadItems[state.mainThreadId]
+  const sessionId = item?.remoteId ?? item?.externalId
+  const metadataAgentId = item?.custom?.agentId
+  const agentId =
+    typeof metadataAgentId === "string"
+      ? metadataAgentId
+      : sessionId
+        ? agentFor(sessionId)
+        : undefined
+  return sessionId && agentId !== undefined ? [sessionId, agentId] : undefined
+}
+
 function ReadyAosRuntimeProvider({
   children,
   config,
@@ -209,7 +229,55 @@ function ReadyAosRuntimeProvider({
       })
     }
   }, [client])
-  const drafts = useMemo(() => new AosDraftRegistry(), [])
+  // A draft is backed by a Session made before it opens, the spare kept for
+  // the Agent on screen, so the composer offers its models and commands at
+  // once. Only this operator draft code ever closes a Session.
+  const drafts = useMemo(
+    () =>
+      new AosDraftRegistry(
+        {
+          create: (agentId) => client.createSession(agentId),
+          hold(sessionId, { gone, state }) {
+            const release = client.subscribeSession(sessionId)
+            const leave = connection.subscribe(sessionId, {
+              state: (joined) => {
+                if (joined === "gone") gone()
+              },
+              update: (update) => {
+                if (
+                  update.sessionUpdate === "state_update" &&
+                  typeof update.state === "string"
+                )
+                  state(update.state)
+              },
+            })
+            return () => {
+              leave()
+              release()
+            }
+          },
+          close(sessionId) {
+            client
+              .closeSession(sessionId)
+              .catch((err: unknown) =>
+                compositionLog().warn({ err, sessionId }, "draft.close_failed")
+              )
+          },
+          // The hidden creator's interview opens on its own Session.
+          spares: (agentId) => agentId !== client.agentCreatorId(),
+          recovered(listener) {
+            let ready = connection.status === "ready"
+            return connection.subscribeStatus((status) => {
+              if (status === "ready" && !ready) listener()
+              ready = status === "ready"
+            })
+          },
+        },
+        { logger: compositionLog() }
+      ),
+    [client, connection]
+  )
+  useEffect(() => drafts.watch(), [drafts])
   const threadList = useMemo(
     () =>
       createAcpThreadListAdapter({
@@ -344,22 +412,28 @@ function ReadyAosRuntimeProvider({
       createAosSessionDraft(assistantRuntime, drafts, agentId),
     [assistantRuntime, drafts]
   )
+  // The registry holds only the shown draft's Session, and a spare for the
+  // Agent on screen, so it hears every move, whichever way the workspace
+  // makes it.
+  useEffect(() => {
+    const follow = () => {
+      const state = assistantRuntime.threads.getState()
+      drafts.follow(
+        state.mainThreadId,
+        mainSessionScope(state, threadList.agentFor)?.[1]
+      )
+    }
+    follow()
+    return assistantRuntime.threads.subscribe(follow)
+  }, [assistantRuntime, drafts, threadList])
   const selectedScopeKey = useSyncExternalStore(
     assistantRuntime.threads.subscribe,
     () => {
-      const state = assistantRuntime.threads.getState()
-      const item = state.threadItems[state.mainThreadId]
-      const sessionId = item?.remoteId ?? item?.externalId
-      const metadataAgentId = item?.custom?.agentId
-      const agentId =
-        typeof metadataAgentId === "string"
-          ? metadataAgentId
-          : sessionId
-            ? threadList.agentFor(sessionId)
-            : undefined
-      return sessionId && typeof agentId === "string"
-        ? JSON.stringify([sessionId, agentId])
-        : undefined
+      const scope = mainSessionScope(
+        assistantRuntime.threads.getState(),
+        threadList.agentFor
+      )
+      return scope ? JSON.stringify(scope) : undefined
     },
     () => undefined
   )
@@ -454,9 +528,17 @@ function ReadyAosRuntimeProvider({
     : undefined
   const selectedDraftId = selectedDraft?.[0]
   const mediaScopeId = selectedSessionId ?? selectedDraftId
+  const draftSessionId = useSyncExternalStore(
+    useCallback((listener: () => void) => drafts.subscribe(listener), [drafts]),
+    () => (selectedDraftId ? drafts.sessionFor(selectedDraftId) : undefined),
+    () => undefined
+  )
   // Capabilities, config options, and usage are absent until the bound Session
-  // reports them, so the composer reads the selected Session's projection.
-  const capabilities = useAosSessionCapabilities(client, selectedSessionId)
+  // reports them, so the composer reads the selected Session's projection, or
+  // on a draft its backing Session's. Everything else that names the selected
+  // Session leaves a draft's alone, so the draft still looks like one.
+  const composerSessionId = selectedSessionId ?? draftSessionId
+  const capabilities = useAosSessionCapabilities(client, composerSessionId)
   const selectedSessionStatus = useSyncExternalStore(
     useCallback(
       (listener) =>
@@ -495,7 +577,7 @@ function ReadyAosRuntimeProvider({
   const composer = useAosComposerFeatures(
     client,
     config.composerFeatures,
-    selectedSessionId,
+    composerSessionId,
     capabilities
   )
   // ACP's own capability says the gateway forks, which it tells an operator
@@ -522,15 +604,29 @@ function ReadyAosRuntimeProvider({
         : undefined,
     [client, connection, forks]
   )
-  // No thread holds the Session: the gateway joins this connection to it for
-  // the prompt and answers at admission, and no projector shows the echo.
+  // No thread holds the Session, and the gateway takes a prompt only of a
+  // Session this connection has opened. The turn holds it through admission,
+  // then lets go: the client parts it after its grace, which leaves the
+  // Session's work running (only `closeSession` would stop it). No projector
+  // listens, so nothing shows the echo and no tab or row follows. It renders
+  // nothing, so it opens without a replay of the Session's history.
   const startTurn = useCallback(
     async (sessionId: string, text: string) => {
-      await connection.prompt(sessionId, [{ type: "text", text }], {
-        clientId: crypto.randomUUID(),
-      })
+      const agentId = client.knownAgentIdOf(sessionId)
+      const leave = connection.subscribe(
+        sessionId,
+        agentId === undefined ? {} : { agentId },
+        { replay: false }
+      )
+      try {
+        await connection.prompt(sessionId, [{ type: "text", text }], {
+          clientId: crypto.randomUUID(),
+        })
+      } finally {
+        leave()
+      }
     },
-    [connection]
+    [client, connection]
   )
   const capabilitiesReady = capabilities !== undefined
   const transcriptionAvailable =
@@ -585,7 +681,10 @@ function ReadyAosRuntimeProvider({
     artifacts: { resolver: artifacts },
     mcpApps,
     composer,
-    messageRewind: sessionMessageRewind(capabilities?.interactions.rewind),
+    // A draft rewinds nothing, even once its first message is on the way.
+    messageRewind: sessionMessageRewind(
+      selectedSessionId ? capabilities?.interactions.rewind : undefined
+    ),
     media,
     activityCoverage: "workspace",
     push,

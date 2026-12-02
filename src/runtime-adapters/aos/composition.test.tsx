@@ -6,6 +6,7 @@ import {
   type AgentContext,
   type AnyMessage,
   type PromptRequest,
+  type SessionConfigOption,
   type SessionUpdate,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable"
 import { AssistantRuntimeProvider } from "@assistant-ui/react"
@@ -15,6 +16,7 @@ import { lazy, Suspense, type ReactElement } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 
+import { PART_GRACE_MS } from "@harness-gw/sdk"
 import {
   HGW_EXTENSION_VERSION,
   HGW_JSONRPC_ERRORS,
@@ -22,6 +24,7 @@ import {
   HGW_META_KEY,
 } from "@harness-gw/sdk/protocol"
 
+import { useFakeClock } from "../../../test/support/fake-clock"
 import { AosUiWorkspace } from "../../components/aos-ui-workspace"
 import { Thread } from "../../components/assistant-ui/elements/thread.aui"
 import { en } from "../../lib/i18n/dictionaries/en"
@@ -43,6 +46,8 @@ vi.mock("react-router", () => ({
 type PromptParams = PromptRequest
 
 const AGENT_ID = "researcher"
+/** The hidden New Agent creator, where a gateway lists one. */
+const CREATOR_ID = "agent-creator"
 const SESSION_ID = "session-1"
 const SECOND_SESSION_ID = "session-2"
 /** Older than the active window, so only a URL names it. */
@@ -62,9 +67,17 @@ const SESSION_TITLES: Readonly<Record<string, string>> = {
   [BOOKMARKED_SESSION_ID]: "Bookmarked",
 }
 
-/** The capability snapshot `session/resume` reports for the opened Session. */
+/** The capability snapshot a Session reports on `session/new` and `session/resume`. */
 function capabilities({ rewind }: { rewind: boolean }) {
   return sessionCapabilities({
+    workspace: {
+      models: {
+        status: "available",
+        scope: "session",
+        selection: "native-session",
+        choices: "provider-reported",
+      },
+    },
     interactions: {
       ...(rewind
         ? { rewind: { status: "available", scope: "user-turn" } as const }
@@ -73,6 +86,41 @@ function capabilities({ rewind }: { rewind: boolean }) {
     },
   })
 }
+
+/** The model and effort a created Session starts on, as `session/new` reports them. */
+function createdConfigOptions(): SessionConfigOption[] {
+  return [
+    {
+      type: "select",
+      configId: "model",
+      name: "Model",
+      category: "model",
+      currentValue: "model-fast",
+      options: [
+        { value: "model-fast", name: "Fast" },
+        { value: "model-deep", name: "Deep" },
+      ],
+    },
+    {
+      type: "select",
+      configId: "effort",
+      name: "Effort",
+      category: "thought_level",
+      currentValue: "medium",
+      options: [
+        { value: "medium", name: "Medium" },
+        { value: "high", name: "High" },
+      ],
+    },
+  ]
+}
+
+/** The Agent's own command, which every Session it creates offers. */
+const AGENT_COMMAND = {
+  type: "command",
+  name: "summarize",
+  description: "Summarize the findings",
+} as const
 
 const sessionInfo = {
   agentId: AGENT_ID,
@@ -95,17 +143,37 @@ const catalogLatency = () =>
 function createGatewayAgent({
   rewind = true,
   forks = false,
-}: { rewind?: boolean; forks?: boolean } = {}) {
+  creator = false,
+}: { rewind?: boolean; forks?: boolean; creator?: boolean } = {}) {
   let peer: AgentContext | undefined
   const prompts: PromptParams[] = []
   const cancelled: string[] = []
   const resumed: string[] = []
+  const resumeParams: { sessionId: string; replayFrom?: unknown }[] = []
   // The gateway keeps each Session's transcript and replays it from the start on
   // every such resume; it streams live updates only to a client that resumed it.
   const history = new Map<string, SessionUpdate[]>()
   const memberships = new Set<string>()
   const busy = new Set<string>()
   const created: string[] = []
+  /** Each created Session's config options as its writes left them. */
+  const configs = new Map<string, SessionConfigOption[]>()
+  const configWrites: {
+    sessionId: string
+    configId: string
+    value: unknown
+  }[] = []
+  const closed: string[] = []
+  /**
+   * The Sessions this connection has created, forked, or resumed and not since
+   * closed or parted: ACP v2 refuses a Session-scoped request on any other.
+   */
+  const active = new Set<string>()
+  function requireActive(sessionId: string) {
+    if (!active.has(sessionId))
+      throw new RequestError(-32002, "session_not_active", { sessionId })
+  }
+  const parted: string[] = []
   /** The Session each fork copied, in order. */
   const forked: string[] = []
   /** How many next `session/new` requests the provider refuses as unavailable. */
@@ -197,7 +265,9 @@ function createGatewayAgent({
     .onRequest(methods.agent.session.resume, async ({ params }) => {
       const { sessionId } = params
       resumed.push(sessionId)
+      resumeParams.push(params)
       memberships.add(sessionId)
+      active.add(sessionId)
       // The gateway replays inside the resume request, before answering it, so a
       // browser that waits for the response has already seen the history.
       if (params.replayFrom?.type === "start")
@@ -206,7 +276,8 @@ function createGatewayAgent({
             sessionId,
             update,
           })
-      // The Session's capabilities and row follow the answer as updates.
+      // The Session's lists ride in the answer; its capabilities and row also
+      // follow it as updates.
       setTimeout(() => {
         for (const update of [
           {
@@ -226,7 +297,11 @@ function createGatewayAgent({
             update,
           })
       }, 0)
-      return { _meta: { [HGW_META_KEY]: {} } }
+      return {
+        configOptions: configs.get(sessionId),
+        availableCommands: [AGENT_COMMAND],
+        _meta: { [HGW_META_KEY]: { capabilities: capabilities({ rewind }) } },
+      }
     })
     .onRequest(methods.agent.session.new, ({ params }) => {
       if (unavailable.creates > 0) {
@@ -240,13 +315,53 @@ function createGatewayAgent({
         agentId?: string
       }
       created.push(agentId ?? "")
-      return { sessionId: `created-${created.length}` }
+      const sessionId = `created-${created.length}`
+      active.add(sessionId)
+      // A created Session streams its updates to the connection that made it.
+      memberships.add(sessionId)
+      configs.set(sessionId, createdConfigOptions())
+      // ACP v2 answers with the Session's lists; `_meta.hgw` adds what it
+      // supports.
+      return {
+        sessionId,
+        configOptions: configs.get(sessionId),
+        availableCommands: [AGENT_COMMAND],
+        _meta: { [HGW_META_KEY]: { capabilities: capabilities({ rewind }) } },
+      }
     })
+    .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
+      const { sessionId, configId, value } = params
+      requireActive(sessionId)
+      configWrites.push({ sessionId, configId, value })
+      const configOptions = (configs.get(sessionId) ?? []).map((option) =>
+        option.configId === configId && typeof value === "string"
+          ? { ...option, currentValue: value }
+          : option
+      ) as SessionConfigOption[]
+      configs.set(sessionId, configOptions)
+      return { configOptions }
+    })
+    .onRequest(methods.agent.session.close, ({ params }) => {
+      closed.push(params.sessionId)
+      active.delete(params.sessionId)
+      return {}
+    })
+    .onRequest(
+      HGW_METHODS.session.part,
+      z.object({ sessionId: z.string() }),
+      ({ params }) => {
+        parted.push(params.sessionId)
+        active.delete(params.sessionId)
+        return {}
+      }
+    )
     .onRequest(methods.agent.session.fork, ({ params }) => {
       forked.push(params.sessionId)
+      active.add(`forked-${forked.length}`)
       return { sessionId: `forked-${forked.length}` }
     })
     .onRequest(methods.agent.session.prompt, ({ params }) => {
+      requireActive(params.sessionId)
       // Exactly what the gateway refuses a prompt with while a Session is not idle.
       if (busy.has(params.sessionId))
         throw new RequestError(
@@ -291,6 +406,24 @@ function createGatewayAgent({
           muteEditable: true,
           revision: "revision-1",
         },
+        ...(creator
+          ? [
+              {
+                summary: {
+                  kind: "ready",
+                  id: CREATOR_ID,
+                  name: "Agent Creator",
+                  _meta: { aos: { role: "creator" } },
+                },
+                visibility: "hidden",
+                selectable: true,
+                editable: false,
+                avatarEditable: false,
+                muteEditable: false,
+                revision: "revision-1",
+              },
+            ]
+          : []),
       ],
     }))
     .onNotification(methods.agent.session.cancel, ({ params }) => {
@@ -305,11 +438,22 @@ function createGatewayAgent({
     prompts,
     cancelled,
     resumed,
+    resumeParams,
     push,
     busy,
     created,
+    configWrites,
+    closed,
+    parted,
     forked,
     unavailable,
+    /** Reports a Session gone, as the gateway does once its provider lost it. */
+    lose: (sessionId: string) =>
+      peer?.notify(HGW_METHODS.notify.error, {
+        sessionId,
+        code: "not_found",
+        message: "not_found",
+      }),
     /** One question request, exactly as the gateway issues it. */
     ask: (sessionId: string, requestId: string) =>
       peer?.request(methods.client.elicitation.create, {
@@ -530,7 +674,7 @@ describe("provider-neutral AOS runtime composition", () => {
     expect(plain.runtime()?.forkSession).toBeUndefined()
   })
 
-  it("starts a turn in a Session the active thread does not show, and rejects its refusal", async () => {
+  it("starts a turn in a Session the active thread does not show, without replay, parts it after the grace, and rejects its refusal", async () => {
     const { gateway, runtime } = mount()
     await waitFor(() => expect(runtime()).toBeDefined())
     const supplied = runtime()!
@@ -540,7 +684,11 @@ describe("provider-neutral AOS runtime composition", () => {
     })
     await screen.findByText("Ready")
 
-    await act(() => supplied.startTurn!(SECOND_SESSION_ID, "Check the logs"))
+    const clock = useFakeClock()
+    await act(async () => {
+      await supplied.startTurn!(SECOND_SESSION_ID, "Check the logs")
+      await clock.advance(10)
+    })
 
     expect(gateway.prompts).toMatchObject([
       {
@@ -553,6 +701,16 @@ describe("provider-neutral AOS runtime composition", () => {
       SESSION_ID
     )
     expect(screen.queryByText("Check the logs")).toBeNull()
+    expect(gateway.resumeParams.at(-1)).toMatchObject({
+      sessionId: SECOND_SESSION_ID,
+    })
+    expect(gateway.resumeParams.at(-1)?.replayFrom).toBeUndefined()
+
+    expect(gateway.parted).toEqual([])
+    await act(() => clock.advance(PART_GRACE_MS + 1))
+    expect(gateway.parted).toEqual([SECOND_SESSION_ID])
+    expect(gateway.closed).toEqual([])
+    expect(gateway.cancelled).toEqual([])
 
     gateway.busy.add(SECOND_SESSION_ID)
     await expect(
@@ -572,10 +730,12 @@ describe("provider-neutral AOS runtime composition", () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
       })
     }
+    // The provider refuses both the Session made as the draft opens and the
+    // one its first message then asks for.
+    gateway.unavailable.creates = 2
     await act(async () => {
       await runtime()!.createSessionDraft?.(AGENT_ID)
     })
-    gateway.unavailable.creates = 1
 
     await send("Ship it")
 
@@ -644,6 +804,242 @@ describe("provider-neutral AOS runtime composition", () => {
       _meta: { [HGW_META_KEY]: { attachmentStageId: "stage-1" } },
     })
     expect(screen.queryByText("Session ownership is unknown")).toBeNull()
+  })
+})
+
+/** Types and sends one message from the selected thread's composer. */
+function sendFrom(runtime: () => HarnessRuntime | undefined, text: string) {
+  const composer = runtime()!.assistantRuntime.thread.composer
+  composer.setText(text)
+  composer.send()
+}
+
+describe("a draft backed by the Session made as it opens", () => {
+  it("offers the Session's models, efforts, and Agent commands before the first message, and stays a draft", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+
+    await waitFor(() => expect(runtime()!.composer?.model).toBeDefined())
+    const { composer, messageRewind, sessionStatus, assistantRuntime } =
+      runtime()!
+    expect(composer?.model).toMatchObject({
+      selectedId: "model-fast",
+      effortId: "medium",
+      options: [
+        {
+          id: "model-fast",
+          efforts: [{ id: "medium" }, { id: "high" }],
+        },
+        { id: "model-deep" },
+      ],
+    })
+    expect(composer?.slashCommands).toEqual([
+      { name: AGENT_COMMAND.name, description: AGENT_COMMAND.description },
+    ])
+    expect(gateway.prompts).toEqual([])
+    // Only the composer reads the Session: the thread names none, so the
+    // workspace shows no tab, row, or URL for it.
+    expect(
+      assistantRuntime.threads.mainItem.getState().remoteId
+    ).toBeUndefined()
+    expect(messageRewind).toBe(false)
+    expect(sessionStatus).toBeUndefined()
+  })
+
+  it("opens New session on the spare made for the Agent on screen, offering its models, efforts, and commands at once", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    const threads = () => runtime()!.assistantRuntime.threads
+    await threads().getLoadThreadsPromise()
+    await act(async () => {
+      await threads().switchToThread(SESSION_ID)
+    })
+    await waitFor(() => expect(gateway.created).toEqual([AGENT_ID]))
+    await settle()
+
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+
+    expect(runtime()!.composer?.model).toMatchObject({
+      selectedId: "model-fast",
+      effortId: "medium",
+      options: [
+        { id: "model-fast", efforts: [{ id: "medium" }, { id: "high" }] },
+        { id: "model-deep" },
+      ],
+    })
+    expect(runtime()!.composer?.slashCommands).toEqual([
+      { name: AGENT_COMMAND.name, description: AGENT_COMMAND.description },
+    ])
+    expect(gateway.created).toEqual([AGENT_ID])
+  })
+
+  it("keeps no spare for the hidden creator, whose interview runs on the Session it opens on", async () => {
+    const { gateway, runtime } = mount({ creator: true })
+    await waitFor(() => expect(runtime()).toBeDefined())
+    await runtime()!.workspace.listAgents()
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(CREATOR_ID)
+    })
+
+    await act(async () => sendFrom(runtime, "Make me an Agent"))
+    await waitFor(() => expect(gateway.prompts).toHaveLength(1))
+    await settle()
+
+    expect(gateway.created).toEqual([CREATOR_ID])
+  })
+
+  it("makes the Agent's next spare once the first message's turn ends", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await waitFor(() => expect(runtime()!.composer?.model).toBeDefined())
+    await act(async () => sendFrom(runtime, "Ship it"))
+    await waitFor(() => expect(gateway.prompts).toHaveLength(1))
+    const report = (update: SessionUpdate) =>
+      act(() => {
+        gateway.push("created-1", update)
+      })
+
+    report({
+      sessionUpdate: "state_update",
+      state: "running",
+      _meta: { [HGW_META_KEY]: { turnId: "run-1", sequence: 3 } },
+    })
+    await settle()
+    expect(gateway.created).toEqual([AGENT_ID])
+
+    report({
+      sessionUpdate: "state_update",
+      state: "idle",
+      stopReason: "end_turn",
+      _meta: { [HGW_META_KEY]: { turnId: "run-1", sequence: 4 } },
+    })
+    await waitFor(() => expect(gateway.created).toEqual([AGENT_ID, AGENT_ID]))
+  })
+
+  it("keeps the Session past the client's grace, so the model picked on the draft is the one its first message runs on", async () => {
+    const clock = useFakeClock()
+    const { gateway, runtime } = mount()
+    await act(() => clock.advance(10))
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+      await clock.advance(10)
+    })
+
+    // The client parts a Session nothing holds once its grace ends. The
+    // gateway's own idle window, which this fake does not model, discards
+    // such a Session later still.
+    await act(() => clock.advance(PART_GRACE_MS + 1))
+    expect(gateway.parted).toEqual([])
+    await act(async () => {
+      await runtime()!.composer!.model!.update({ selectedId: "model-deep" })
+    })
+    await act(async () => {
+      sendFrom(runtime, "Ship it")
+      await clock.advance(10)
+    })
+
+    expect(gateway.created).toEqual([AGENT_ID])
+    expect(gateway.configWrites).toEqual([
+      { sessionId: "created-1", configId: "model", value: "model-deep" },
+    ])
+    expect(gateway.prompts).toMatchObject([{ sessionId: "created-1" }])
+  })
+
+  it("sends the first message in a Session it creates then, when none was made as the draft opened", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    gateway.unavailable.creates = 1
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await waitFor(() => expect(gateway.unavailable.creates).toBe(0))
+
+    await act(async () => sendFrom(runtime, "Ship it"))
+
+    await waitFor(() => expect(gateway.prompts).toHaveLength(1))
+    expect(gateway.created).toEqual([AGENT_ID])
+    expect(gateway.prompts[0]).toMatchObject({ sessionId: "created-1" })
+  })
+
+  it("replaces the Session when the provider loses it before the first message", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await waitFor(() => expect(runtime()!.composer?.model).toBeDefined())
+
+    await act(async () => {
+      await gateway.lose("created-1")
+    })
+    await waitFor(() => expect(gateway.created).toHaveLength(2))
+    await act(async () => sendFrom(runtime, "Ship it"))
+
+    await waitFor(() => expect(gateway.prompts).toHaveLength(1))
+    expect(gateway.prompts[0]).toMatchObject({ sessionId: "created-2" })
+  })
+
+  it("returns a second New Session on the same Agent to the unsent draft and its Session", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    let first: string | undefined
+    await act(async () => {
+      first = await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await waitFor(() => expect(runtime()!.composer?.model).toBeDefined())
+
+    let second: string | undefined
+    await act(async () => {
+      second = await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await settle()
+
+    expect(second).toBe(first)
+    expect(gateway.created).toEqual([AGENT_ID])
+    expect(gateway.closed).toEqual([])
+    expect(runtime()!.composer?.model).toBeDefined()
+  })
+
+  it("closes an unsent draft's Session once when the operator leaves it, and never a sent one's", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    const threads = () => runtime()!.assistantRuntime.threads
+    await threads().getLoadThreadsPromise()
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await waitFor(() => expect(runtime()!.composer?.model).toBeDefined())
+
+    await act(async () => {
+      await threads().switchToThread(SESSION_ID)
+    })
+    await act(async () => {
+      await threads().switchToThread(SECOND_SESSION_ID)
+    })
+    await settle()
+    expect(gateway.closed).toEqual(["created-1"])
+
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await waitFor(() => expect(gateway.created).toHaveLength(2))
+    await act(async () => sendFrom(runtime, "Ship it"))
+    await waitFor(() => expect(gateway.prompts).toHaveLength(1))
+    await act(async () => {
+      await threads().switchToThread(SESSION_ID)
+    })
+    await settle()
+
+    expect(gateway.prompts[0]).toMatchObject({ sessionId: "created-2" })
+    expect(gateway.closed).toEqual(["created-1"])
   })
 })
 

@@ -121,6 +121,8 @@ export function withAgentCreation<Client extends CreationClient>(
   })
 
   const creation = {
+    /** The hidden creator the newest catalog read named, if it named one. */
+    agentCreatorId: () => creatorId,
     listAgents: () => readAgents(client.listAgents()),
     refreshAgents: () => readAgents(client.refreshAgents()),
     listAgentCatalog,
