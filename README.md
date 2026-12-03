@@ -214,6 +214,9 @@ bun run lint
 bun run build
 ```
 
+GitHub Actions runs these, `format:check`, and the native shell's checks on
+every pull request ([Continuous integration](docs/native-app.md#continuous-integration)).
+
 For UI, locale, runtime-composition, or browser-behavior changes:
 
 ```bash

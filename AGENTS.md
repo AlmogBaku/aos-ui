@@ -365,6 +365,12 @@ incoming diff; a fast-forward or a docs-only upstream needs nothing. When the
 person says the change is small or asks for no ceremony, run what they said and
 name what was not run in the report.
 
+CI runs the full set on every pull request: `.github/workflows/ci.yml` runs
+`typecheck`, `lint`, `format:check`, `test`, `test:gate`, `build`, and the
+shell's `cargo clippy` and `cargo test`; `app.yml` builds the macOS and iOS
+simulator apps when a pull request touches the shell or its build. See
+`docs/native-app.md` › Continuous integration.
+
 Several worktrees sweeping at once oversubscribe a shared machine and starve any
 deployment running on it, so `vitest.config.ts` caps workers at half the cores.
 Raise it through `AOS_UI_TEST_WORKERS` only when the machine is yours alone, and
