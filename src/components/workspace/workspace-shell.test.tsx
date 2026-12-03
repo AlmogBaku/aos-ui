@@ -73,7 +73,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** Reports the shell `width` pixels wide; 1024 or more lays it out for a desktop. */
+/** Reports the workspace `width` pixels wide; 1024 or more lays it out for a desktop. */
 function stubResizeObserver(width: number) {
   vi.stubGlobal(
     "ResizeObserver",

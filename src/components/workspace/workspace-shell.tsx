@@ -1176,6 +1176,7 @@ export function WorkspaceShell({
   surface,
   children,
 }: WorkspaceShellProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
   const shellRef = useRef<HTMLElement>(null)
   const artifactPanelRef = useRef<HTMLElement>(null)
   const [artifactWidth, setArtifactWidth] = useState<number | null>(
@@ -1340,9 +1341,12 @@ export function WorkspaceShell({
     target?.focus()
   }, [agentFocusRequest])
 
+  // The CSS lays the shell out by the `workspace` container's width, so this
+  // reads the same box; the shell's own border would put the two apart.
   useEffect(() => {
+    const container = containerRef.current
     const shell = shellRef.current
-    if (!shell || typeof ResizeObserver === "undefined") return
+    if (!container || !shell || typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return
       const desktop = entry.contentRect.width >= 1024
@@ -1357,7 +1361,7 @@ export function WorkspaceShell({
       )
       if (desktop) dispatchMobileNavigator({ type: "ENTER_DESKTOP" })
     })
-    observer.observe(shell)
+    observer.observe(container)
     return () => observer.disconnect()
   }, [navigationHidden])
 
@@ -1589,7 +1593,7 @@ export function WorkspaceShell({
   )
 
   return (
-    <div className={styles.workspaceContainer}>
+    <div ref={containerRef} className={styles.workspaceContainer}>
       <section
         ref={shellRef}
         className={styles.shell}
