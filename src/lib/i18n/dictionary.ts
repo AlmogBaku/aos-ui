@@ -421,6 +421,15 @@ export type Dictionary = {
       downloading: string
       installFailed: string
       retry: string
+      /** The Settings switch; updates are automatic unless it is off. */
+      automatic: string
+      /** The shell installing by itself; `{version}` is substituted. */
+      installingVersion: string
+      /** `{version}` is substituted. */
+      installed: string
+      /** Follows `installed` while updates are automatic. */
+      restartsWhenIdle: string
+      restartNow: string
     }
   }
 }

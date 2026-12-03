@@ -473,6 +473,11 @@ export const en = {
       downloading: "Downloading the update… {percent}%",
       installFailed: "The update could not be installed.",
       retry: "Try again",
+      automatic: "Install updates automatically",
+      installingVersion: "Installing version {version}…",
+      installed: "Version {version} is installed.",
+      restartsWhenIdle: "AOS restarts into it when no one is using it.",
+      restartNow: "Restart now",
     },
   },
 } satisfies Dictionary

@@ -1,4 +1,10 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -7,6 +13,7 @@ import { fakeShell, shellStatus } from "@/host/fake-shell.test-helpers"
 import type { ConnectErrorCode } from "@/host"
 import { en } from "@/lib/i18n/dictionaries/en"
 
+import { AppUpdateSettings, useAppUpdate } from "./app-update"
 import { ServerAddressScreen } from "./server-address-screen"
 import { ServerAddressSettings } from "./server-address-settings"
 import { UpdateAppScreen } from "./update-app-screen"
@@ -144,8 +151,10 @@ describe("the version screen", () => {
 })
 
 describe("updating the app", () => {
+  const available = { version: "0.2.0", state: "available" } as const
+
   it("offers the newer release on the Mac and installs it on a click", async () => {
-    const shell = fakeShell({ update: { version: "0.2.0" } })
+    const shell = fakeShell({ update: available, automatic: false })
     setHostForTesting(createAppHost(shell.bridge, shellStatus()))
     render(<UpdateAppScreen locale="en" dictionary={en} />)
 
@@ -166,8 +175,71 @@ describe("updating the app", () => {
     expect(screen.queryByRole("button", { name: "Update now" })).toBeNull()
   })
 
+  it("follows an install the shell runs by itself until it can restart into it", async () => {
+    const shell = fakeShell({
+      update: { version: "0.2.0", state: "installing" },
+      checks: [{ version: "0.2.0", state: "installed" }],
+    })
+    const updates = createAppHost(shell.bridge, shellStatus()).updates!
+    const { result } = renderHook(() =>
+      useAppUpdate(updates, { pollInterval: 1 })
+    )
+
+    await waitFor(() =>
+      expect(result.current.state).toEqual({
+        step: "installed",
+        version: "0.2.0",
+      })
+    )
+    // Answered "installing" first, so it asked again; never past "installed".
+    const checks = () =>
+      shell.calls.filter(({ command }) => command === "update_check").length
+    expect(checks()).toBe(2)
+    const asked = shell.calls.length
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(shell.calls.length, "no asking once installed").toBe(asked)
+
+    result.current.restart()
+    await waitFor(() =>
+      expect(shell.calls.at(-1)?.command).toBe("update_install")
+    )
+  })
+
+  it("updates automatically unless the switch in Settings is turned off", async () => {
+    const shell = fakeShell({
+      update: { version: "0.2.0", state: "installed" },
+    })
+    const updates = createAppHost(shell.bridge, shellStatus()).updates!
+    render(
+      <AppUpdateSettings updates={updates} dictionary={en} rowClassName="" />
+    )
+
+    const toggle = await screen.findByRole("switch", {
+      name: copy.update.automatic,
+    })
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(screen.getByRole("status")).toHaveTextContent(
+      `Version 0.2.0 is installed. ${copy.update.restartsWhenIdle}`
+    )
+
+    await userEvent.click(toggle)
+    expect(toggle).not.toBeChecked()
+    expect(shell.calls.at(-1)).toMatchObject({
+      command: "update_set_automatic",
+      args: { automatic: false },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /^Version 0\.2\.0 is installed\.$/
+      )
+    )
+    expect(
+      screen.getByRole("button", { name: copy.update.restartNow })
+    ).toBeVisible()
+  })
+
   it("offers no update where the app cannot update itself", () => {
-    const shell = fakeShell({ update: { version: "0.2.0" } })
+    const shell = fakeShell({ update: available })
     setHostForTesting(createAppHost(shell.bridge, shellStatus({ os: "ios" })))
     render(<UpdateAppScreen locale="en" dictionary={en} />)
 

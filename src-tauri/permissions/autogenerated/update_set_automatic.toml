@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-set-automatic"
+description = "Enables the update_set_automatic command without any pre-configured scope."
+commands.allow = ["update_set_automatic"]
+
+[[permission]]
+identifier = "deny-update-set-automatic"
+description = "Denies the update_set_automatic command without any pre-configured scope."
+commands.deny = ["update_set_automatic"]

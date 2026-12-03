@@ -41,6 +41,7 @@ const GRANTED: Record<string, { windows: string[]; permissions: unknown[] }> = {
       "allow-forget-address",
       "allow-update-check",
       "allow-update-install",
+      "allow-update-set-automatic",
       "core:event:allow-emit-to",
     ],
   },

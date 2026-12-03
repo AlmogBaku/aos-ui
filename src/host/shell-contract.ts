@@ -100,17 +100,35 @@ export type ShellSocketEvent =
   | { kind: "ended" }
 
 /**
- * `update_check()` on macOS: the newer release the shell found, or null. The
- * shell looks once at launch and answers an update it already found without
- * asking again. The page never sees or sets the update address or key.
+ * A newer release on macOS: `available` until it installs (on Update now, or
+ * by itself when updates are automatic), `installing`, then `installed`,
+ * which runs after a restart. The page never sees or sets the update address
+ * or key.
  */
-export type ShellUpdate = { version: string }
+export type ShellUpdate = {
+  version: string
+  state: "available" | "installing" | "installed"
+}
+
+/**
+ * `update_check()` and `update_set_automatic({ automatic })` on macOS:
+ * whether updates install by themselves (on unless the operator turned them
+ * off), and the newer release, or null. The shell looks at launch and every
+ * few hours, and answers an update it already found without asking again.
+ * With updates automatic it installs what it finds and restarts the app once
+ * no window has focus and no socket frame has passed for a while.
+ */
+export type ShellUpdateStatus = {
+  automatic: boolean
+  update: ShellUpdate | null
+}
 
 /**
  * Events of `update_install({ onEvent })`, which downloads the found update,
- * verifies its signature, installs it over the app and restarts. It resolves
- * only if the restart did not happen, and rejects when the download, the
- * check or the install failed; the update stays found for another try.
+ * verifies its signature, installs it over the app and restarts; with one
+ * already installed it only restarts. It resolves only if the restart did not
+ * happen, and rejects when the download, the check or the install failed; the
+ * update stays found for another try.
  */
 export type ShellUpdateEvent =
   | { kind: "started"; contentLength: number | null }
@@ -138,6 +156,8 @@ export const SHELL_COMMANDS = {
   updateCheck: "update_check",
   /** `update_install({ onEvent })`, macOS only. */
   updateInstall: "update_install",
+  /** `update_set_automatic({ automatic })`, macOS settings window only. */
+  updateSetAutomatic: "update_set_automatic",
 } as const
 
 /**

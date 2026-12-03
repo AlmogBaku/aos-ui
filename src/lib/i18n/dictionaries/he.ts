@@ -463,6 +463,11 @@ export const he = {
       downloading: "מורידים את העדכון… {percent}%",
       installFailed: "לא ניתן היה להתקין את העדכון.",
       retry: "לנסות שוב",
+      automatic: "להתקין עדכונים אוטומטית",
+      installingVersion: "מתקינים את גרסה {version}…",
+      installed: "גרסה {version} הותקנה.",
+      restartsWhenIdle: "AOS תופעל מחדש עם הגרסה החדשה כשאף אחד לא משתמש בה.",
+      restartNow: "להפעיל מחדש עכשיו",
     },
   },
 } satisfies Dictionary

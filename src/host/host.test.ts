@@ -294,10 +294,15 @@ describe("native links and saves", () => {
   })
 
   it("checks and installs an update through the shell on macOS, with no arguments, and offers none on iOS", async () => {
-    const shell = fakeShell({ update: { version: "0.2.0" } })
+    const shell = fakeShell({
+      update: { version: "0.2.0", state: "available" },
+    })
     const host = createAppHost(shell.bridge, shellStatus())
 
-    await expect(host.updates?.check()).resolves.toEqual({ version: "0.2.0" })
+    await expect(host.updates?.check()).resolves.toEqual({
+      automatic: true,
+      update: { version: "0.2.0", state: "available" },
+    })
     const events: unknown[] = []
     await host.updates?.install((event) => events.push(event))
     expect(events).toEqual([
@@ -305,12 +310,17 @@ describe("native links and saves", () => {
       { kind: "progress", chunkLength: 3 },
       { kind: "finished" },
     ])
+    await expect(host.updates?.setAutomatic(false)).resolves.toMatchObject({
+      automatic: false,
+    })
     expect(shell.calls.map(({ command }) => command)).toEqual([
       "update_check",
       "update_install",
+      "update_set_automatic",
     ])
     expect(shell.calls[0]?.args).toBeUndefined()
     expect(Object.keys(shell.calls[1]?.args ?? {})).toEqual(["onEvent"])
+    expect(shell.calls[2]?.args).toEqual({ automatic: false })
 
     expect(
       createAppHost(fakeShell().bridge, shellStatus({ os: "ios" })).updates

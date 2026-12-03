@@ -15,7 +15,7 @@ import { setPreferredLocale } from "@/lib/i18n/client"
 import type { Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 
-import { AppUpdateStatus } from "./app-update"
+import { AppUpdateSettings } from "./app-update"
 import { ServerAddressSettings } from "./server-address-settings"
 
 /**
@@ -56,7 +56,7 @@ export function SettingsWindow({
   return (
     <ThemeProvider>
       <DocumentLocale locale={locale} />
-      <main className="flex min-h-dvh flex-col gap-5 overflow-auto bg-(--canvas) px-5 pt-4 pb-3 text-[0.8125rem] text-foreground select-none">
+      <main className="flex h-dvh flex-col gap-5 overflow-y-auto overscroll-contain bg-(--canvas) px-5 pt-4 pb-3 text-[0.8125rem] text-foreground select-none">
         <h1 className="sr-only">{copy.title}</h1>
         <Group heading={copy.heading}>
           {host && host.deploymentOrigin() !== null ? (
@@ -77,10 +77,10 @@ export function SettingsWindow({
         </Group>
         {host?.updates ? (
           <Group heading={dictionary.nativeApp.update.heading}>
-            <AppUpdateStatus
+            <AppUpdateSettings
               updates={host.updates}
               dictionary={dictionary}
-              className={rowClass}
+              rowClassName={rowClass}
             />
           </Group>
         ) : null}

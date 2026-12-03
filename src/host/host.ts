@@ -12,7 +12,7 @@ import {
   type ConnectResult,
   type ForgetResult,
   type ShellStatus,
-  type ShellUpdate,
+  type ShellUpdateStatus,
   type ShellUpdateEvent,
 } from "./shell-contract"
 import { tauriBridge, type ShellBridge } from "./shell-bridge"
@@ -118,13 +118,16 @@ export type AppHost = {
 }
 
 export type AppUpdates = {
-  /** The newer release the shell found, or null. */
-  check(): Promise<ShellUpdate | null>
+  /** Whether updates are automatic, and the newer release, or null. */
+  check(): Promise<ShellUpdateStatus>
   /**
    * Downloads, verifies and installs the found update, then the app
-   * restarts. Rejects when any step failed; the update stays found.
+   * restarts; an installed update only restarts it. Rejects when any step
+   * failed; the update stays found.
    */
   install(onEvent: (event: ShellUpdateEvent) => void): Promise<void>
+  /** Turns automatic updates on or off; the settings window only. */
+  setAutomatic(automatic: boolean): Promise<ShellUpdateStatus>
 }
 
 const browserHost: BrowserHost = {
@@ -283,11 +286,16 @@ export function createAppHost(
       status.os === "macos"
         ? {
             check: () =>
-              bridge.invoke<ShellUpdate | null>(SHELL_COMMANDS.updateCheck),
+              bridge.invoke<ShellUpdateStatus>(SHELL_COMMANDS.updateCheck),
             install: async (onEvent) =>
               bridge.invoke<void>(SHELL_COMMANDS.updateInstall, {
                 onEvent: await bridge.channel(onEvent),
               }),
+            setAutomatic: (automatic) =>
+              bridge.invoke<ShellUpdateStatus>(
+                SHELL_COMMANDS.updateSetAutomatic,
+                { automatic }
+              ),
           }
         : undefined,
     async saveFile(data, name) {

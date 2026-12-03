@@ -108,8 +108,10 @@ Before the first release:
 | `APP_PUBLIC_IDENTIFIER` | repository variable | The app's bundle id, published with every release |
 
 A release is ad-hoc signed and not notarized, so a first install from the
-browser needs right-click, **Open**. After that, the app updates itself
-(**Settings… → Updates**, or **Update now** on the "update the app" screen).
+browser needs right-click, **Open**. After that, the app updates itself:
+by default it installs a new release on its own and restarts into it once
+nobody is using it. **Settings… → Updates** turns that off, and offers
+**Update now** or **Restart now**, as does the "update the app" screen.
 macOS may ask again for the microphone after an update, since an ad-hoc
 signature changes with every build.
 
@@ -176,7 +178,8 @@ origin or a stable origin.
 The app's page ships inside the app, so a reload cannot fetch a newer one. When
 the gateway speaks another hgw extension version, it refuses the connection
 and the app shows "update the app" with its version, instead of the workspace.
-On the Mac that screen looks for a newer release and offers **Update now**.
+On the Mac that screen looks for a newer release and offers **Update now**,
+or, once automatic updates have installed it, **Restart now**.
 
 ## Security shape
 
@@ -192,19 +195,26 @@ On the Mac that screen looks for a newer release and offers **Update now**.
 - Two windows hold capabilities, each for local content only: `main`, the
   workspace window (`src-tauri/capabilities/main.json`), and on macOS the
   `settings` window (`src-tauri/capabilities/settings.json`). `settings` holds
-  five permissions and nothing else: `allow-shell-status` (read the stored
+  six permissions and nothing else: `allow-shell-status` (read the stored
   address), `allow-forget-address` (forget it, which restarts the app),
-  `allow-update-check` and `allow-update-install` (below), and
+  `allow-update-check`, `allow-update-install` and
+  `allow-update-set-automatic` (below), and
   `core:event:allow-emit-to`, with which it tells `main` the chosen theme and
   language. It has no connect, socket, save, http or opener permission.
   `test/architecture/capabilities.test.ts` holds both windows to their exact
   lists.
 - Links to other sites open in the system browser.
 - On macOS the app updates itself (`src-tauri/src/update.rs`). The shell
-  checks `latest.json` on the aos-ui GitHub releases at launch.
-  `update_check` and `update_install` take no arguments: the page can neither
-  read nor set the address, the version or the key, and it installs only the
-  update the shell's own check found. The page gets none of the updater
+  checks `latest.json` on the aos-ui GitHub releases at launch and every 6
+  hours. Unless the operator turned automatic updates off (stored by the shell
+  in `update-preferences.json` beside the address), it installs what it finds
+  without asking, and restarts the app once no window has had focus and no
+  socket frame has passed either way for 10 minutes (`activity.rs`), so it
+  never restarts under a running agent, a voice call or someone typing.
+  `update_check` and `update_install` take no arguments, and
+  `update_set_automatic` takes only the on-or-off choice, from the settings
+  window alone: the page can neither read nor set the address, the version or
+  the key, and an install takes only the update the shell's own check found. The page gets none of the updater
   plugin's permissions. The shell downloads the archive and verifies it
   against the public key in `tauri.conf.json`. `requireSignedVersion` makes
   the signature carry the version, so `latest.json`, which is not signed,
@@ -220,7 +230,7 @@ On the Mac that screen looks for a newer release and offers **Update now**.
 | `src/host/shell-contract.ts` | The commands and shapes both sides agree on |
 | `src/app/native-app.tsx` | The app's start: address screen, launch failure, links |
 | `src/app/settings-window.tsx` | The macOS Settings window |
-| `src/app/app-update.tsx` | The app's update state and **Update now** (macOS) |
+| `src/app/app-update.tsx` | The app's update state, **Update now**, **Restart now** and the automatic-updates switch (macOS) |
 
 `test/architecture/host-boundary.test.ts` fails if any file outside
 `src/host` imports Tauri or detects the app.

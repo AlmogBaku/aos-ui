@@ -6,9 +6,11 @@
 //! The page never gets the websocket plugin; `socket_open` is its only way to a
 //! socket and dials only the stored host and port. The page gets no fs,
 //! dialog, shell, process or notification permission
-//! (`capabilities/main.json`). On macOS the app updates itself through
-//! `update_check` and `update_install` (`update.rs`).
+//! (`capabilities/main.json`). On macOS the app updates itself, by default
+//! automatically, through `update_check`, `update_install` and
+//! `update_set_automatic` (`update.rs`).
 
+mod activity;
 mod address;
 mod connect;
 #[cfg(target_os = "macos")]
@@ -53,6 +55,13 @@ pub fn run() {
         // (the app page is tauri://localhost), so a build can be checked
         // without the Web Inspector.
         .on_window_event(|_window, _event| {
+            use tauri::Manager;
+            let activity = &_window.state::<shell::Shell>().activity;
+            match _event {
+                tauri::WindowEvent::Focused(focused) => activity.focus(_window.label(), *focused),
+                tauri::WindowEvent::Destroyed => activity.closed(_window.label()),
+                _ => {}
+            }
             #[cfg(target_os = "macos")]
             if _window.label() == MAIN_WINDOW && matches!(_event, tauri::WindowEvent::Resized(_)) {
                 full_screen::sync(_window);
@@ -80,7 +89,7 @@ pub fn run() {
             #[cfg(desktop)]
             menu::install(app.handle())?;
             #[cfg(target_os = "macos")]
-            update::check_at_launch(app.handle());
+            update::start(app.handle());
             #[cfg(target_os = "ios")]
             ios::pin_page_scroll(app.handle());
             Ok(())
@@ -97,6 +106,8 @@ pub fn run() {
             update::update_check,
             #[cfg(target_os = "macos")]
             update::update_install,
+            #[cfg(target_os = "macos")]
+            update::update_set_automatic,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the aos-ui shell");

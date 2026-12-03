@@ -15,6 +15,7 @@ fn main() {
             "save_file",
             "update_check",
             "update_install",
+            "update_set_automatic",
         ]),
     ))
     .expect("tauri-build failed");

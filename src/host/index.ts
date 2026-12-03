@@ -16,6 +16,7 @@ export type {
   ConnectErrorCode,
   ConnectResult,
   ForgetResult,
+  ShellUpdateStatus,
 } from "./shell-contract"
 export {
   announceLocale,
