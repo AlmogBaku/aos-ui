@@ -230,8 +230,9 @@ function ReadyAosRuntimeProvider({
     }
   }, [client])
   // A draft is backed by a Session made before it opens, the spare kept for
-  // the Agent on screen, so the composer offers its models and commands at
-  // once. Only this operator draft code ever closes a Session.
+  // the Agent on screen or for a few shown before it, so the composer offers
+  // its models and commands at once. Only this operator draft code ever
+  // closes a Session.
   const drafts = useMemo(
     () =>
       new AosDraftRegistry(
@@ -412,8 +413,8 @@ function ReadyAosRuntimeProvider({
       createAosSessionDraft(assistantRuntime, drafts, agentId),
     [assistantRuntime, drafts]
   )
-  // The registry holds only the shown draft's Session, and a spare for the
-  // Agent on screen, so it hears every move, whichever way the workspace
+  // The registry holds only the shown draft's Session, and the spares of the
+  // Agents shown last, so it hears every move, whichever way the workspace
   // makes it.
   useEffect(() => {
     const follow = () => {
@@ -574,8 +575,23 @@ function ReadyAosRuntimeProvider({
     selectedSessionId,
     selectedSessionState
   )
+  // A model or effort written on a draft's Session keeps that Session out of
+  // the next New session; the write itself goes through unchanged.
+  const composerClient = useMemo(
+    () => ({
+      ...client,
+      updateModel: (
+        sessionId: string,
+        patch: Parameters<typeof client.updateModel>[1]
+      ) => {
+        drafts.markConfigured(sessionId)
+        return client.updateModel(sessionId, patch)
+      },
+    }),
+    [client, drafts]
+  )
   const composer = useAosComposerFeatures(
-    client,
+    composerClient,
     config.composerFeatures,
     composerSessionId,
     capabilities

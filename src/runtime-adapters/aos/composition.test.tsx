@@ -1008,7 +1008,7 @@ describe("a draft backed by the Session made as it opens", () => {
     expect(runtime()!.composer?.model).toBeDefined()
   })
 
-  it("closes an unsent draft's Session once when the operator leaves it, and never a sent one's", async () => {
+  it("closes an unsent draft's Session once the operator leaves it after picking a model on it, and never a sent one's", async () => {
     const { gateway, runtime } = mount()
     await waitFor(() => expect(runtime()).toBeDefined())
     const threads = () => runtime()!.assistantRuntime.threads
@@ -1017,6 +1017,9 @@ describe("a draft backed by the Session made as it opens", () => {
       await runtime()!.createSessionDraft?.(AGENT_ID)
     })
     await waitFor(() => expect(runtime()!.composer?.model).toBeDefined())
+    await act(async () => {
+      await runtime()!.composer!.model!.update({ selectedId: "model-deep" })
+    })
 
     await act(async () => {
       await threads().switchToThread(SESSION_ID)
