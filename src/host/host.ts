@@ -12,6 +12,8 @@ import {
   type ConnectResult,
   type ForgetResult,
   type ShellStatus,
+  type ShellUpdate,
+  type ShellUpdateEvent,
 } from "./shell-contract"
 import { tauriBridge, type ShellBridge } from "./shell-bridge"
 import { shellSocketConstructor } from "./shell-socket"
@@ -73,6 +75,11 @@ export type AppHost = {
   /** Opens an `https:` link in the system browser; false for anything else. */
   openExternal(url: string): boolean
   /**
+   * The app updating itself, on macOS only; undefined on iOS, where the App
+   * Store updates apps.
+   */
+  readonly updates: AppUpdates | undefined
+  /**
    * Saves `data` through the shell's save dialog: true once saved, false when
    * the operator cancelled.
    */
@@ -108,6 +115,16 @@ export type AppHost = {
   guardLinks(
     target: Pick<Document, "addEventListener" | "removeEventListener">
   ): () => void
+}
+
+export type AppUpdates = {
+  /** The newer release the shell found, or null. */
+  check(): Promise<ShellUpdate | null>
+  /**
+   * Downloads, verifies and installs the found update, then the app
+   * restarts. Rejects when any step failed; the update stays found.
+   */
+  install(onEvent: (event: ShellUpdateEvent) => void): Promise<void>
 }
 
 const browserHost: BrowserHost = {
@@ -262,6 +279,17 @@ export function createAppHost(
       bridge.openUrl(parsed.href).catch(() => undefined)
       return true
     },
+    updates:
+      status.os === "macos"
+        ? {
+            check: () =>
+              bridge.invoke<ShellUpdate | null>(SHELL_COMMANDS.updateCheck),
+            install: async (onEvent) =>
+              bridge.invoke<void>(SHELL_COMMANDS.updateInstall, {
+                onEvent: await bridge.channel(onEvent),
+              }),
+          }
+        : undefined,
     async saveFile(data, name) {
       return bridge.invoke<boolean>(
         SHELL_COMMANDS.saveFile,

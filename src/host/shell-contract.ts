@@ -99,6 +99,24 @@ export type ShellSocketEvent =
   /** The stream ended without a close frame. */
   | { kind: "ended" }
 
+/**
+ * `update_check()` on macOS: the newer release the shell found, or null. The
+ * shell looks once at launch and answers an update it already found without
+ * asking again. The page never sees or sets the update address or key.
+ */
+export type ShellUpdate = { version: string }
+
+/**
+ * Events of `update_install({ onEvent })`, which downloads the found update,
+ * verifies its signature, installs it over the app and restarts. It resolves
+ * only if the restart did not happen, and rejects when the download, the
+ * check or the install failed; the update stays found for another try.
+ */
+export type ShellUpdateEvent =
+  | { kind: "started"; contentLength: number | null }
+  | { kind: "progress"; chunkLength: number }
+  | { kind: "finished" }
+
 /** Command names, as registered in the shell's app manifest. */
 export const SHELL_COMMANDS = {
   status: "shell_status",
@@ -116,6 +134,10 @@ export const SHELL_COMMANDS = {
    * the operator cancelled. The page gets no fs or dialog permission.
    */
   saveFile: "save_file",
+  /** `update_check()`, macOS only. */
+  updateCheck: "update_check",
+  /** `update_install({ onEvent })`, macOS only. */
+  updateInstall: "update_install",
 } as const
 
 /**

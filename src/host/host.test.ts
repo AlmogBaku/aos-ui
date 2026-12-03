@@ -293,6 +293,30 @@ describe("native links and saves", () => {
     expect(shell.openedUrls).toEqual(["https://docs.example/page"])
   })
 
+  it("checks and installs an update through the shell on macOS, with no arguments, and offers none on iOS", async () => {
+    const shell = fakeShell({ update: { version: "0.2.0" } })
+    const host = createAppHost(shell.bridge, shellStatus())
+
+    await expect(host.updates?.check()).resolves.toEqual({ version: "0.2.0" })
+    const events: unknown[] = []
+    await host.updates?.install((event) => events.push(event))
+    expect(events).toEqual([
+      { kind: "started", contentLength: 3 },
+      { kind: "progress", chunkLength: 3 },
+      { kind: "finished" },
+    ])
+    expect(shell.calls.map(({ command }) => command)).toEqual([
+      "update_check",
+      "update_install",
+    ])
+    expect(shell.calls[0]?.args).toBeUndefined()
+    expect(Object.keys(shell.calls[1]?.args ?? {})).toEqual(["onEvent"])
+
+    expect(
+      createAppHost(fakeShell().bridge, shellStatus({ os: "ios" })).updates
+    ).toBeUndefined()
+  })
+
   it("saves a file only from the stored deployment, through the shell, under its encoded name", async () => {
     const shell = fakeShell()
     const host = createAppHost(shell.bridge, shellStatus())

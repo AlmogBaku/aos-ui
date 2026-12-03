@@ -4,6 +4,7 @@ export {
   isAppPage,
   startAppHost,
   type AppHost,
+  type AppUpdates,
   type BrowserHost,
   type Host,
 } from "./host"

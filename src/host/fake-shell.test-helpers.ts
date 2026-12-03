@@ -8,6 +8,8 @@ import type {
   ConnectResult,
   ShellSocketEvent,
   ShellStatus,
+  ShellUpdate,
+  ShellUpdateEvent,
 } from "./shell-contract"
 import { SHELL_COMMANDS } from "./shell-contract"
 import type { ShellArgs, ShellBridge } from "./shell-bridge"
@@ -51,6 +53,7 @@ export function fakeShell({
   forget = async () => "restarting" as const,
   saved = true,
   fetch = async () => new Response("synthetic file"),
+  update = null,
 }: {
   status?: ShellStatus
   agent?: () => AgentApp
@@ -58,6 +61,8 @@ export function fakeShell({
   forget?: () => Promise<"restarting" | "restart_required">
   saved?: boolean
   fetch?: (input: string, init?: RequestInit) => Promise<Response>
+  /** What `update_check` answers; `update_install` reports a 3-byte download. */
+  update?: ShellUpdate | null
 } = {}) {
   const calls: Array<{
     command: string
@@ -148,6 +153,17 @@ export function fakeShell({
         }
         case SHELL_COMMANDS.saveFile:
           return saved as T
+        case SHELL_COMMANDS.updateCheck:
+          return update as T
+        case SHELL_COMMANDS.updateInstall: {
+          const channel = named.onEvent as {
+            deliver: (event: ShellUpdateEvent) => void
+          }
+          channel.deliver({ kind: "started", contentLength: 3 })
+          channel.deliver({ kind: "progress", chunkLength: 3 })
+          channel.deliver({ kind: "finished" })
+          return undefined as T
+        }
       }
       throw new Error(`The fake shell has no command ${command}`)
     },

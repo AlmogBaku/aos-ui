@@ -15,11 +15,13 @@ import { setPreferredLocale } from "@/lib/i18n/client"
 import type { Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 
+import { AppUpdateStatus } from "./app-update"
 import { ServerAddressSettings } from "./server-address-settings"
 
 /**
  * The app's settings window on macOS (menu bar, Settings…): the deployment
- * address with the way to change it, the appearance and the language, laid
+ * address with the way to change it, the appearance and the language, the
+ * app's updates, laid
  * out as a Mac settings pane is: grouped rows, the name at the start and its
  * control at the end. A choice made here is applied to this window and
  * announced to the workspace window, which is another web view.
@@ -73,6 +75,15 @@ export function SettingsWindow({
           <ThemeRow dictionary={dictionary} />
           <LocaleRow locale={locale} label={copy.language} />
         </Group>
+        {host?.updates ? (
+          <Group heading={dictionary.nativeApp.update.heading}>
+            <AppUpdateStatus
+              updates={host.updates}
+              dictionary={dictionary}
+              className={rowClass}
+            />
+          </Group>
+        ) : null}
         {host ? (
           <p className="mt-auto text-center text-[0.6875rem] text-muted-foreground">
             {dictionary.nativeApp.update.version.replace(

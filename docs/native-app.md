@@ -74,15 +74,48 @@ membership.
 
 ### Release
 
-The release path has not run yet. Pushing a tag `app-v<version>`, where
-`<version>` is `version` in `package.json`, starts it. It waits for a
-reviewer to approve the `app-release` environment. Then it builds the macOS
-app, signed with a Developer ID and notarized, and the iOS app, which it
-uploads to TestFlight. Both builds are kept as workflow artifacts; nothing is
-published as a GitHub release. TestFlight accepts each version once, so every
-release needs a new version.
+Pushing a tag `app-v<version>`, where `<version>` is `version` in
+`package.json`, publishes a macOS release that installed apps update from. It
+has not run yet. Each release needs a version higher than the last.
 
-Create the `app-release` environment with required reviewers, and give it:
+1. `release-build` builds the app with read access only and no secret,
+   ad-hoc signed, under the public release identity, and packs it into
+   `aos-macos-aarch64.app.tar.gz`. Install scripts do not run.
+2. `release-publish` waits for a reviewer to approve the `app-release`
+   environment. It never installs the project: it installs only the Tauri CLI
+   at the version `bun.lock` pins and checks it against `bun.lock`'s hash. It
+   signs the archive with the update key, bound to the release's version,
+   writes `latest.json` pointing at this tag's download, attests the archive's
+   build provenance, and publishes the GitHub release.
+
+Before the first release:
+
+- Generate the update key pair on your own machine, never in CI or an agent
+  session: `bun tauri signer generate -w ~/.tauri/aos-updater.key`. Keep that
+  file offline: GitHub cannot give a secret back, so it is the only copy. Keep
+  its password apart from it.
+- Put the public key (`aos-updater.key.pub`) in `plugins.updater.pubkey` in
+  `src-tauri/tauri.conf.json`. It is public by design.
+- Give the `app-release` environment required reviewers, limit it to `app-v*`
+  tags, and give it the secrets below. Set the repository variables below;
+  they are public, because every download carries them.
+
+| Name | Where | Holds |
+| --- | --- | --- |
+| `TAURI_SIGNING_PRIVATE_KEY` | `app-release` secret | The update key's contents |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | `app-release` secret | Its password |
+| `APP_PUBLIC_NAME` | repository variable | The app's name |
+| `APP_PUBLIC_IDENTIFIER` | repository variable | The app's bundle id, published with every release |
+
+A release is ad-hoc signed and not notarized, so a first install from the
+browser needs right-click, **Open**. After that, the app updates itself
+(**Settings… → Updates**, or **Update now** on the "update the app" screen).
+macOS may ask again for the microphone after an update, since an ad-hoc
+signature changes with every build.
+
+The notarized macOS build and the TestFlight upload (`release-apple`) wait for
+the paid Apple Developer membership, and run only while the `APPLE_RELEASE`
+repository variable is `true`. They read these from `app-release`:
 
 | Name | Kind | Holds |
 | --- | --- | --- |
@@ -96,7 +129,8 @@ Create the `app-release` environment with required reviewers, and give it:
 | `APPLE_API_PRIVATE_KEY` | secret | The key's `.p8` file contents |
 
 The API key notarizes the macOS app, lets Xcode sign the iOS app, and uploads
-it. The app must already have a record in App Store Connect.
+it. The app must already have a record in App Store Connect. TestFlight
+accepts each version once.
 
 ## How the app connects
 
@@ -142,6 +176,7 @@ origin or a stable origin.
 The app's page ships inside the app, so a reload cannot fetch a newer one. When
 the gateway speaks another hgw extension version, it refuses the connection
 and the app shows "update the app" with its version, instead of the workspace.
+On the Mac that screen looks for a newer release and offers **Update now**.
 
 ## Security shape
 
@@ -157,11 +192,24 @@ and the app shows "update the app" with its version, instead of the workspace.
 - Two windows hold capabilities, each for local content only: `main`, the
   workspace window (`src-tauri/capabilities/main.json`), and on macOS the
   `settings` window (`src-tauri/capabilities/settings.json`). `settings` holds
-  three permissions and nothing else: `allow-shell-status` (read the stored
-  address), `allow-forget-address` (forget it, which restarts the app), and
+  five permissions and nothing else: `allow-shell-status` (read the stored
+  address), `allow-forget-address` (forget it, which restarts the app),
+  `allow-update-check` and `allow-update-install` (below), and
   `core:event:allow-emit-to`, with which it tells `main` the chosen theme and
   language. It has no connect, socket, save, http or opener permission.
+  `test/architecture/capabilities.test.ts` holds both windows to their exact
+  lists.
 - Links to other sites open in the system browser.
+- On macOS the app updates itself (`src-tauri/src/update.rs`). The shell
+  checks `latest.json` on the aos-ui GitHub releases at launch.
+  `update_check` and `update_install` take no arguments: the page can neither
+  read nor set the address, the version or the key, and it installs only the
+  update the shell's own check found. The page gets none of the updater
+  plugin's permissions. The shell downloads the archive and verifies it
+  against the public key in `tauri.conf.json`. `requireSignedVersion` makes
+  the signature carry the version, so `latest.json`, which is not signed,
+  cannot pass an older release off as a newer one, and the plugin's version
+  check never installs an older release.
 
 ## Where the code lives
 
@@ -172,6 +220,7 @@ and the app shows "update the app" with its version, instead of the workspace.
 | `src/host/shell-contract.ts` | The commands and shapes both sides agree on |
 | `src/app/native-app.tsx` | The app's start: address screen, launch failure, links |
 | `src/app/settings-window.tsx` | The macOS Settings window |
+| `src/app/app-update.tsx` | The app's update state and **Update now** (macOS) |
 
 `test/architecture/host-boundary.test.ts` fails if any file outside
 `src/host` imports Tauri or detects the app.
@@ -187,3 +236,8 @@ and the app shows "update the app" with its version, instead of the workspace.
 - No notifications in the app yet.
 - Voice input can lose the first words when the microphone is slow to start.
 - The Settings menu item and window title are English only.
+- The update key cannot be revoked. If it leaks, take the releases down and
+  reinstall the app by hand everywhere, with a new key. To rotate it on
+  purpose, publish one release signed with the old key that carries the new
+  public key. If the key is lost, installed apps can never update again.
+- Releases are for Apple silicon only.

@@ -408,6 +408,19 @@ export type Dictionary = {
       body: string
       /** `{version}` is substituted. */
       version: string
+      /** The Settings group of the app's updates (macOS). */
+      heading: string
+      checking: string
+      upToDate: string
+      checkFailed: string
+      /** `{version}` is substituted. */
+      available: string
+      install: string
+      installing: string
+      /** `{percent}` is substituted. */
+      downloading: string
+      installFailed: string
+      retry: string
     }
   }
 }

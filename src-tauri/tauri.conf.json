@@ -61,6 +61,13 @@
     "deep-link": {
       "mobile": [{ "scheme": ["aos"], "appLink": false }],
       "desktop": { "schemes": ["aos"] }
+    },
+    "updater": {
+      "pubkey": "REPLACE-WITH-THE-RELEASE-PUBLIC-KEY",
+      "endpoints": [
+        "https://github.com/AlmogBaku/aos-ui/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true
     }
   }
 }

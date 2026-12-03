@@ -142,3 +142,37 @@ describe("the version screen", () => {
     expect(screen.getByText("App version 1.2.3")).toBeVisible()
   })
 })
+
+describe("updating the app", () => {
+  it("offers the newer release on the Mac and installs it on a click", async () => {
+    const shell = fakeShell({ update: { version: "0.2.0" } })
+    setHostForTesting(createAppHost(shell.bridge, shellStatus()))
+    render(<UpdateAppScreen locale="en" dictionary={en} />)
+
+    await screen.findByText("Version 0.2.0 is available.")
+    await userEvent.click(screen.getByRole("button", { name: "Update now" }))
+
+    expect(shell.calls.map(({ command }) => command)).toEqual([
+      "update_check",
+      "update_install",
+    ])
+  })
+
+  it("says the app is the newest release when the shell found none", async () => {
+    setHostForTesting(createAppHost(fakeShell().bridge, shellStatus()))
+    render(<UpdateAppScreen locale="en" dictionary={en} />)
+
+    await screen.findByText(copy.update.upToDate)
+    expect(screen.queryByRole("button", { name: "Update now" })).toBeNull()
+  })
+
+  it("offers no update where the app cannot update itself", () => {
+    const shell = fakeShell({ update: { version: "0.2.0" } })
+    setHostForTesting(createAppHost(shell.bridge, shellStatus({ os: "ios" })))
+    render(<UpdateAppScreen locale="en" dictionary={en} />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent(copy.update.body)
+    expect(screen.queryByRole("button")).toBeNull()
+    expect(shell.calls).toEqual([])
+  })
+})

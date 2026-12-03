@@ -6,7 +6,8 @@
 //! The page never gets the websocket plugin; `socket_open` is its only way to a
 //! socket and dials only the stored host and port. The page gets no fs,
 //! dialog, shell, process or notification permission
-//! (`capabilities/main.json`).
+//! (`capabilities/main.json`). On macOS the app updates itself through
+//! `update_check` and `update_install` (`update.rs`).
 
 mod address;
 mod connect;
@@ -19,6 +20,8 @@ mod menu;
 mod save;
 mod shell;
 mod socket;
+#[cfg(target_os = "macos")]
+mod update;
 
 /// The workspace window. The settings window (`menu.rs`) has its own
 /// capability and none of this one's.
@@ -30,7 +33,13 @@ pub fn run() {
     // provider; ring is the one the websocket plugin installs.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Updates::default());
+
+    builder
         .manage(shell::Shell::default())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_deep_link::init())
@@ -70,6 +79,8 @@ pub fn run() {
             shell::restore_at_launch(app.handle());
             #[cfg(desktop)]
             menu::install(app.handle())?;
+            #[cfg(target_os = "macos")]
+            update::check_at_launch(app.handle());
             #[cfg(target_os = "ios")]
             ios::pin_page_scroll(app.handle());
             Ok(())
@@ -82,6 +93,10 @@ pub fn run() {
             socket::socket_send,
             socket::socket_close,
             save::save_file,
+            #[cfg(target_os = "macos")]
+            update::update_check,
+            #[cfg(target_os = "macos")]
+            update::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the aos-ui shell");

@@ -13,6 +13,8 @@ fn main() {
             "socket_send",
             "socket_close",
             "save_file",
+            "update_check",
+            "update_install",
         ]),
     ))
     .expect("tauri-build failed");
