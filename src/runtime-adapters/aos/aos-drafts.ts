@@ -7,6 +7,11 @@ import {
 } from "@harness-gw/sdk"
 import { HGW_JSONRPC_ERRORS } from "@harness-gw/sdk/protocol"
 
+import {
+  refillComposer,
+  type ComposerDraft,
+} from "@/components/assistant-ui/composer-draft"
+
 import { isRecord } from "./acp/projector-messages"
 
 /** How a draft's backing Session is made, held, and ended. */
@@ -146,7 +151,8 @@ type DraftRegistryOptions = {
  * Keeps an AOS-only association between Assistant UI's optimistic local id
  * and the Agent chosen before a remote Session exists. Assistant UI keeps one
  * new thread at a time and hands its id out again, so a local id can name
- * successive drafts.
+ * successive drafts, and each Agent's unsent text waits here while another
+ * Agent's New session holds that thread.
  *
  * Given a host, it also backs each draft with a Session, so the composer reads
  * its models and commands before the first message, and holds it while the
@@ -159,6 +165,8 @@ type DraftRegistryOptions = {
  */
 export class AosDraftRegistry {
   readonly #agents = new Map<string, string>()
+  /** Per Agent, what its New session held unsent when another Agent's opened. */
+  readonly #unsent = new Map<string, ComposerDraft>()
   readonly #backings = new Map<string, Backing>()
   readonly #listeners = new Set<() => void>()
   readonly #host: DraftSessionHost | undefined
@@ -242,6 +250,21 @@ export class AosDraftRegistry {
 
   agentFor(localId: string) {
     return this.#agents.get(localId)
+  }
+
+  /**
+   * Sets aside what `from`'s New session holds unsent as `to`'s takes the one
+   * draft thread, and hands back what `to`'s held when it last gave it up.
+   */
+  handOver(from: string | undefined, draft: ComposerDraft, to: string) {
+    if (from !== undefined && (draft.text !== "" || draft.attachments.length))
+      this.#unsent.set(from, {
+        text: draft.text,
+        attachments: draft.attachments,
+      })
+    const unsent = this.#unsent.get(to)
+    this.#unsent.delete(to)
+    return unsent
   }
 
   /** The draft's backing Session, once its create has answered. */
@@ -725,7 +748,19 @@ export async function createAosSessionDraft(
       // turn. `reset` writes through `setMessages`, which the ACP store leaves
       // out, so the slot is emptied through the store's import instead.
       thread.import(ExportedMessageRepository.fromArray([]))
-      await thread.composer.reset()
+      // Every Agent's New session is that one thread, so its composer keeps
+      // what the operator wrote there while they are elsewhere, and another
+      // Agent's New session sets it aside until its own Agent's opens again.
+      const owner = registry.agentFor(state.mainThreadId)
+      if (owner !== agentId) {
+        const unsent = registry.handOver(
+          owner,
+          thread.composer.getState(),
+          agentId
+        )
+        await thread.composer.reset()
+        if (unsent) refillComposer(thread.composer, unsent)
+      }
       registry.record(state.mainThreadId, agentId)
       return state.mainThreadId
     })

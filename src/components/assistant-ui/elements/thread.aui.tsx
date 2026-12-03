@@ -47,6 +47,10 @@ import {
   ModelSelectorTrigger,
 } from "@/components/assistant-ui/elements/model-selector"
 import { ComposerContext } from "@/components/assistant-ui/elements/composer-context"
+import {
+  refillComposer,
+  type ComposerDraft,
+} from "@/components/assistant-ui/composer-draft"
 import { CompactionDataUI } from "@/components/assistant-ui/elements/compaction-divider"
 import { NoticeDataUI } from "@/components/assistant-ui/elements/notice-line"
 import { ComposerSlashCommands } from "@/components/assistant-ui/elements/composer-slash-commands"
@@ -121,7 +125,6 @@ import {
   ActionBarMorePrimitive,
   ActionBarPrimitive,
   AuiIf,
-  type Attachment,
   type AssistantState,
   BranchPickerPrimitive,
   ComposerPrimitive,
@@ -882,9 +885,7 @@ const ThreadSuggestionItem: FC = () => {
   )
 }
 
-type RecoverableDraft = {
-  readonly text: string
-  readonly attachments: readonly Attachment[]
+type RecoverableDraft = ComposerDraft & {
   readonly selectionStart: number
   readonly selectionEnd: number
 }
@@ -1253,24 +1254,7 @@ const MainComposer: FC<{
 
   const restoreDraft = useCallback(
     (snapshot: RecoverableDraft) => {
-      aui.composer.setText(snapshot.text)
-      const currentAttachmentIds = new Set(
-        aui.composer.getState().attachments.map((attachment) => attachment.id)
-      )
-      for (const attachment of snapshot.attachments) {
-        if (currentAttachmentIds.has(attachment.id)) continue
-        if (attachment.status.type === "complete" && attachment.content) {
-          void aui.composer.addAttachment({
-            id: attachment.id,
-            type: attachment.type,
-            name: attachment.name,
-            contentType: attachment.contentType,
-            content: attachment.content,
-          })
-        } else if (attachment.status.type !== "complete" && attachment.file) {
-          void aui.composer.addAttachment(attachment.file)
-        }
-      }
+      refillComposer(aui.composer, snapshot)
       focusInput(snapshot)
     },
     [aui, focusInput]

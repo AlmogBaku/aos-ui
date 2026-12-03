@@ -34,7 +34,10 @@ describe("AOS local draft registry", () => {
         switchToNewThread,
         getById: () => ({
           import: vi.fn(),
-          composer: { reset: vi.fn(async () => undefined) },
+          composer: {
+            reset: vi.fn(async () => undefined),
+            getState: () => ({ text: "", attachments: [] }),
+          },
         }),
         getState: () => ({
           mainThreadId,
