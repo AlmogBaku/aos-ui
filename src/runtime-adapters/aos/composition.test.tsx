@@ -1029,7 +1029,7 @@ describe("a draft backed by the Session made as it opens", () => {
   })
 
   it("keeps what each Agent's New session holds unsent while the operator is elsewhere", async () => {
-    const { runtime } = mount()
+    const { gateway, runtime } = mount()
     await waitFor(() => expect(runtime()).toBeDefined())
     const threads = () => runtime()!.assistantRuntime.threads
     const composer = () => runtime()!.assistantRuntime.thread.composer
@@ -1066,6 +1066,12 @@ describe("a draft backed by the Session made as it opens", () => {
       text: "For the writer",
       attachments: [],
     })
+
+    // Sent text is the Session's message, and no New session keeps it.
+    act(() => composer().send())
+    await waitFor(() => expect(gateway.prompts).toHaveLength(1))
+    await openNewSession(OTHER_AGENT_ID)
+    expect(composer().getState().text).toBe("")
   })
 
   it("closes an unsent draft's Session once the operator leaves it after picking a model on it, and never a sent one's", async () => {

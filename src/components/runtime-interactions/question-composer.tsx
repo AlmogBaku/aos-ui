@@ -94,6 +94,33 @@ type AnswerDraft = {
   customActive: boolean
 }
 
+/** What the operator has filled in on one request, and the question shown. */
+type KeptAnswers = {
+  readonly drafts: readonly AnswerDraft[]
+  readonly questionIndex: number
+}
+
+/**
+ * Answers started on a request, per interaction adapter. Opening another
+ * Session unmounts the form, so they wait here until it mounts again, and go
+ * once the request is answered or discarded.
+ */
+const keptAnswers = new WeakMap<object, Map<string, KeptAnswers>>()
+
+function keepAnswers(
+  interactions: object,
+  key: string,
+  answers: KeptAnswers | undefined
+) {
+  let kept = keptAnswers.get(interactions)
+  if (!kept) {
+    kept = new Map()
+    keptAnswers.set(interactions, kept)
+  }
+  if (answers) kept.set(key, answers)
+  else kept.delete(key)
+}
+
 export function RuntimeQuestionComposer({
   locale,
   request,
@@ -114,17 +141,27 @@ export function RuntimeQuestionComposer({
   onResolved: (request: RuntimeQuestionRequest) => void
 }) {
   const copy = questionCopy[locale]
-  const [drafts, setDrafts] = useState<readonly AnswerDraft[]>(() =>
-    request.questions.map(() => ({
-      selected: [],
-      custom: "",
-      customActive: false,
-    }))
+  const keptKey = `${request.sessionId}:${request.requestId}`
+  const [drafts, setDrafts] = useState<readonly AnswerDraft[]>(
+    () =>
+      keptAnswers.get(interactions)?.get(keptKey)?.drafts ??
+      request.questions.map(() => ({
+        selected: [],
+        custom: "",
+        customActive: false,
+      }))
   )
-  const [questionIndex, setQuestionIndex] = useState(0)
+  const [questionIndex, setQuestionIndex] = useState(
+    () => keptAnswers.get(interactions)?.get(keptKey)?.questionIndex ?? 0
+  )
   const [phase, setPhase] = useState<
     "pending" | "submitting" | "rejecting" | "answered" | "failed"
   >("pending")
+
+  useEffect(() => {
+    if (phase !== "answered")
+      keepAnswers(interactions, keptKey, { drafts, questionIndex })
+  }, [drafts, interactions, keptKey, phase, questionIndex])
   const [failedAction, setFailedAction] = useState<"reply" | "reject">("reply")
   const inFlight = useRef(false)
   const questionPanelRef = useRef<HTMLDivElement>(null)
@@ -249,6 +286,7 @@ export function RuntimeQuestionComposer({
         await interactions.reject(request)
       }
       onResponsePending(request, false)
+      keepAnswers(interactions, keptKey, undefined)
       setPhase("answered")
       onResolved(request)
     } catch {

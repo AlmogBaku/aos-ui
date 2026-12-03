@@ -26,12 +26,12 @@ const request: RuntimeQuestionRequest = {
 /** Mounts the composer for `request`; returns the adapter it answers through. */
 function renderComposer(
   request: RuntimeQuestionRequest,
-  locale: "en" | "he" = "en"
-) {
-  const interactions = {
+  locale: "en" | "he" = "en",
+  interactions = {
     respond: vi.fn().mockResolvedValue(undefined),
     reject: vi.fn().mockResolvedValue(undefined),
   }
+) {
   render(
     <RuntimeQuestionComposer
       locale={locale}
@@ -183,6 +183,42 @@ describe("RuntimeQuestionComposer", () => {
       kind: "question",
       answers: [["Gym", "Bike storage"]],
     })
+  })
+
+  it("keeps a started answer while the operator is in another Session, and none once it is sent", async () => {
+    const user = userEvent.setup()
+    const twoQuestions: RuntimeQuestionRequest = {
+      ...request,
+      questions: [
+        request.questions[0]!,
+        { header: "Owner", prompt: "Who reviews it?", options: [] },
+      ],
+    }
+    const fast = () => screen.getByRole("option", { name: /Fast/ })
+    const owner = () =>
+      screen.getByRole("textbox", { name: "Your answer for Owner" })
+    const interactions = renderComposer(twoQuestions)
+    await user.click(fast())
+    await user.click(screen.getByRole("button", { name: "Next" }))
+    await user.click(screen.getByRole("button", { name: "Type an answer" }))
+    await user.type(owner(), "Dana")
+
+    // Opening another Session unmounts the form; coming back mounts it again.
+    cleanup()
+    renderComposer(twoQuestions, "en", interactions)
+    expect(owner()).toHaveValue("Dana")
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(fast()).toHaveAttribute("aria-selected", "true")
+    await user.click(screen.getByRole("button", { name: "Next" }))
+    await user.click(screen.getByRole("button", { name: "Send answer" }))
+    expect(interactions.respond).toHaveBeenCalledWith(twoQuestions, {
+      kind: "question",
+      answers: [["Fast"], ["Dana"]],
+    })
+
+    cleanup()
+    renderComposer(twoQuestions, "en", interactions)
+    expect(fast()).toHaveAttribute("aria-selected", "false")
   })
 
   it("localizes the Other row and its input in Hebrew", async () => {
