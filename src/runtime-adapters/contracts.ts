@@ -421,6 +421,11 @@ export type HarnessRuntime = {
   /** Creates a provider-owned local draft without performing a remote write. */
   createSessionDraft?: (agentId: string) => Promise<string>
   /**
+   * A hint that the operator may pick the Agent soon, so its New session can
+   * open ready. A runtime may ignore it, and it never changes what is shown.
+   */
+  prepareNewSession?: (agentId: string) => void
+  /**
    * Present only where the runtime forks Sessions for this operator: a new
    * Session of the same Agent holding the conversation so far, which the
    * source Session keeps as it is.

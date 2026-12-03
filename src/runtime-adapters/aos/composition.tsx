@@ -230,9 +230,9 @@ function ReadyAosRuntimeProvider({
     }
   }, [client])
   // A draft is backed by a Session made before it opens, the spare kept for
-  // the Agent on screen or for a few shown before it, so the composer offers
-  // its models and commands at once. Only this operator draft code ever
-  // closes a Session.
+  // the Agent on screen, for a few shown before it, or for one the operator
+  // is about to pick, so the composer offers its models and commands at once.
+  // Only this operator draft code ever closes a Session.
   const drafts = useMemo(
     () =>
       new AosDraftRegistry(
@@ -412,6 +412,10 @@ function ReadyAosRuntimeProvider({
     (agentId: string) =>
       createAosSessionDraft(assistantRuntime, drafts, agentId),
     [assistantRuntime, drafts]
+  )
+  const prepareNewSession = useCallback(
+    (agentId: string) => drafts.prepare(agentId),
+    [drafts]
   )
   // The registry holds only the shown draft's Session, and the spares of the
   // Agents shown last, so it hears every move, whichever way the workspace
@@ -690,6 +694,7 @@ function ReadyAosRuntimeProvider({
     assistantRuntime,
     workspace: client,
     createSessionDraft,
+    prepareNewSession,
     ...(forkSession ? { forkSession } : {}),
     ...(sideQuestion ? { sideQuestion } : {}),
     startTurn,

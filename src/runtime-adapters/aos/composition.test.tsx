@@ -924,6 +924,23 @@ describe("a draft backed by the Session made as it opens", () => {
     await waitFor(() => expect(gateway.created).toEqual([AGENT_ID, AGENT_ID]))
   })
 
+  it("opens New session on the spare started when the operator was about to pick its Agent", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+
+    act(() => runtime()!.prepareNewSession?.(AGENT_ID))
+    await waitFor(() => expect(gateway.created).toEqual([AGENT_ID]))
+    await settle()
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+
+    expect(runtime()!.composer?.model).toMatchObject({
+      selectedId: "model-fast",
+    })
+    expect(gateway.created).toEqual([AGENT_ID])
+  })
+
   it("keeps the Session past the client's grace, so the model picked on the draft is the one its first message runs on", async () => {
     const clock = useFakeClock()
     const { gateway, runtime } = mount()

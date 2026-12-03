@@ -151,11 +151,11 @@ type DraftRegistryOptions = {
  * Given a host, it also backs each draft with a Session, so the composer reads
  * its models and commands before the first message, and holds it while the
  * draft is on screen. The Session comes from the Agent's spare: an empty
- * Session made in the background for the Agent on screen, which New session
- * takes at once. Leaving an Agent keeps its spare, and an untouched unsent
- * draft's Session becomes one, for a few recently shown Agents. A draft opened
- * without a fresh one creates its own. Neither ever names a thread, so no tab,
- * row, or URL shows it.
+ * Session made in the background for the Agent on screen, or for one the
+ * operator is about to pick, which New session takes at once. Leaving an Agent
+ * keeps its spare, and an untouched unsent draft's Session becomes one, for a
+ * few recently shown Agents. A draft opened without a fresh one creates its
+ * own. Neither ever names a thread, so no tab, row, or URL shows it.
  */
 export class AosDraftRegistry {
   readonly #agents = new Map<string, string>()
@@ -286,6 +286,26 @@ export class AosDraftRegistry {
   markConfigured(sessionId: string) {
     for (const backing of this.#backings.values())
       if (backing.sessionId === sessionId) backing.configured = true
+  }
+
+  /**
+   * A hint that the operator may pick the Agent next, so its spare starts now
+   * and its New session opens on it. It makes nothing for the Agent on screen,
+   * whose spare is kept and renewed anyway and whose New session may be open;
+   * nor for one with a fresh spare or a spare create to back off from; nor in
+   * a hidden tab.
+   */
+  prepare(agentId: string) {
+    if (
+      !this.#host?.spares(agentId) ||
+      agentId === this.#shown ||
+      this.#backingOff(agentId)
+    )
+      return
+    const spare = this.#spares.get(agentId)
+    if (spare && !this.#stale(spare)) return
+    if (spare) this.#evict(agentId)
+    this.#makeSpare(agentId)
   }
 
   /**

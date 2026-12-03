@@ -289,6 +289,22 @@ describe("the spare Sessions kept for the Agents shown", () => {
     expect(closed).toEqual(["beta-1"])
   })
 
+  it("never ends the Agent on screen's spare to keep another, however long ago it was shown", async () => {
+    const { drafts, answer, closed } = backingHost()
+    drafts.follow("thread-a", "alpha")
+    await answer(0, "alpha-1")
+    drafts.prepare("beta")
+    await answer(1, "beta-1")
+    drafts.prepare("gamma")
+    await answer(2, "gamma-1")
+
+    drafts.prepare("delta")
+
+    expect(closed).toEqual(["beta-1"])
+    drafts.record("local-1", "alpha")
+    expect(drafts.sessionFor("local-1")).toBe("alpha-1")
+  })
+
   it.each([
     {
       case: "picks it, taking its spare",
@@ -569,6 +585,90 @@ describe("the spare Sessions kept for the Agents shown", () => {
 
     drafts.follow("thread-b", "beta")
     expect(createdFor).toEqual(["alpha", "alpha", "beta"])
+  })
+})
+
+describe("the hint that the operator may pick an Agent next", () => {
+  it("starts that Agent's spare, which its New session then takes", async () => {
+    const { drafts, answer, createdFor } = backingHost()
+    drafts.follow("thread-a", "alpha")
+    await answer(0, "alpha-1")
+
+    drafts.prepare("beta")
+    await answer(1, "beta-1")
+    drafts.record("local-1", "beta")
+
+    expect(createdFor).toEqual(["alpha", "beta"])
+    expect(drafts.sessionFor("local-1")).toBe("beta-1")
+  })
+
+  it.each([
+    {
+      case: "the creator",
+      agentId: CREATOR,
+      before: async () => undefined,
+    },
+    {
+      case: "the Agent on screen, whose stale spare only its renewal replaces",
+      agentId: "alpha",
+      before: async (
+        _host: ReturnType<typeof backingHost>,
+        clock: ReturnType<typeof useFakeClock>
+      ) => clock.advance(MAX_AGE),
+    },
+    {
+      case: "an Agent with a spare",
+      agentId: "beta",
+      before: async ({ drafts, answer }: ReturnType<typeof backingHost>) => {
+        drafts.prepare("beta")
+        await answer(1, "beta-1")
+      },
+    },
+    {
+      case: "an Agent whose spare is being made",
+      agentId: "beta",
+      before: async ({ drafts }: ReturnType<typeof backingHost>) =>
+        drafts.prepare("beta"),
+    },
+    {
+      case: "an Agent backing off after its spare was refused",
+      agentId: "beta",
+      before: async ({ drafts, refuse }: ReturnType<typeof backingHost>) => {
+        drafts.prepare("beta")
+        await refuse(1)
+      },
+    },
+    {
+      case: "a hidden tab",
+      agentId: "beta",
+      before: async ({ setVisible }: ReturnType<typeof backingHost>) =>
+        setVisible(false),
+    },
+  ])("makes nothing for $case", async ({ agentId, before }) => {
+    const clock = useFakeClock()
+    const host = backingHost()
+    host.drafts.follow("thread-a", "alpha")
+    await host.answer(0, "alpha-1")
+    await before(host, clock)
+    const made = host.createdFor.length
+
+    host.drafts.prepare(agentId)
+
+    expect(host.createdFor).toHaveLength(made)
+  })
+
+  it("replaces an Agent's stale spare", async () => {
+    const clock = useFakeClock()
+    const { drafts, answer, createdFor, closed } = backingHost()
+    drafts.follow("thread-a", "alpha")
+    drafts.prepare("beta")
+    await answer(1, "beta-1")
+    await clock.advance(MAX_AGE)
+
+    drafts.prepare("beta")
+
+    expect(closed).toEqual(["beta-1"])
+    expect(createdFor).toEqual(["alpha", "beta", "beta"])
   })
 })
 

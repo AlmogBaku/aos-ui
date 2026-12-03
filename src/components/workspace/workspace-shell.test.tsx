@@ -25,6 +25,7 @@ import type { BrowserSettingsView } from "./activity"
 import type { ActivityView } from "./use-activity-coordinator"
 import { defaultBrowserPreferences } from "@/lib/notifications/policy"
 import { attentionLevel } from "@/lib/attention-level"
+import { useFakeClock } from "../../../test/support/fake-clock"
 
 /** A device that has not answered the one-time notification ask yet. */
 const askSettings: BrowserSettingsView = {
@@ -1487,5 +1488,51 @@ describe("WorkspaceShell", () => {
     expect(
       screen.getAllByRole("button", { name: "Activity, 2 unread" })[0]
     ).toHaveFocus()
+  })
+})
+
+describe("the Agent list's hint that the operator may pick an Agent", () => {
+  it.each([
+    {
+      case: "a mouse rests on its row",
+      rest: (row: HTMLElement) =>
+        fireEvent.pointerEnter(row, { pointerType: "mouse" }),
+    },
+    {
+      case: "a pen rests on its row",
+      rest: (row: HTMLElement) =>
+        fireEvent.pointerEnter(row, { pointerType: "pen" }),
+    },
+    {
+      case: "focus stays on its row",
+      rest: (row: HTMLElement) => act(() => row.focus()),
+    },
+  ])("names the Agent once when $case", async ({ rest }) => {
+    const clock = useFakeClock()
+    const onPrepareAgent = vi.fn()
+    renderShell({ onPrepareAgent })
+
+    rest(agentRow(/Mica/))
+    await clock.advance(1_000)
+    await clock.advance(1_000)
+
+    expect(onPrepareAgent.mock.calls).toEqual([["agent-mica"]])
+  })
+
+  it("names none for a sweep across the rows, or for a touch", async () => {
+    const clock = useFakeClock()
+    const onPrepareAgent = vi.fn()
+    renderShell({ onPrepareAgent })
+
+    for (const name of [/Aster/, /Mica/]) {
+      const row = agentRow(name)
+      fireEvent.pointerEnter(row, { pointerType: "mouse" })
+      await clock.advance(100)
+      fireEvent.pointerLeave(row, { pointerType: "mouse" })
+    }
+    fireEvent.pointerEnter(agentRow(/Mica/), { pointerType: "touch" })
+    await clock.advance(1_000)
+
+    expect(onPrepareAgent).not.toHaveBeenCalled()
   })
 })
