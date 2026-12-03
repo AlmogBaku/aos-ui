@@ -1140,10 +1140,11 @@ test("Gateway restores history, offers commands, streams one turn, stops, and re
 
   // The window the resume reported reaches the composer, attributed: a Session
   // the operator returns to opens on the context it actually carries.
-  await page.getByRole("button", { name: "Context usage" }).focus()
+  await page.getByRole("button", { name: "Context usage" }).click()
   await expect(page.getByText("42k / 200k")).toBeVisible()
   for (const shown of ["System", "8k", "Tools", "12k", "Messages", "22k"])
     await expect(page.getByText(shown, { exact: true })).toBeVisible()
+  await page.keyboard.press("Escape")
 
   // Stop: the scripted turn stays running until the cancel notification.
   await input.fill(PENDING_PROMPT)
@@ -1404,7 +1405,7 @@ test("Gateway renders a turn's tools, diff, terminal, compaction, subagent, stop
   await expect(model).toContainText("Deep")
 
   // The idle update's usage and cost reach the context popover.
-  await page.getByRole("button", { name: "Context usage" }).focus()
+  await page.getByRole("button", { name: "Context usage" }).click()
   for (const shown of [
     "Last turn",
     "12K in · 3.4K out · 6K cached",

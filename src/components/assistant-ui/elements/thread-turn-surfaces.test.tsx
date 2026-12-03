@@ -427,6 +427,12 @@ describe("composer model follow", () => {
 })
 
 describe("composer usage and cost", () => {
+  // The panel mounts only while open, so each case opens it first.
+  async function openContext(trigger = threadLabels.en.contextUsage) {
+    await userEvent.setup().click(screen.getByRole("button", { name: trigger }))
+    expect(await screen.findByRole("dialog")).toBeVisible()
+  }
+
   const context = {
     usage: { system: 2, tools: 1, messages: 9, total: 66 },
     lastTurn: {
@@ -437,8 +443,9 @@ describe("composer usage and cost", () => {
     cost: { amount: 0.42, currency: "USD" },
   }
 
-  it("shows the last turn's tokens and the Session's cost", () => {
+  it("shows the last turn's tokens and the Session's cost", async () => {
     render(<LocalThread initialMessages={[]} composerFeatures={{ context }} />)
+    await openContext()
 
     expect(screen.getByText("Last turn")).toBeInTheDocument()
     expect(
@@ -448,7 +455,7 @@ describe("composer usage and cost", () => {
     expect(screen.getByText("$0.42")).toBeInTheDocument()
   })
 
-  it("formats both rows for the Hebrew locale", () => {
+  it("formats both rows for the Hebrew locale", async () => {
     render(
       <LocalThread
         initialMessages={[]}
@@ -458,6 +465,7 @@ describe("composer usage and cost", () => {
         composerFeatures={{ context }}
       />
     )
+    await openContext(threadLabels.he.contextUsage)
 
     expect(screen.getByText("התור האחרון")).toBeInTheDocument()
     expect(screen.getByText(/קלט · .* פלט · .* במטמון/u)).toBeInTheDocument()
@@ -465,13 +473,14 @@ describe("composer usage and cost", () => {
     expect(screen.getByText(/0\.42/u)).toBeInTheDocument()
   })
 
-  it("leaves both rows out when the provider reports neither", () => {
+  it("leaves both rows out when the provider reports neither", async () => {
     render(
       <LocalThread
         initialMessages={[]}
         composerFeatures={{ context: { usage: context.usage } }}
       />
     )
+    await openContext()
 
     expect(screen.queryByText("Last turn")).toBeNull()
     expect(screen.queryByText("Session cost")).toBeNull()

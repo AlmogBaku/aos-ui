@@ -1848,17 +1848,22 @@ const ComposerFeatureBar: FC<{ direction: LocaleDirection }> = ({
   const { locale } = useToolUiLocale()
   const followed = useFollowedModel(features.model)
   const [modelOpen, setModelOpen] = useState(false)
+  const [contextOpen, setContextOpen] = useState(false)
   const contextTriggerRef = useRef<HTMLButtonElement>(null)
   const surface = features.surface
   const hasModel = features.model !== undefined
-  // Only a mounted selector opens, so a request never lingers until one is.
+  const hasContext = features.context !== undefined
+  // Only a mounted control opens, so a request never lingers until one is.
   useEffect(
     () =>
       surface?.subscribe((kind) => {
         if (kind === "openModel" && hasModel) setModelOpen(true)
-        else if (kind === "focusContext") contextTriggerRef.current?.focus()
+        else if (kind === "openContext" && hasContext) {
+          contextTriggerRef.current?.focus()
+          setContextOpen(true)
+        }
       }),
-    [hasModel, surface]
+    [hasContext, hasModel, surface]
   )
   if (!features.model && !features.context) return null
 
@@ -1927,6 +1932,8 @@ const ComposerFeatureBar: FC<{ direction: LocaleDirection }> = ({
           lastTurn={features.context.lastTurn}
           cost={features.context.cost}
           locale={locale}
+          open={contextOpen}
+          onOpenChange={setContextOpen}
           triggerRef={contextTriggerRef}
           labels={{
             trigger: labels.contextUsage,

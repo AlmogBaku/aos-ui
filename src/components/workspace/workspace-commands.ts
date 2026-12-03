@@ -617,7 +617,7 @@ export function buildWorkspaceCommands(
             names: ["context", "status", "usage"],
             title: copy.context.title,
             description: copy.context.description,
-            run: request("focusContext"),
+            run: request("openContext"),
           }),
         ]
       : []),
