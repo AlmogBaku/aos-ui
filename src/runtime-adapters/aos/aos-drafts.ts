@@ -662,8 +662,9 @@ export class AosDraftRegistry {
 
   /**
    * Forgets a left draft's backing Session. An unsent draft's becomes its
-   * Agent's spare, unless the operator chose a model or effort on it, it is
-   * stale, or its create failed; then it ends as any other.
+   * Agent's spare, within the cap, unless the operator chose a model or effort
+   * on it, it is stale, or its create failed; then it ends as any other. The
+   * Agent has no spare besides: while its draft was open, none was made.
    */
   #leave(localId: string, backing: Backing) {
     this.#backings.delete(localId)
@@ -673,23 +674,10 @@ export class AosDraftRegistry {
       !backing.configured &&
       !this.#stale(backing) &&
       this.#host?.spares(backing.agentId)
-    if (!reusable || !this.#keep(backing)) this.#end(backing)
-  }
-
-  /**
-   * Keeps an unsent draft's Session as its Agent's spare, within the cap. Of it
-   * and a spare the Agent already has, the fresher stays and the other ends;
-   * one still being made is the fresher.
-   */
-  #keep(backing: Backing) {
-    const { agentId } = backing
-    const spare = this.#spares.get(agentId)
-    const readyAt = (held: Backing) => held.readyAt ?? Infinity
-    if (spare && readyAt(spare) >= readyAt(backing)) return false
-    if (spare) this.#evict(agentId)
-    else this.#admit(agentId)
-    this.#spares.set(agentId, backing)
-    return true
+    if (reusable) {
+      this.#admit(backing.agentId)
+      this.#spares.set(backing.agentId, backing)
+    } else this.#end(backing)
   }
 
   /** Ends the Agent's spare and any successor being made for it. */
