@@ -1,9 +1,11 @@
-import { act, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
 import { en } from "@/lib/i18n/dictionaries/en"
 import { he } from "@/lib/i18n/dictionaries/he"
+
+import { useFakeClock } from "../../test/support/fake-clock"
 
 import {
   deferred,
@@ -73,6 +75,20 @@ describe("Agent management", () => {
     expect(
       view.nav.displayAgents.find(({ id }) => id === "agent-lumen")
     ).toMatchObject({ muted: true, muteEditable: true })
+  })
+
+  // Full mount: the hint crosses from the runtime's bundle through the
+  // workspace to the rail's rows.
+  it("tells the runtime which Agent the pointer rests on in the rail", async () => {
+    const prepareNewSession = vi.fn()
+    renderWorkspace(() => ({ ...useFixtureBundle(), prepareNewSession }))
+    const row = await screen.findByRole("button", { name: /^Mica,/ })
+    const clock = useFakeClock()
+
+    fireEvent.pointerEnter(row, { pointerType: "mouse" })
+    await clock.advance(1_000)
+
+    expect(prepareNewSession.mock.calls).toEqual([["agent-mica"]])
   })
 
   // Full mount: hiding goes through the dialog, then reconciles the rail and

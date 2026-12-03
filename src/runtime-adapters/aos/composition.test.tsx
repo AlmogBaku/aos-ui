@@ -924,6 +924,23 @@ describe("a draft backed by the Session made as it opens", () => {
     await waitFor(() => expect(gateway.created).toEqual([AGENT_ID, AGENT_ID]))
   })
 
+  it("opens New session on the spare started when the operator was about to pick its Agent", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+
+    act(() => runtime()!.prepareNewSession?.(AGENT_ID))
+    await waitFor(() => expect(gateway.created).toEqual([AGENT_ID]))
+    await settle()
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+
+    expect(runtime()!.composer?.model).toMatchObject({
+      selectedId: "model-fast",
+    })
+    expect(gateway.created).toEqual([AGENT_ID])
+  })
+
   it("keeps the Session past the client's grace, so the model picked on the draft is the one its first message runs on", async () => {
     const clock = useFakeClock()
     const { gateway, runtime } = mount()
@@ -1008,7 +1025,7 @@ describe("a draft backed by the Session made as it opens", () => {
     expect(runtime()!.composer?.model).toBeDefined()
   })
 
-  it("closes an unsent draft's Session once when the operator leaves it, and never a sent one's", async () => {
+  it("closes an unsent draft's Session once the operator leaves it after picking a model on it, and never a sent one's", async () => {
     const { gateway, runtime } = mount()
     await waitFor(() => expect(runtime()).toBeDefined())
     const threads = () => runtime()!.assistantRuntime.threads
@@ -1017,6 +1034,9 @@ describe("a draft backed by the Session made as it opens", () => {
       await runtime()!.createSessionDraft?.(AGENT_ID)
     })
     await waitFor(() => expect(runtime()!.composer?.model).toBeDefined())
+    await act(async () => {
+      await runtime()!.composer!.model!.update({ selectedId: "model-deep" })
+    })
 
     await act(async () => {
       await threads().switchToThread(SESSION_ID)

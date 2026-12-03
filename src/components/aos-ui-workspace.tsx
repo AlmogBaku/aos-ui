@@ -733,6 +733,7 @@ function WorkspaceContent({
         creatorNotice={creatorNotice}
         selectedAgentIsDraft={selectedAgentIsDraft}
         onSelectAgent={selectAgent}
+        onPrepareAgent={bundle.prepareNewSession}
         onHideAgent={capabilities.agentUpdates ? hideAgent : undefined}
         onSetAgentMuted={capabilities.agentUpdates ? setAgentMuted : undefined}
         onDiscardDraft={discardDraft}
