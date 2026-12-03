@@ -37,7 +37,10 @@ import { AosUiWorkspace } from "./aos-ui-workspace"
 
 /** What a test hands both the workspace and its navigation hook. */
 export type TestRuntime = WorkspaceFixtureRuntime &
-  Pick<HarnessRuntime, "createSessionDraft" | "forkSession">
+  Pick<
+    HarnessRuntime,
+    "createSessionDraft" | "forkSession" | "prepareNewSession"
+  >
 
 export type WorkspaceNavigation = ReturnType<typeof useWorkspaceNavigation>
 
@@ -56,6 +59,7 @@ export function asHarnessRuntime(runtime: TestRuntime): HarnessRuntime {
     workspace: runtime.workspace,
     createSessionDraft: runtime.createSessionDraft,
     forkSession: runtime.forkSession,
+    prepareNewSession: runtime.prepareNewSession,
     artifacts: runtime.artifacts ? { resolver: runtime.artifacts } : undefined,
     activityCoverage: "workspace",
   }
