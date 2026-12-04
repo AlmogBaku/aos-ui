@@ -112,6 +112,32 @@ export function TurnWorkingFold({
 }
 
 /**
+ * The fold's headline for a turn stopped before any reply: it has nothing to
+ * show, so the headline stands alone rather than leave an empty reply.
+ */
+export function TurnStoppedStatus() {
+  const { labels } = useToolUiLocale()
+  const timing = useMessageTiming()
+  const alone = useAuiState(
+    (state) =>
+      turnOutcome(state.message.status) === "stopped" &&
+      state.message.parts.length === 0
+  )
+  if (!alone) return null
+  const duration =
+    timing?.totalStreamTime === undefined
+      ? undefined
+      : formatTurnDuration(timing.totalStreamTime, labels.assistant.duration)
+  return (
+    <div data-slot="turn-stopped-status" className={cn(TRACE_ROW, "my-1.5")}>
+      <span className="tabular-nums">
+        {labels.assistant.fold.stopped(duration)}
+      </span>
+    </div>
+  )
+}
+
+/**
  * The live counterpart of the fold: while the turn runs nothing collapses, so
  * the elapsed time is all the header can offer. The second-by-second count is a
  * progress hint rather than an announcement, so it stays out of the live region.

@@ -34,6 +34,7 @@ import {
   turnLayout,
 } from "@/components/assistant-ui/elements/turn-fold"
 import {
+  TurnStoppedStatus,
   TurnWorkingFold,
   TurnWorkingStatus,
   useInsideTurnFold,
@@ -2302,6 +2303,7 @@ export const AssistantMessageBody: FC = () => {
           )
         }}
       </MessagePrimitive.Parts>
+      <TurnStoppedStatus />
       <MessageError />
       <MessageStopNotice />
       {runPastTurn ? <RunningDot /> : null}

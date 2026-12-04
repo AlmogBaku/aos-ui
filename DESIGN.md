@@ -333,12 +333,12 @@ standard component cannot express and record that reason.
 
 A navigation row shows at most one dot. Priority, highest first:
 
-| State   | Color                      | Meaning                                                            |
-| ------- | -------------------------- | ------------------------------------------------------------------ |
-| Waiting | `--warning` (orange)       | Session is waiting for user input. Also covers attention.          |
-| Failed  | `--destructive`            | The last run failed.                                               |
+| State   | Color                      | Meaning                                                                                                                                                            |
+| ------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Waiting | `--warning` (orange)       | Session is waiting for user input. Also covers attention.                                                                                                          |
+| Failed  | `--destructive`            | The last run failed.                                                                                                                                               |
 | Unread  | `--success` (green)        | Session has content the user has not seen. Clears on focused view. A Session marked unread stays unread until you open it afresh, send a message, or mark it read. |
-| Running | `--info` (blue), breathing | Active model turn in progress.                                     |
+| Running | `--info` (blue), breathing | Active model turn in progress.                                                                                                                                     |
 
 The row's accessible name still lists every state; only the visual dot collapses.
 
@@ -515,8 +515,10 @@ assistant's answer.
   in, or append to the latest assistant turn when no run is active.
 - **Stops say why:** a turn stopped at the length limit or refused by the
   provider gets a warning System Notice under the message, and the fold
-  headline says so ("Stopped at the length limit after 40 s"). A failure notice
-  names the provider and model when the runtime reports them.
+  headline says so ("Stopped at the length limit after 40 s"). A turn the
+  operator stopped before any reply keeps the fold's
+  headline as a line of its own ("You stopped"), never an empty reply. A
+  failure notice names the provider and model when the runtime reports them.
 - **Usage stays in the composer:** the last turn's tokens and the Session cost
   appear only in the composer's context popover; messages carry no numbers.
 - **Subagents stay visible:** each subagent is one row after the call that

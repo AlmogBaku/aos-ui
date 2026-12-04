@@ -14,6 +14,7 @@ import {
   HgwChildSessionMetaSchema,
   HgwMessageFailureMetaSchema,
   HgwMessageMetaSchema,
+  HgwMessageStopMetaSchema,
   HgwNoticeMetaSchema,
   HgwPlanMetaSchema,
   HgwStateMetaSchema,
@@ -1459,6 +1460,21 @@ function failedBy(message: ProjectedMessage, meta: unknown): ProjectedMessage {
   )
 }
 
+/**
+ * A replayed message the provider stored as stopped carries its stop reason,
+ * since a replay sends no past state. It reads as the live idle stop did: the
+ * incomplete status that reason names. One that does not parse is ignored.
+ */
+function stoppedBy(message: ProjectedMessage, meta: unknown): ProjectedMessage {
+  const parsed = HgwMessageStopMetaSchema.safeParse(meta)
+  const reason = parsed.success
+    ? STOP_INCOMPLETE.get(parsed.data.stopReason)
+    : undefined
+  return reason === undefined
+    ? message
+    : withStatus(message, { type: "incomplete", reason })
+}
+
 function applyWhole(
   state: ProjectorState,
   kind: string,
@@ -1486,7 +1502,9 @@ function applyWhole(
         blocks && blocks.filter((block) => !linkedArtifact(block))
       )
     )
-    return kind === "agent_message" ? failedBy(whole, meta) : whole
+    return kind === "agent_message"
+      ? failedBy(stoppedBy(whole, meta), meta)
+      : whole
   })
 }
 
