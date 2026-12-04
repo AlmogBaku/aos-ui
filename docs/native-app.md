@@ -18,6 +18,16 @@ bun run tauri build --debug --bundles app   # debug build, faster
 bun run app:mac:dev        # run from source
 ```
 
+Without a signing identity, only the app's binary carries the linker's
+ad-hoc signature and the bundle is not sealed: it runs where it was built, but
+a downloaded copy is refused as damaged. To hand a build to someone else, sign
+the whole bundle ad-hoc, as the release does, and check it:
+
+```sh
+APPLE_SIGNING_IDENTITY=- bun run app:mac
+codesign --verify --deep --strict src-tauri/target/release/bundle/macos/*.app
+```
+
 The app builds with a placeholder name and bundle id (`AOS Dev`,
 `com.example.aosui`). To use your own, copy
 `src-tauri/tauri.identity.example.json` to `src-tauri/tauri.identity.json`,
