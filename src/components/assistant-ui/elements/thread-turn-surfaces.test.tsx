@@ -258,6 +258,34 @@ describe("settled fold headline", () => {
       })
     ).toBeVisible()
   })
+
+  // A turn stopped before any reply has nothing to show, so the fold's
+  // headline stands alone; a turn with a fold says it there, and partial
+  // text speaks for itself.
+  it.each([
+    ["nothing", [], 1, 0],
+    ["a call", [read], 1, 1],
+    ["text", [{ type: "text", text: "Partial answer" }], 0, 0],
+  ] as const)(
+    "says that a turn stopped after %s was stopped %i time(s)",
+    async (_shown, content, lines, folds) => {
+      render(
+        <LocalThread
+          toolFallback={AosToolPresentation}
+          initialMessages={turn(content, {
+            type: "incomplete",
+            reason: "cancelled",
+          })}
+        />
+      )
+
+      await screen.findByRole("button", { name: "Copy" })
+      expect(screen.queryAllByText("You stopped after 40s")).toHaveLength(lines)
+      expect(
+        screen.queryAllByRole("button", { name: "You stopped after 40s" })
+      ).toHaveLength(folds)
+    }
+  )
 })
 
 describe("context compaction", () => {

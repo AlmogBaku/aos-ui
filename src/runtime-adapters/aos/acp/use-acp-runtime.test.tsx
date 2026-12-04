@@ -973,7 +973,7 @@ describe("useAcpRuntime", () => {
     expect(result.current.thread.composer.getState().text).toBe("")
   })
 
-  describe("a run that fails before it writes a reply", () => {
+  describe("a run that fails before the provider stores its reply", () => {
     const HISTORY = [
       textUpdate("user_message", "u1", "Ship it"),
       textUpdate("agent_message", "a1", "On it"),
@@ -1152,28 +1152,105 @@ describe("useAcpRuntime", () => {
       expect(fake.replay).toHaveBeenCalledTimes(1)
     })
 
-    it("does not reload a failure its reply already shows", async () => {
-      const { fake, result } = await mountWithHistory()
-      await act(async () => {
-        fake.emit(textUpdate("user_message", "u2", "Again"))
-        fake.emit({ sessionUpdate: "state_update", state: "running" })
-        fake.emit(chunkUpdate("a2", "Half"))
-        fake.emit(
+    /** The runtime died mid-reply and the gateway reset the turn. */
+    const RESET = { code: "HGW_RESET_REQUIRED" }
+    /** A long outage: the turn is reported interrupted before any reset. */
+    const INTERRUPTED = { code: "HGW_CONNECTION_INTERRUPTED" }
+
+    it.each([
+      { reported: "a reset", reports: [RESET] },
+      {
+        reported: "an interruption, then a reset",
+        reports: [INTERRUPTED, RESET],
+      },
+    ])(
+      "reloads a Session its runtime reset mid-reply, once, dropping the reply it never stored, after $reported",
+      async ({ reports }) => {
+        const { fake, result } = await mountWithHistory()
+        // The provider kept the prompt and none of the reply; its replay ends
+        // the turn with the same reset, which reloads nothing again.
+        fake.replayOnResume([
+          ...HISTORY,
+          textUpdate("user_message", "u2", "Again"),
+          { sessionUpdate: "state_update", state: "running" },
           {
             sessionUpdate: "state_update",
-            state: "idle",
-            stopReason: "error",
+            state: "unknown",
+            _meta: { hgw: { ...TURN_META, ...RESET } },
           },
-          { ...TURN_META, ...FAILURE }
-        )
-      })
-      expect(fake.replay).toHaveBeenCalledTimes(1)
-      expect(statusOf(result.current, 3)).toEqual({
-        type: "incomplete",
-        reason: "error",
-        error: FAILURE,
-      })
-    })
+        ])
+        await act(async () => {
+          fake.emit(textUpdate("user_message", "u2", "Again"))
+          fake.emit({ sessionUpdate: "state_update", state: "running" })
+          fake.emit(chunkUpdate("a2", "Half"))
+          for (const report of reports)
+            fake.emit(
+              { sessionUpdate: "state_update", state: "unknown" },
+              { ...TURN_META, ...report }
+            )
+        })
+        await waitFor(() => {
+          expect(statusOf(result.current, 1)).toEqual({
+            type: "incomplete",
+            reason: "error",
+            error: RESET,
+          })
+        })
+        expect(visible(result.current)).toEqual([
+          { id: "u1", role: "user", text: "Ship it" },
+          { id: "a1", role: "assistant", text: "On it" },
+          AGAIN,
+        ])
+        expect(fake.replay).toHaveBeenCalledTimes(2)
+        // The gateway restating the reset reloads nothing more.
+        await act(async () => {
+          fake.emit(
+            { sessionUpdate: "state_update", state: "unknown" },
+            { ...TURN_META, sequence: 1, ...RESET }
+          )
+        })
+        expect(fake.replay).toHaveBeenCalledTimes(2)
+      }
+    )
+
+    it.each([
+      {
+        failure: "a failed run",
+        state: {
+          sessionUpdate: "state_update",
+          state: "idle",
+          stopReason: "error",
+        },
+        code: FAILURE,
+      },
+      {
+        failure: "an unobserved run that is not a reset",
+        state: { sessionUpdate: "state_update", state: "unknown" },
+        code: { code: "HGW_CONNECTION_INTERRUPTED" },
+      },
+    ] as const)(
+      "does not reload $failure whose reply already shows",
+      async ({ state, code }) => {
+        const { fake, result } = await mountWithHistory()
+        await act(async () => {
+          fake.emit(textUpdate("user_message", "u2", "Again"))
+          fake.emit({ sessionUpdate: "state_update", state: "running" })
+          fake.emit(chunkUpdate("a2", "Half"))
+          fake.emit(state, { ...TURN_META, ...code })
+        })
+        expect(fake.replay).toHaveBeenCalledTimes(1)
+        expect(visible(result.current).at(-1)).toEqual({
+          id: "a2",
+          role: "assistant",
+          text: "Half",
+        })
+        expect(statusOf(result.current, 3)).toEqual({
+          type: "incomplete",
+          reason: "error",
+          error: code,
+        })
+      }
+    )
   })
 
   it("creates the Session a draft's first turn needs, then prompts it", async () => {

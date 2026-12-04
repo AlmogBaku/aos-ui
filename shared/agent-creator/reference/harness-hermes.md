@@ -38,14 +38,38 @@ as `'\''`.
    If your own profile has no `aos-ui` server, skip these two and tell the
    operator the new Agent will have no charts, maps, stats, or Artifacts.
 
-   Copy your own AOS note in either case. It tells the Agent what AOS renders
-   and how to show files there, including in a Session begun elsewhere:
+   AOS creates every Session as the `acp` platform, so the Agent's note and
+   tool list both live under `acp`. Copy your own AOS note in either case. It
+   tells the Agent what AOS renders and how to show files there:
 
    ```bash
-   hermes -p <id> config set platform_hints.aos-ui.append "$(hermes config get platform_hints.aos-ui.append)"
+   hermes -p <id> config set platform_hints.acp.append "$(hermes config get platform_hints.acp.append)"
    ```
 
    If your own profile prints no note, tell the operator the new Agent has none.
+
+   Build the Agent's tool list from the confirmed definition; never copy your
+   own, which holds the terminal and file tools you need to build Agents. Name
+   each toolset the definition grants, and always `clarify`, which lets the
+   Agent ask the person questions; add `skills` when you link it skills. A list
+   that names any MCP server lets in only the servers it names: then name
+   `aos-ui` and every other MCP server you register for this Agent, here or
+   later (`hermes -p <id> mcp list`), or they stay out of its AOS Sessions.
+   Never set an empty list, which would leave it no tools:
+
+   ```bash
+   hermes -p <id> config set platform_toolsets.acp '[clarify, <toolset>, …]'
+   hermes -p <id> config get platform_toolsets.acp
+   ```
+
+   Give it the folder it works in, an absolute path to a directory that exists.
+   AOS lists and creates its Sessions only with one: a relative value, or none,
+   gives it no folder. Use the folder the operator confirmed, and ask for one if
+   the interview named none:
+
+   ```bash
+   hermes -p <id> config set terminal.cwd '<absolute-path>'
+   ```
 
 4. Stamp the profile with this Session's id, so AOS retires the draft. Skip
    this step when `$HERMES_SESSION_ID` is empty. No `hermes` command sets it:
@@ -90,9 +114,10 @@ as `'\''`.
    hermes -p <id> config set display.tool_progress all
    ```
 
-9. Verify: `hermes profile show <id>`, `hermes -p <id> skills list`, and
+9. Verify: `hermes profile show <id>`, `hermes -p <id> skills list`,
    `hermes -p <id> config get display.tool_progress`, which prints `all` or
-   nothing.
+   nothing, and `hermes -p <id> config get terminal.cwd`, which prints the
+   absolute folder.
 
 10. Smoke-test with a clean environment. Run from inside a Hermes session,
    `hermes -p <id> chat -q …` inherits that session's `HERMES_*` variables and fails

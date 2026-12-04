@@ -157,6 +157,8 @@ function createGatewayAgent({
   const history = new Map<string, SessionUpdate[]>()
   const memberships = new Set<string>()
   const busy = new Set<string>()
+  /** Sessions whose runtime refuses the gateway's credential. */
+  const signInRefused = new Set<string>()
   const created: string[] = []
   /** Each created Session's config options as its writes left them. */
   const configs = new Map<string, SessionConfigOption[]>()
@@ -370,6 +372,8 @@ function createGatewayAgent({
           HGW_JSONRPC_ERRORS.turnInProgress,
           "turn_in_progress"
         )
+      // And what it refuses it with once the runtime refused its credential.
+      if (signInRefused.has(params.sessionId)) throw RequestError.authRequired()
       // Exactly what it answers a Hermes command reserved for other clients.
       const [first] = params.prompt
       if (
@@ -443,6 +447,7 @@ function createGatewayAgent({
     resumeParams,
     push,
     busy,
+    signInRefused,
     created,
     configWrites,
     closed,
@@ -1179,22 +1184,37 @@ describe("the workspace over one ACP connection", () => {
     expect(screen.queryByRole("button", { name: "Retry response" })).toBeNull()
   })
 
-  it("keeps the transcript and reports a turn the provider refuses", async () => {
-    const user = userEvent.setup()
-    const { gateway } = mountWorkspace(`/${AGENT_ID}/${SECOND_SESSION_ID}`)
-    expect(await screen.findByText("First answer")).toBeVisible()
-    gateway.busy.add(SECOND_SESSION_ID)
+  it.each([
+    {
+      refusal: "busy",
+      shown: en.runErrors.HGW_SESSION_BUSY,
+      raw: /turn_in_progress/,
+    },
+    {
+      refusal: "signInRefused",
+      shown: en.workspace.signInRefused,
+      raw: /Authentication required/,
+    },
+  ] as const)(
+    "keeps the transcript and reports a turn the provider refuses ($refusal) in its own words",
+    async ({ refusal, shown, raw }) => {
+      const user = userEvent.setup()
+      const { gateway } = mountWorkspace(`/${AGENT_ID}/${SECOND_SESSION_ID}`)
+      expect(await screen.findByText("First answer")).toBeVisible()
+      gateway[refusal].add(SECOND_SESSION_ID)
 
-    await user.click(
-      await screen.findByRole("button", { name: "Retry response" })
-    )
+      await user.click(
+        await screen.findByRole("button", { name: "Retry response" })
+      )
 
-    expect(await screen.findByText(en.runErrors.HGW_SESSION_BUSY)).toBeVisible()
-    expect(gateway.prompts).toHaveLength(0)
-    expect(screen.getByText("Draft the plan")).toBeVisible()
-    expect(screen.getByText("First answer")).toBeVisible()
-    expect(window.location.pathname).toBe(`/${AGENT_ID}/${SECOND_SESSION_ID}`)
-  })
+      expect(await screen.findByText(shown)).toBeVisible()
+      expect(screen.queryByText(raw)).toBeNull()
+      expect(gateway.prompts).toHaveLength(0)
+      expect(screen.getByText("Draft the plan")).toBeVisible()
+      expect(screen.getByText("First answer")).toBeVisible()
+      expect(window.location.pathname).toBe(`/${AGENT_ID}/${SECOND_SESSION_ID}`)
+    }
+  )
 
   it("words a refused command by the code the gateway names", async () => {
     const user = userEvent.setup()

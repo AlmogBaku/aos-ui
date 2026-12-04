@@ -98,7 +98,7 @@ Each runtime guide explains how to register the server with that harness.
 ## Lanes and Caddy
 
 A harness overlay adds the `gateway` service (image
-`${HARNESS_GW_IMAGE:-ghcr.io/almogbaku/harness-gw:0.19.0}`) and the guest lane.
+`${HARNESS_GW_IMAGE:-ghcr.io/almogbaku/harness-gw:0.20.0}`) and the guest lane.
 Caddy is then the only published lane listener:
 
 | Lane                     | Host port (default) | Caddy   | Gateway listener | Web server listener |
@@ -462,7 +462,9 @@ HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-sig
 Hermes remains independently operated. Start the gateway configuration from
 harness-gw's
 [`examples/config.hermes.example.yaml`](https://github.com/AlmogBaku/harness-gw/blob/main/examples/config.hermes.example.yaml)
-and customize its listener origins and Hermes address. Its `mcpApps` block
+and customize its listener origins and the Hermes address, which is the
+Hermes gateway's Webapp listener (`hermes gateway run`); harness-gw refuses a
+standalone dashboard. Its `mcpApps` block
 points the gateway at `http://tools-mcp:4110/mcp` for the `aos-ui` server,
 which a Hermes on the host registers as `http://127.0.0.1:4110/mcp`. Hermes
 uses one server token file for both operator and guest requests. Guest
@@ -492,8 +494,8 @@ The overlays always open the guest lane, and the example configures the
 gateway's guest listener; see [Run without the guest lane](#run-without-the-guest-lane)
 for an operator-only deployment.
 
-Read [Run with Hermes](runtimes/hermes.md) for tools registration, profile,
-and authentication setup.
+Read [Run with Hermes](runtimes/hermes.md) for the Hermes gateway's sign-in,
+each profile's settings, and tools registration.
 
 ## Deploy the OpenClaw operator surface
 

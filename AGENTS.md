@@ -42,7 +42,8 @@ AOS_UI_RUNTIME_MODE=fixture bun run dev
 ```
 
 For local gateway development, run harness-gw from its own checkout against an
-independently operated Hermes server, then attach Vite to it:
+independently operated Hermes gateway (its Webapp listener), then attach Vite
+to it:
 
 ```bash
 # in the harness-gw checkout
@@ -264,8 +265,8 @@ when a product requirement truly needs a replacement, document the unsupported
 case and keep the custom surface as narrow as possible.
 Native runtimes own the catalog, visibility, the creator's marker, and
 persistence; the gateway passes that marker through unread and aos-ui reads it.
-The gateway uses Hermes native HTTP/WebSocket APIs without adding a workspace
-database or provider registry, and aos-ui adds none either.
+The gateway uses the Hermes gateway's native HTTP/WebSocket APIs without adding
+a workspace database or provider registry, and aos-ui adds none either.
 
 ## Conventions
 
@@ -458,7 +459,8 @@ Additional checks by area:
   targets. No runtime ships an Agent-creation tool. The creator is a Hermes
   profile marked `ui_meta.aos.role: creator`, which harness-gw passes through
   unread as the Agent's `_meta.aos` and aos-ui alone reads; it creates Agents
-  with the `hermes` CLI, so a live creation run writes a real profile. OpenClaw
+  with the `hermes` CLI, so a live creation run writes a real profile, its
+  `acp` note and tool list and its absolute `terminal.cwd` included. OpenClaw
   and OpenCode offer no New Agent. `shared/install/PROMPT.md` installs the
   tools, skills, and creator. Do not treat mocked or skipped journeys as live
   passes; never change existing user Agents/profiles for routine tests.
