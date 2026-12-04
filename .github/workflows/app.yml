@@ -141,6 +141,11 @@ jobs:
         env:
           APPLE_SIGNING_IDENTITY: "-"
         run: bun run tauri build --bundles app --config "$RUNNER_TEMP/release-identity.json"
+      # A bundle sealed by its ad-hoc signature: an unsealed one, with only the
+      # linker's signature on the binary, is refused as damaged once
+      # downloaded.
+      - name: Check the bundle's signature
+        run: codesign --verify --deep --strict --verbose=2 src-tauri/target/release/bundle/macos/*.app
       # The layout the updater unpacks: the .app at the archive's root.
       - name: Pack the app for the updater
         run: |
