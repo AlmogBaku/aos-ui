@@ -1,13 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "description": "The settings window (macOS menu bar, Settings…): the bundled page, local content only. It reads the shell's status to show the stored address and can forget it, which restarts the app. It tells the workspace window the chosen theme through one event. No connect, no socket, no save, no http, no opener.",
+  "description": "The settings window (macOS menu bar, Settings…): the bundled page, local content only. It reads the shell's status to show the stored address and can forget it, which restarts the app. It tells the workspace window the chosen theme through one event. It can check for a newer release and install it, through update_check and update_install, which take no arguments, and turn automatic updates on or off through update_set_automatic, which takes only that choice. No connect, no socket, no save, no http, no opener, and none of the updater plugin's own permissions.",
   "local": true,
   "platforms": ["macOS"],
   "windows": ["settings"],
   "permissions": [
     "allow-shell-status",
     "allow-forget-address",
+    "allow-update-check",
+    "allow-update-install",
+    "allow-update-set-automatic",
     "core:event:allow-emit-to"
   ]
 }

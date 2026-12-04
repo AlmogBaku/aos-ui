@@ -22,7 +22,7 @@ import type { CompleteAttachment, ThreadMessageLike } from "@assistant-ui/core"
 
 import {
   HGW_ATTACHMENT_URI_SCHEME,
-  HGW_EXTENSION_VERSION,
+  HGW_VERSION,
   HGW_JSONRPC_ERRORS,
   HGW_METHODS,
   HGW_PLAN_ID,
@@ -67,7 +67,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** The handshake of a gateway that does, or does not, serve older pages. */
 const initializeMeta = (historyPages: boolean): HgwInitializeMeta => ({
-  version: HGW_EXTENSION_VERSION,
+  version: HGW_VERSION,
   role: "operator",
   extensions: {
     steer: true,

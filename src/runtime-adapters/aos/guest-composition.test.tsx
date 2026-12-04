@@ -20,7 +20,7 @@ import { z } from "zod"
 
 import {
   HGW_AUTH_METHOD_INVITE,
-  HGW_EXTENSION_VERSION,
+  HGW_VERSION,
   HGW_META_KEY,
   HGW_METHODS,
   HgwPromptMetaSchema,
@@ -154,7 +154,7 @@ function createGuestGatewayAgent(options: GuestGatewayOptions = {}) {
         ],
         _meta: {
           [HGW_META_KEY]: {
-            version: HGW_EXTENSION_VERSION,
+            version: HGW_VERSION,
             role: "guest",
             extensions: {
               // The guest lane carries the operator's conversation controls.

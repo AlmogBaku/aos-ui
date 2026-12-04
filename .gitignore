@@ -58,3 +58,6 @@ pnpm-debug.log*
 *.p12
 *.cer
 *.keychain*
+# the updater's signing key pair (tauri signer generate)
+*.key
+*.key.pub

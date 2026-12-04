@@ -66,6 +66,7 @@ pub struct Shell {
     exclusive: tokio::sync::Mutex<()>,
     launch: tokio::sync::Mutex<Launch>,
     pub sockets: Sockets,
+    pub activity: crate::activity::Activity,
 }
 
 impl Shell {

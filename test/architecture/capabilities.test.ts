@@ -1,0 +1,81 @@
+// @vitest-environment node
+import { readdir, readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { expect, it } from "vitest"
+
+const CAPABILITIES = join("src-tauri", "capabilities")
+
+/**
+ * Every permission each window's page holds, and nothing else
+ * (docs/native-app.md, "Security shape"). A permission added to a capability
+ * is a change to what the page can do, so it changes this list in the same
+ * commit and is reviewed as one.
+ */
+const GRANTED: Record<string, { windows: string[]; permissions: unknown[] }> = {
+  main: {
+    windows: ["main"],
+    permissions: [
+      "core:event:default",
+      "core:window:allow-start-dragging",
+      "core:window:allow-internal-toggle-maximize",
+      "allow-shell-status",
+      "allow-connect",
+      "allow-forget-address",
+      "allow-socket-open",
+      "allow-socket-send",
+      "allow-socket-close",
+      "allow-save-file",
+      "allow-update-check",
+      "allow-update-install",
+      "deep-link:allow-get-current",
+      {
+        identifier: "opener:allow-open-url",
+        allow: [{ url: "https://*" }],
+      },
+    ],
+  },
+  settings: {
+    windows: ["settings"],
+    permissions: [
+      "allow-shell-status",
+      "allow-forget-address",
+      "allow-update-check",
+      "allow-update-install",
+      "allow-update-set-automatic",
+      "core:event:allow-emit-to",
+    ],
+  },
+}
+
+async function capabilities() {
+  const files = (await readdir(CAPABILITIES)).filter((name) =>
+    name.endsWith(".json")
+  )
+  return Promise.all(
+    files.map(
+      async (name) =>
+        JSON.parse(await readFile(join(CAPABILITIES, name), "utf8")) as {
+          identifier: string
+          local?: boolean
+          remote?: unknown
+          windows: string[]
+          permissions: unknown[]
+        }
+    )
+  )
+}
+
+it("grants each window exactly its listed permissions, to local content only", async () => {
+  const found = await capabilities()
+  expect(found.map(({ identifier }) => identifier).sort()).toEqual(
+    Object.keys(GRANTED).sort()
+  )
+  for (const capability of found) {
+    expect(capability.local, capability.identifier).toBe(true)
+    expect(capability.remote, capability.identifier).toBeUndefined()
+    expect({
+      windows: capability.windows,
+      permissions: capability.permissions,
+    }).toEqual(GRANTED[capability.identifier])
+  }
+})

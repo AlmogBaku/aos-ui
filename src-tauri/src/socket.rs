@@ -160,6 +160,7 @@ pub async fn socket_open<R: Runtime>(
         async move {
             let mut last_event = SocketEvent::Ended;
             while let Some(message) = source.next().await {
+                app.state::<Shell>().activity.frame();
                 let Some((event, last)) = event_of(message) else {
                     continue;
                 };
@@ -191,6 +192,7 @@ pub async fn socket_open<R: Runtime>(
 #[tauri::command]
 pub async fn socket_send(shell: State<'_, Shell>, id: u32, text: String) -> Result<(), String> {
     let socket = shell.sockets.get(id).await?;
+    shell.activity.frame();
     let mut sink = socket.sink.lock().await;
     sink.send(Message::text(text)).await.map_err(|e| e.to_string())
 }

@@ -6,8 +6,11 @@
 //! The page never gets the websocket plugin; `socket_open` is its only way to a
 //! socket and dials only the stored host and port. The page gets no fs,
 //! dialog, shell, process or notification permission
-//! (`capabilities/main.json`).
+//! (`capabilities/main.json`). On macOS the app updates itself, by default
+//! automatically, through `update_check`, `update_install` and
+//! `update_set_automatic` (`update.rs`).
 
+mod activity;
 mod address;
 mod connect;
 #[cfg(target_os = "macos")]
@@ -19,6 +22,8 @@ mod menu;
 mod save;
 mod shell;
 mod socket;
+#[cfg(target_os = "macos")]
+mod update;
 
 /// The workspace window. The settings window (`menu.rs`) has its own
 /// capability and none of this one's.
@@ -30,7 +35,13 @@ pub fn run() {
     // provider; ring is the one the websocket plugin installs.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Updates::default());
+
+    builder
         .manage(shell::Shell::default())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_deep_link::init())
@@ -44,6 +55,13 @@ pub fn run() {
         // (the app page is tauri://localhost), so a build can be checked
         // without the Web Inspector.
         .on_window_event(|_window, _event| {
+            use tauri::Manager;
+            let activity = &_window.state::<shell::Shell>().activity;
+            match _event {
+                tauri::WindowEvent::Focused(focused) => activity.focus(_window.label(), *focused),
+                tauri::WindowEvent::Destroyed => activity.closed(_window.label()),
+                _ => {}
+            }
             #[cfg(target_os = "macos")]
             if _window.label() == MAIN_WINDOW && matches!(_event, tauri::WindowEvent::Resized(_)) {
                 full_screen::sync(_window);
@@ -70,6 +88,8 @@ pub fn run() {
             shell::restore_at_launch(app.handle());
             #[cfg(desktop)]
             menu::install(app.handle())?;
+            #[cfg(target_os = "macos")]
+            update::start(app.handle());
             #[cfg(target_os = "ios")]
             ios::pin_page_scroll(app.handle());
             Ok(())
@@ -82,6 +102,12 @@ pub fn run() {
             socket::socket_send,
             socket::socket_close,
             save::save_file,
+            #[cfg(target_os = "macos")]
+            update::update_check,
+            #[cfg(target_os = "macos")]
+            update::update_install,
+            #[cfg(target_os = "macos")]
+            update::update_set_automatic,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the aos-ui shell");

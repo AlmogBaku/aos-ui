@@ -5,7 +5,7 @@ import {
 import { createAcpConnection, acpSocketUrl } from "@harness-gw/sdk"
 import {
   HGW_ACP_PATH,
-  HGW_EXTENSION_VERSION,
+  HGW_VERSION,
   HGW_META_KEY,
 } from "@harness-gw/sdk/protocol"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -27,7 +27,7 @@ afterEach(() => setHostForTesting(undefined))
  * A gateway that answers the ACP handshake, and nothing else, speaking
  * `version` of the hgw extension (this build's, unless a test says otherwise).
  */
-const gatewayAgent = (version: number = HGW_EXTENSION_VERSION) =>
+const gatewayAgent = (version: string = HGW_VERSION) =>
   agent({ name: "fake-gateway" }).onRequest(methods.agent.initialize, () => ({
     protocolVersion: 2,
     info: { name: "harness-gw", version: "1" },
@@ -234,7 +234,7 @@ describe("the shell socket", () => {
 
   it("reports a gateway on another hgw version as the mismatch, once", async () => {
     const shell = fakeShell({
-      agent: () => gatewayAgent(HGW_EXTENSION_VERSION + 1),
+      agent: () => gatewayAgent("2.0.0"),
     })
     const connection = connectionThroughShell(shell)
     const mismatch = vi.fn()
@@ -243,6 +243,7 @@ describe("the shell socket", () => {
     await expect(connection.initialized).rejects.toThrow()
     await vi.waitFor(() => expect(connection.status).toBe("closed"))
     expect(mismatch).toHaveBeenCalledTimes(1)
+    expect(mismatch).toHaveBeenCalledWith("app")
     // Subscribing after the refusal still hears it.
     const late = vi.fn()
     subscribeWireVersionMismatch(connection, late)
@@ -291,6 +292,40 @@ describe("native links and saves", () => {
     ])
       expect(host.openExternal(url)).toBe(false)
     expect(shell.openedUrls).toEqual(["https://docs.example/page"])
+  })
+
+  it("checks and installs an update through the shell on macOS, with no arguments, and offers none on iOS", async () => {
+    const shell = fakeShell({
+      update: { version: "0.2.0", state: "available" },
+    })
+    const host = createAppHost(shell.bridge, shellStatus())
+
+    await expect(host.updates?.check()).resolves.toEqual({
+      automatic: true,
+      update: { version: "0.2.0", state: "available" },
+    })
+    const events: unknown[] = []
+    await host.updates?.install((event) => events.push(event))
+    expect(events).toEqual([
+      { kind: "started", contentLength: 3 },
+      { kind: "progress", chunkLength: 3 },
+      { kind: "finished" },
+    ])
+    await expect(host.updates?.setAutomatic(false)).resolves.toMatchObject({
+      automatic: false,
+    })
+    expect(shell.calls.map(({ command }) => command)).toEqual([
+      "update_check",
+      "update_install",
+      "update_set_automatic",
+    ])
+    expect(shell.calls[0]?.args).toBeUndefined()
+    expect(Object.keys(shell.calls[1]?.args ?? {})).toEqual(["onEvent"])
+    expect(shell.calls[2]?.args).toEqual({ automatic: false })
+
+    expect(
+      createAppHost(fakeShell().bridge, shellStatus({ os: "ios" })).updates
+    ).toBeUndefined()
   })
 
   it("saves a file only from the stored deployment, through the shell, under its encoded name", async () => {

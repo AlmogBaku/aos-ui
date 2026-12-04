@@ -35,7 +35,11 @@ import {
   acpSocketUrl,
 } from "@harness-gw/sdk"
 import { HGW_ACP_PATH } from "@harness-gw/sdk/protocol"
-import { currentHost, subscribeWireVersionMismatch } from "@/host"
+import {
+  currentHost,
+  subscribeWireVersionMismatch,
+  type OlderSide,
+} from "@/host"
 import {
   tabAcpLogger,
   tabConnectionOptions,
@@ -195,11 +199,11 @@ function ReadyAosRuntimeProvider({
     }
   }, [connection])
   const connectionStatus = useConnectionOutage(connection)
-  const [wireMismatch, setWireMismatch] = useState(false)
+  const [wireMismatch, setWireMismatch] = useState<OlderSide>()
   useEffect(
     () =>
       currentHost().kind === "app"
-        ? subscribeWireVersionMismatch(connection, () => setWireMismatch(true))
+        ? subscribeWireVersionMismatch(connection, setWireMismatch)
         : undefined,
     [connection]
   )
@@ -689,6 +693,7 @@ function ReadyAosRuntimeProvider({
     return (
       <Suspense fallback={null}>
         <UpdateAppScreen
+          older={wireMismatch}
           locale={locale}
           dictionary={runtimeDictionaries[locale]}
         />

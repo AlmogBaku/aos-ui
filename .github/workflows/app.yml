@@ -3,10 +3,19 @@ name: App
 # Build check: a pull request that touches the shell or its build, or a manual
 # run, builds the macOS app and the iOS simulator app with no Apple account.
 #
-# Release, NOT YET EXERCISED (no Apple membership or secrets exist yet): an
-# `app-v<version>` tag, once a reviewer approves the `app-release`
-# environment, signs and notarizes the macOS app and uploads the iOS app to
-# TestFlight. docs/native-app.md lists the secrets and variables it reads.
+# Release: an `app-v<version>` tag publishes a macOS release the installed app
+# updates itself from (docs/native-app.md, "Release"). It runs in two jobs, so
+# that the update key and write access never meet the project's dependencies:
+#
+# - release-build installs and builds the project with read access only and
+#   no secret, ad-hoc signed, and uploads the app archive.
+# - release-publish, once a reviewer approves the `app-release` environment,
+#   signs that archive with the update key, attests it and publishes the
+#   GitHub release. It never installs the project.
+#
+# release-apple, the notarized macOS build and the TestFlight upload, runs
+# only once the Apple membership exists and the `APPLE_RELEASE` variable is
+# `true`; it has never run.
 
 on:
   pull_request:
@@ -82,8 +91,157 @@ jobs:
           bun run app:ios:init
           bun run tauri ios build --debug --target aarch64-sim
 
-  release:
+  release-build:
     if: startsWith(github.ref, 'refs/tags/app-v')
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # tauri.conf.json takes the app's version from package.json.
+      - name: Check the tag names the app version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(jq -r .version package.json)"
+          if [ "$TAG" != "app-v$version" ]; then
+            echo "::error::$TAG does not name the app version $version in package.json"
+            exit 1
+          fi
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # No dependency runs an install script here.
+      - run: bun install --frozen-lockfile --ignore-scripts
+      # The public release identity: repository variables, since every
+      # download carries them. No team id: the build is ad-hoc signed.
+      - name: Write the release identity
+        env:
+          APP_PUBLIC_NAME: ${{ vars.APP_PUBLIC_NAME }}
+          APP_PUBLIC_IDENTIFIER: ${{ vars.APP_PUBLIC_IDENTIFIER }}
+        run: |
+          if [ -z "$APP_PUBLIC_NAME" ] || [ -z "$APP_PUBLIC_IDENTIFIER" ]; then
+            echo "::error::Set the APP_PUBLIC_NAME and APP_PUBLIC_IDENTIFIER repository variables"
+            exit 1
+          fi
+          jq -n --arg name "$APP_PUBLIC_NAME" --arg id "$APP_PUBLIC_IDENTIFIER" \
+            '{productName: $name, identifier: $id}' > "$RUNNER_TEMP/release-identity.json"
+      # Without createUpdaterArtifacts: the archive is packed and signed below,
+      # so this job never needs the update key.
+      - name: Build the macOS app, ad-hoc signed
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: bun run tauri build --bundles app --config "$RUNNER_TEMP/release-identity.json"
+      # The layout the updater unpacks: the .app at the archive's root.
+      - name: Pack the app for the updater
+        run: |
+          dir=src-tauri/target/release/bundle/macos
+          app="$(cd "$dir" && ls -d *.app)"
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/aos-macos-aarch64.app.tar.gz" -C "$dir" "$app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aos-macos-aarch64
+          path: ${{ runner.temp }}/aos-macos-aarch64.app.tar.gz
+          archive: false
+          retention-days: 3
+          if-no-files-found: error
+
+  release-publish:
+    needs: release-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: app-release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            bun.lock
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      # Only the Tauri CLI, at the version bun.lock pins, with no install
+      # script; npm checks each tarball against the registry's hash, and the
+      # check below holds that hash to bun.lock's.
+      - name: Install the signer
+        run: |
+          version="$(jq -r '.devDependencies["@tauri-apps/cli"]' package.json)"
+          mkdir -p "$RUNNER_TEMP/signer"
+          npm install --prefix "$RUNNER_TEMP/signer" --ignore-scripts --no-audit --no-fund \
+            "@tauri-apps/cli@$version" "@tauri-apps/cli-linux-x64-gnu@$version"
+          for pkg in @tauri-apps/cli @tauri-apps/cli-linux-x64-gnu; do
+            locked="$(grep -F "\"$pkg\": [\"$pkg@$version\"" bun.lock | grep -o 'sha512-[A-Za-z0-9+/=]*')"
+            installed="$(jq -r --arg p "node_modules/$pkg" '.packages[$p].integrity' "$RUNNER_TEMP/signer/package-lock.json")"
+            if [ -z "$locked" ] || [ "$locked" != "$installed" ]; then
+              echo "::error::$pkg@$version does not match bun.lock"
+              exit 1
+            fi
+          done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aos-macos-aarch64
+          path: ${{ runner.temp }}/release
+      # The update key exists in this step only. --app-version binds the
+      # signature to the release's version (requireSignedVersion in
+      # tauri.conf.json).
+      - name: Sign the archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::The app-release environment lacks TAURI_SIGNING_PRIVATE_KEY"
+            exit 1
+          fi
+          "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign \
+            --app-version "${TAG#app-v}" "$RUNNER_TEMP/release/aos-macos-aarch64.app.tar.gz"
+      # Points at this tag's own download, never at "latest".
+      - name: Write latest.json
+        env:
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          jq -n \
+            --arg version "${TAG#app-v}" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg signature "$(cat aos-macos-aarch64.app.tar.gz.sig)" \
+            --arg url "https://github.com/$REPOSITORY/releases/download/$TAG/aos-macos-aarch64.app.tar.gz" \
+            '{version: $version, pub_date: $date,
+              platforms: {"darwin-aarch64": {signature: $signature, url: $url}}}' > latest.json
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/aos-macos-aarch64.app.tar.gz
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          gh release create "$TAG" --repo "$REPOSITORY" --verify-tag \
+            --title "AOS app ${TAG#app-v}" \
+            --notes "macOS, Apple silicon. Ad-hoc signed: on a first install, open it with right-click, Open. Installed apps update from Settings." \
+            aos-macos-aarch64.app.tar.gz aos-macos-aarch64.app.tar.gz.sig latest.json
+
+  release-apple:
+    if: startsWith(github.ref, 'refs/tags/app-v') && vars.APPLE_RELEASE == 'true'
     runs-on: macos-latest
     timeout-minutes: 90
     environment: app-release

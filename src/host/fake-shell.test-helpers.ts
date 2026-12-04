@@ -8,6 +8,9 @@ import type {
   ConnectResult,
   ShellSocketEvent,
   ShellStatus,
+  ShellUpdate,
+  ShellUpdateStatus,
+  ShellUpdateEvent,
 } from "./shell-contract"
 import { SHELL_COMMANDS } from "./shell-contract"
 import type { ShellArgs, ShellBridge } from "./shell-bridge"
@@ -51,6 +54,9 @@ export function fakeShell({
   forget = async () => "restarting" as const,
   saved = true,
   fetch = async () => new Response("synthetic file"),
+  update = null,
+  automatic = true,
+  checks = [],
 }: {
   status?: ShellStatus
   agent?: () => AgentApp
@@ -58,7 +64,22 @@ export function fakeShell({
   forget?: () => Promise<"restarting" | "restart_required">
   saved?: boolean
   fetch?: (input: string, init?: RequestInit) => Promise<Response>
+  /**
+   * The release `update_check` answers; `update_install` reports a 3-byte
+   * download.
+   */
+  update?: ShellUpdate | null
+  /** Whether updates start automatic; `update_set_automatic` changes it. */
+  automatic?: boolean
+  /** Releases later checks answer in turn, after `update`; the last repeats. */
+  checks?: Array<ShellUpdate | null>
 } = {}) {
+  let isAutomatic = automatic
+  const answers = [update, ...checks]
+  const updateStatus = (): ShellUpdateStatus => ({
+    automatic: isAutomatic,
+    update: (answers.length > 1 ? answers.shift() : answers[0]) ?? null,
+  })
   const calls: Array<{
     command: string
     args?: ShellArgs
@@ -148,6 +169,20 @@ export function fakeShell({
         }
         case SHELL_COMMANDS.saveFile:
           return saved as T
+        case SHELL_COMMANDS.updateCheck:
+          return updateStatus() as T
+        case SHELL_COMMANDS.updateSetAutomatic:
+          isAutomatic = named.automatic as boolean
+          return { automatic: isAutomatic, update: answers[0] ?? null } as T
+        case SHELL_COMMANDS.updateInstall: {
+          const channel = named.onEvent as {
+            deliver: (event: ShellUpdateEvent) => void
+          }
+          channel.deliver({ kind: "started", contentLength: 3 })
+          channel.deliver({ kind: "progress", chunkLength: 3 })
+          channel.deliver({ kind: "finished" })
+          return undefined as T
+        }
       }
       throw new Error(`The fake shell has no command ${command}`)
     },

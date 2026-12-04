@@ -46,6 +46,12 @@ url = "=2.5.9"
 base64 = "=0.22.1"
 percent-encoding = "=2.3.2"
 
+# The app updating itself (src/update.rs), on macOS only: iOS apps update
+# through the App Store. Driven from Rust; the page gets none of the plugin's
+# permissions.
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-updater = "=2.14.1"
+
 # The one piece of UIKit the shell touches itself (src/ios.rs).
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "=0.6.5"

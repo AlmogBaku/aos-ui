@@ -408,8 +408,33 @@ export type Dictionary = {
     update: {
       title: string
       body: string
+      /** The deployment, not the app, is on the older major. */
+      deploymentTitle: string
+      deploymentBody: string
       /** `{version}` is substituted. */
       version: string
+      /** The Settings group of the app's updates (macOS). */
+      heading: string
+      checking: string
+      upToDate: string
+      checkFailed: string
+      /** `{version}` is substituted. */
+      available: string
+      install: string
+      installing: string
+      /** `{percent}` is substituted. */
+      downloading: string
+      installFailed: string
+      retry: string
+      /** The Settings switch; updates are automatic unless it is off. */
+      automatic: string
+      /** The shell installing by itself; `{version}` is substituted. */
+      installingVersion: string
+      /** `{version}` is substituted. */
+      installed: string
+      /** Follows `installed` while updates are automatic. */
+      restartsWhenIdle: string
+      restartNow: string
     }
   }
 }

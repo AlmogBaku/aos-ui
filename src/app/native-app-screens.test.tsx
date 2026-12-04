@@ -1,4 +1,11 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -7,6 +14,9 @@ import { fakeShell, shellStatus } from "@/host/fake-shell.test-helpers"
 import type { ConnectErrorCode } from "@/host"
 import { en } from "@/lib/i18n/dictionaries/en"
 
+import { useFakeClock } from "../../test/support/fake-clock"
+
+import { AppUpdateSettings, useAppUpdate } from "./app-update"
 import { ServerAddressScreen } from "./server-address-screen"
 import { ServerAddressSettings } from "./server-address-settings"
 import { UpdateAppScreen } from "./update-app-screen"
@@ -134,11 +144,130 @@ describe("the version screen", () => {
     setHostForTesting(
       createAppHost(fakeShell().bridge, shellStatus({ appVersion: "1.2.3" }))
     )
-    render(<UpdateAppScreen locale="en" dictionary={en} />)
+    render(<UpdateAppScreen older="app" locale="en" dictionary={en} />)
     expect(
       screen.getByRole("heading", { name: copy.update.title })
     ).toBeVisible()
     expect(screen.getByRole("alert")).toHaveTextContent(copy.update.body)
     expect(screen.getByText("App version 1.2.3")).toBeVisible()
+  })
+})
+
+describe("updating the app", () => {
+  const available = { version: "0.2.0", state: "available" } as const
+
+  it("offers the newer release on the Mac and installs it on a click", async () => {
+    const shell = fakeShell({ update: available, automatic: false })
+    setHostForTesting(createAppHost(shell.bridge, shellStatus()))
+    render(<UpdateAppScreen older="app" locale="en" dictionary={en} />)
+
+    await screen.findByText("Version 0.2.0 is available.")
+    await userEvent.click(screen.getByRole("button", { name: "Update now" }))
+
+    expect(shell.calls.map(({ command }) => command)).toEqual([
+      "update_check",
+      "update_install",
+    ])
+  })
+
+  it("asks for the deployment to be updated, not the app, when the deployment is older", async () => {
+    const shell = fakeShell({ update: available })
+    setHostForTesting(createAppHost(shell.bridge, shellStatus()))
+    render(<UpdateAppScreen older="deployment" locale="en" dictionary={en} />)
+
+    expect(
+      screen.getByRole("heading", { name: copy.update.deploymentTitle })
+    ).toBeVisible()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      copy.update.deploymentBody
+    )
+    expect(screen.queryByRole("button", { name: "Update now" })).toBeNull()
+    expect(shell.calls.map(({ command }) => command)).not.toContain(
+      "update_check"
+    )
+  })
+
+  it("says the app is the newest release when the shell found none", async () => {
+    setHostForTesting(createAppHost(fakeShell().bridge, shellStatus()))
+    render(<UpdateAppScreen older="app" locale="en" dictionary={en} />)
+
+    await screen.findByText(copy.update.upToDate)
+    expect(screen.queryByRole("button", { name: "Update now" })).toBeNull()
+  })
+
+  it("follows an install the shell runs by itself until it can restart into it", async () => {
+    const clock = useFakeClock()
+    const shell = fakeShell({
+      update: { version: "0.2.0", state: "installing" },
+      checks: [{ version: "0.2.0", state: "installed" }],
+    })
+    const updates = createAppHost(shell.bridge, shellStatus()).updates!
+    const { result } = renderHook(() =>
+      useAppUpdate(updates, { pollInterval: 100 })
+    )
+    const checks = () =>
+      shell.calls.filter(({ command }) => command === "update_check").length
+
+    await act(() => clock.advance(0))
+    expect(result.current.state).toEqual({
+      step: "installing",
+      version: "0.2.0",
+      percent: undefined,
+    })
+    await act(() => clock.advance(100))
+    expect(result.current.state).toEqual({
+      step: "installed",
+      version: "0.2.0",
+    })
+    expect(checks()).toBe(2)
+    await act(() => clock.advance(1000))
+    expect(checks(), "no asking once installed").toBe(2)
+
+    act(() => result.current.restart())
+    await act(() => clock.advance(0))
+    expect(shell.calls.at(-1)?.command).toBe("update_install")
+  })
+
+  it("updates automatically unless the switch in Settings is turned off", async () => {
+    const shell = fakeShell({
+      update: { version: "0.2.0", state: "installed" },
+    })
+    const updates = createAppHost(shell.bridge, shellStatus()).updates!
+    render(
+      <AppUpdateSettings updates={updates} dictionary={en} rowClassName="" />
+    )
+
+    const toggle = await screen.findByRole("switch", {
+      name: copy.update.automatic,
+    })
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(screen.getByRole("status")).toHaveTextContent(
+      `Version 0.2.0 is installed. ${copy.update.restartsWhenIdle}`
+    )
+
+    await userEvent.click(toggle)
+    expect(toggle).not.toBeChecked()
+    expect(shell.calls.at(-1)).toMatchObject({
+      command: "update_set_automatic",
+      args: { automatic: false },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /^Version 0\.2\.0 is installed\.$/
+      )
+    )
+    expect(
+      screen.getByRole("button", { name: copy.update.restartNow })
+    ).toBeVisible()
+  })
+
+  it("offers no update where the app cannot update itself", () => {
+    const shell = fakeShell({ update: available })
+    setHostForTesting(createAppHost(shell.bridge, shellStatus({ os: "ios" })))
+    render(<UpdateAppScreen older="app" locale="en" dictionary={en} />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent(copy.update.body)
+    expect(screen.queryByRole("button")).toBeNull()
+    expect(shell.calls).toEqual([])
   })
 })

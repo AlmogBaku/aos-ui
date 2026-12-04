@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The bundled page in the main window only (local content; no remote entry, so no frame and no navigated-to page gets IPC). No http permission here: connect grants exactly the validated origin at run time. No websocket permission: the page opens sockets only through socket_open, which dials the stored host and port. No fs, dialog, shell, process or notification permission: save_file and the restart run in Rust, and notifications belong to a later lane.",
+  "description": "The bundled page in the main window only (local content; no remote entry, so no frame and no navigated-to page gets IPC). No http permission here: connect grants exactly the validated origin at run time. No websocket permission: the page opens sockets only through socket_open, which dials the stored host and port. No fs, dialog, shell, process or notification permission: save_file and the restart run in Rust, and notifications belong to a later lane. On macOS the app updates itself through update_check and update_install, which take no arguments; the page gets none of the updater plugin's own permissions.",
   "local": true,
   "windows": ["main"],
   "permissions": [
@@ -15,6 +15,8 @@
     "allow-socket-send",
     "allow-socket-close",
     "allow-save-file",
+    "allow-update-check",
+    "allow-update-install",
     "deep-link:allow-get-current",
     {
       "identifier": "opener:allow-open-url",

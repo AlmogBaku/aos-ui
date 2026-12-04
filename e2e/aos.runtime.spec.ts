@@ -1,4 +1,4 @@
-import { HGW_EXTENSION_VERSION } from "@harness-gw/sdk/protocol"
+import { HGW_VERSION } from "@harness-gw/sdk/protocol"
 
 import { expandByKeyboard } from "./disclosure"
 import { collapseInspector } from "./support/inspector"
@@ -380,7 +380,7 @@ const script = {
   /** `InitializeResponse._meta.hgw` for the operator role. */
   initializeMeta: {
     // The hgw extension's own version, not ACP's `protocolVersion`.
-    version: HGW_EXTENSION_VERSION,
+    version: HGW_VERSION,
     role: "operator",
     extensions: {
       steer: true,

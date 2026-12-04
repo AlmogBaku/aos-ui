@@ -7,7 +7,7 @@ import {
 } from "@agentclientprotocol/sdk/experimental/v2/unstable"
 import { createAcpConnection } from "@harness-gw/sdk"
 import {
-  HGW_EXTENSION_VERSION,
+  HGW_VERSION,
   HGW_META_KEY,
   HGW_METHODS,
 } from "@harness-gw/sdk/protocol"
@@ -50,7 +50,7 @@ function forkingGateway({ holdArchived }: { holdArchived?: boolean } = {}) {
       capabilities: { session: { fork: {} } },
       _meta: {
         [HGW_META_KEY]: {
-          version: HGW_EXTENSION_VERSION,
+          version: HGW_VERSION,
           role: "operator",
           extensions: {
             steer: true,
