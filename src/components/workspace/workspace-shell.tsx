@@ -87,6 +87,7 @@ import {
   SessionThreadListTrigger,
 } from "./session-thread-list-item"
 import { RowIndicators, StatusDot } from "./status-dots"
+import { useRestHint } from "./use-rest-hint"
 import { WorkspaceAgentTile } from "./workspace-agent-tile"
 import { AttentionBadge } from "./attention-badge"
 import { agentRowCopy, agentRowLabel } from "./agent-row-label"
@@ -171,6 +172,11 @@ export type WorkspaceShellProps = {
   /** The selected Agent is an unfinished interview, not a provider Agent. */
   selectedAgentIsDraft?: boolean
   onSelectAgent: (agentId: string) => WorkspaceActionResult
+  /**
+   * A hint that the operator may pick the Agent soon: the pointer rests on its
+   * row in the Agent list, or focus stays there. Absent, nothing is hinted.
+   */
+  onPrepareAgent?: (agentId: string) => void
   /** Absent when the runtime cannot change Agent visibility. */
   onHideAgent?: (agentId: string) => WorkspaceActionResult
   /** Absent when the runtime cannot update Agents; per Agent, `muteEditable`. */
@@ -445,6 +451,7 @@ type AgentsPanelProps = Pick<
   | "environmentLabel"
   | "agentBuilderAvailable"
   | "onSelectAgent"
+  | "onPrepareAgent"
   | "onOpenAgentBuilder"
   | "onManageAgents"
   | "onActionError"
@@ -464,6 +471,7 @@ function AgentsPanel({
   environmentLabel,
   agentBuilderAvailable = true,
   onSelectAgent,
+  onPrepareAgent,
   onOpenAgentBuilder,
   onManageAgents,
   onActionError,
@@ -473,6 +481,7 @@ function AgentsPanel({
   commandsHost = false,
 }: AgentsPanelProps) {
   const rowCopy = agentRowCopy(dictionary)
+  const restHint = useRestHint(onPrepareAgent)
   return (
     <div className={styles.agentsPanel}>
       <div className={styles.panelHeading}>
@@ -517,6 +526,7 @@ function AgentsPanel({
                 data-agent-id={agent.id}
                 aria-current={isSelected ? "true" : undefined}
                 aria-label={agentRowLabel(agent, isSelected, rowCopy)}
+                {...restHint(agent.id)}
                 onClick={() => {
                   runAction(() => onSelectAgent(agent.id), onActionError)
                   onAfterSelectAgent?.()
@@ -1132,6 +1142,7 @@ export function WorkspaceShell({
   creatorNotice,
   selectedAgentIsDraft = false,
   onSelectAgent,
+  onPrepareAgent,
   onHideAgent,
   onSetAgentMuted,
   onDiscardDraft,
@@ -1165,6 +1176,7 @@ export function WorkspaceShell({
   surface,
   children,
 }: WorkspaceShellProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
   const shellRef = useRef<HTMLElement>(null)
   const artifactPanelRef = useRef<HTMLElement>(null)
   const [artifactWidth, setArtifactWidth] = useState<number | null>(
@@ -1329,9 +1341,12 @@ export function WorkspaceShell({
     target?.focus()
   }, [agentFocusRequest])
 
+  // The CSS lays the shell out by the `workspace` container's width, so this
+  // reads the same box; the shell's own border would put the two apart.
   useEffect(() => {
+    const container = containerRef.current
     const shell = shellRef.current
-    if (!shell || typeof ResizeObserver === "undefined") return
+    if (!container || !shell || typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return
       const desktop = entry.contentRect.width >= 1024
@@ -1346,7 +1361,7 @@ export function WorkspaceShell({
       )
       if (desktop) dispatchMobileNavigator({ type: "ENTER_DESKTOP" })
     })
-    observer.observe(shell)
+    observer.observe(container)
     return () => observer.disconnect()
   }, [navigationHidden])
 
@@ -1541,6 +1556,7 @@ export function WorkspaceShell({
     environmentLabel,
     agentBuilderAvailable,
     onSelectAgent,
+    onPrepareAgent,
     agentMenu,
     onOpenAgentBuilder,
     onManageAgents: () => {
@@ -1577,7 +1593,7 @@ export function WorkspaceShell({
   )
 
   return (
-    <div className={styles.workspaceContainer}>
+    <div ref={containerRef} className={styles.workspaceContainer}>
       <section
         ref={shellRef}
         className={styles.shell}

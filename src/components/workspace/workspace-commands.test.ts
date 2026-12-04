@@ -267,7 +267,7 @@ describe("workspace commands", () => {
       { notice: notices.copied },
     ],
     ["/undo 3", {}, {}, unmoved(notices.noSuchMessage)],
-    ["/usage", {}, { "surface.request": [["focusContext"]] }, undefined],
+    ["/usage", {}, { "surface.request": [["openContext"]] }, undefined],
     [
       "/help",
       {},

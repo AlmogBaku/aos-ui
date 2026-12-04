@@ -613,7 +613,7 @@ describe("Thread accessibility", () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  it("opens the model selector, focuses context usage, and shows an answer when a command asks", async () => {
+  it("opens the model selector and context usage, and shows an answer when a command asks", async () => {
     const surface = createSurfaceRequests()
     render(
       <LocalThread
@@ -638,8 +638,10 @@ describe("Thread accessibility", () => {
     act(() => surface.request("openModel"))
     expect(await screen.findByRole("option", { name: "Beta" })).toBeVisible()
 
-    act(() => surface.request("focusContext"))
+    expect(screen.queryByRole("dialog", { name: "Context" })).toBeNull()
+    act(() => surface.request("openContext"))
     expect(screen.getByRole("button", { name: "Context usage" })).toHaveFocus()
+    expect(await screen.findByRole("dialog", { name: "Context" })).toBeVisible()
 
     act(() =>
       surface.request({ kind: "notice", notice: "Copied", tone: "info" })
@@ -995,7 +997,7 @@ describe("Thread accessibility", () => {
     expect(update).toHaveBeenLastCalledWith({ selectedId: "opaque-fast" })
   })
 
-  it("omits categories the runtime did not provide", () => {
+  it("omits categories the runtime did not provide", async () => {
     render(
       <LocalThread
         initialMessages={[]}
@@ -1007,6 +1009,9 @@ describe("Thread accessibility", () => {
         }}
       />
     )
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Context usage" }))
 
     expect(screen.getByText("36k / 272k")).toBeInTheDocument()
     expect(screen.queryByText("System")).toBeNull()

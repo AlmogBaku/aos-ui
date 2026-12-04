@@ -177,6 +177,29 @@ test("the artifact view shows report.pdf as a card that downloads, opens the sid
   await expect(card).toBeVisible()
 })
 
+test("the narrowest desktop window opens an artifact in the side panel beside a usable conversation", async ({
+  page,
+}) => {
+  // 64rem of workspace inside the 1rem desktop gutters: the smallest window
+  // the desktop layout takes.
+  await page.setViewportSize({ width: 1056, height: 1000 })
+  await page.goto("/en/agent-aster/thread-aster-market")
+  await ready(page)
+
+  await send(page, "Publish an artifact")
+  await artifactFrame(page, "report.pdf")
+    .getByRole("button", { name: "View report.pdf" })
+    .click()
+  await expect(
+    panelView(page, "report.pdf").getByText(
+      "Synthetic fixture file for AOS UI."
+    )
+  ).toBeVisible()
+  await expect(
+    page.getByRole("textbox", { name: "Message input" })
+  ).toBeEditable()
+})
+
 test("the artifact view shows preview.png alone in its message", async ({
   page,
 }) => {

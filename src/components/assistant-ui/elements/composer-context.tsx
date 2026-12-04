@@ -1,6 +1,8 @@
 "use client"
 
-import type { ComponentProps, Ref } from "react"
+import type { Ref } from "react"
+
+import { Popover } from "@base-ui/react/popover"
 
 import type { ComposerSessionCost } from "@/components/assistant-ui/composer-features"
 import type { ComposerTurnUsage } from "@/runtime-adapters/contracts"
@@ -89,6 +91,8 @@ function clamp(value: number, min: number, max: number) {
 
 // Assistant UI Elements' ComposerContext, localized for AOS. Usage values are
 // expressed in thousands of tokens, matching the upstream component contract.
+// The panel is a popover in the page's top layer: inside the composer, the
+// conversation's scroll area would cut off whatever overhangs its edge.
 export function ComposerContext({
   usage,
   visibleSegments = ["system", "tools", "messages"],
@@ -96,10 +100,11 @@ export function ComposerContext({
   cost,
   locale = "en",
   labels = DEFAULT_LABELS,
+  open,
+  onOpenChange,
   triggerRef,
   className,
-  ...props
-}: Omit<ComponentProps<"div">, "children"> & {
+}: {
   usage: ComposerUsage
   visibleSegments?: readonly ("system" | "tools" | "messages")[]
   lastTurn?: ComposerTurnUsage | undefined
@@ -107,8 +112,11 @@ export function ComposerContext({
   /** Formats token counts and the cost; the popover copy comes from `labels`. */
   locale?: string
   labels?: ComposerContextLabels
-  /** Focusing the trigger is what reveals the panel; there is no open state. */
+  /** Hovering or pressing the trigger opens the panel; a caller may too. */
+  open?: boolean | undefined
+  onOpenChange?: ((open: boolean) => void) | undefined
   triggerRef?: Ref<HTMLButtonElement> | undefined
+  className?: string | undefined
 }) {
   const turnUsage = lastTurn ? formatTurnUsage(lastTurn, labels, locale) : ""
   const accounting = [
@@ -148,112 +156,18 @@ export function ComposerContext({
   ].filter((segment) => visibleSegments.includes(segment.id))
 
   return (
-    <div
-      data-slot="composer-context"
-      className={cn("group/ctx relative", className)}
-      {...props}
-    >
-      <div
-        className={cn(
-          paper,
-          "absolute end-0 bottom-full z-10 mb-1.5 flex origin-bottom-right flex-col gap-2 rounded-lg p-2",
-          accounting.length ? "w-64" : "w-48",
-          "transition-[opacity,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-          "pointer-events-none scale-[0.97] opacity-0",
-          "group-hover/ctx:pointer-events-auto group-hover/ctx:scale-100 group-hover/ctx:opacity-100",
-          "group-focus-within/ctx:pointer-events-auto group-focus-within/ctx:scale-100 group-focus-within/ctx:opacity-100"
-        )}
-      >
-        <div className="flex flex-col gap-1">
-          <div className="flex items-baseline justify-between">
-            <p className="text-xs font-medium">{labels.title}</p>
-            <p
-              className={cn(
-                mono,
-                "tabular-nums",
-                warn ? "text-red-500 dark:text-red-400" : "text-foreground/35"
-              )}
-            >
-              {Math.round(fraction * 100)}%
-            </p>
-          </div>
-          <div className="flex h-1 w-full gap-px overflow-hidden rounded-full bg-foreground/[0.06]">
-            {/*
-            A provider that attributes nothing still knows what it used, so the
-            bar reports that one unlabeled amount rather than reading empty
-            against a ring that shows the same context as filled.
-          */}
-            {(segments.length
-              ? segments
-              : [
-                  {
-                    label: labels.total,
-                    value: used,
-                    className: "bg-foreground/80",
-                  },
-                ]
-            ).map((segment) => (
-              <span
-                key={segment.label}
-                className={cn(
-                  "h-full transition-[width] duration-700 motion-reduce:transition-none",
-                  segment.className
-                )}
-                style={{ width: `${pct(segment.value, usage.total)}%` }}
-              />
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-col gap-1">
-          {segments.map((segment) => (
-            <div
-              key={segment.label}
-              className="flex items-center gap-1.5 text-xs leading-4 text-foreground/55"
-            >
-              <span
-                aria-hidden
-                className={cn("size-1.5 rounded-full", segment.className)}
-              />
-              <span className="flex-1">{segment.label}</span>
-              <span className={cn(mono, "text-foreground/40 tabular-nums")}>
-                {segment.value}k
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="h-px bg-foreground/[0.06]" />
-        <div className="flex items-center justify-between text-xs leading-4 text-foreground/55">
-          <span>{labels.total}</span>
-          <span className={cn(mono, "text-foreground/40 tabular-nums")}>
-            {used}k / {usage.total}k
-          </span>
-        </div>
-        {accounting.map((row) => (
-          <div
-            key={row.label}
-            className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs leading-4 text-foreground/55"
-          >
-            <span>{row.label}</span>
-            <span
-              className={cn(
-                mono,
-                "ms-auto whitespace-nowrap text-foreground/40 tabular-nums"
-              )}
-            >
-              {row.value}
-            </span>
-          </div>
-        ))}
-      </div>
-      <button
+    <Popover.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
+      <Popover.Trigger
         ref={triggerRef}
-        type="button"
+        openOnHover
+        delay={0}
         aria-label={labels.trigger}
         data-slot="composer-context-trigger"
         className={cn(
           ghostButton,
           "size-8",
-          warn && "text-red-500 dark:text-red-400"
+          warn && "text-red-500 dark:text-red-400",
+          className
         )}
       >
         <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-hidden>
@@ -277,7 +191,113 @@ export function ComposerContext({
             strokeDashoffset={circumference * (1 - clamp(fraction, 0, 1))}
           />
         </svg>
-      </button>
-    </div>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner
+          side="top"
+          align="end"
+          sideOffset={6}
+          collisionAvoidance={{ align: "shift" }}
+          className="isolate z-50"
+        >
+          <Popover.Popup
+            initialFocus={false}
+            className={cn(
+              paper,
+              "flex origin-(--transform-origin) flex-col gap-2 rounded-lg p-2 outline-none",
+              accounting.length ? "w-64" : "w-48",
+              "transition-[opacity,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+              "data-ending-style:scale-[0.97] data-ending-style:opacity-0 data-starting-style:scale-[0.97] data-starting-style:opacity-0"
+            )}
+          >
+            <div className="flex flex-col gap-1">
+              <div className="flex items-baseline justify-between">
+                <Popover.Title className="text-xs font-medium">
+                  {labels.title}
+                </Popover.Title>
+                <p
+                  className={cn(
+                    mono,
+                    "tabular-nums",
+                    warn
+                      ? "text-red-500 dark:text-red-400"
+                      : "text-foreground/35"
+                  )}
+                >
+                  {Math.round(fraction * 100)}%
+                </p>
+              </div>
+              <div className="flex h-1 w-full gap-px overflow-hidden rounded-full bg-foreground/[0.06]">
+                {/*
+                  A provider that attributes nothing still knows what it used,
+                  so the bar reports that one unlabeled amount rather than
+                  reading empty against a ring that shows the same context as
+                  filled.
+                */}
+                {(segments.length
+                  ? segments
+                  : [
+                      {
+                        label: labels.total,
+                        value: used,
+                        className: "bg-foreground/80",
+                      },
+                    ]
+                ).map((segment) => (
+                  <span
+                    key={segment.label}
+                    className={cn(
+                      "h-full transition-[width] duration-700 motion-reduce:transition-none",
+                      segment.className
+                    )}
+                    style={{ width: `${pct(segment.value, usage.total)}%` }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              {segments.map((segment) => (
+                <div
+                  key={segment.label}
+                  className="flex items-center gap-1.5 text-xs leading-4 text-foreground/55"
+                >
+                  <span
+                    aria-hidden
+                    className={cn("size-1.5 rounded-full", segment.className)}
+                  />
+                  <span className="flex-1">{segment.label}</span>
+                  <span className={cn(mono, "text-foreground/40 tabular-nums")}>
+                    {segment.value}k
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="h-px bg-foreground/[0.06]" />
+            <div className="flex items-center justify-between text-xs leading-4 text-foreground/55">
+              <span>{labels.total}</span>
+              <span className={cn(mono, "text-foreground/40 tabular-nums")}>
+                {used}k / {usage.total}k
+              </span>
+            </div>
+            {accounting.map((row) => (
+              <div
+                key={row.label}
+                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs leading-4 text-foreground/55"
+              >
+                <span>{row.label}</span>
+                <span
+                  className={cn(
+                    mono,
+                    "ms-auto whitespace-nowrap text-foreground/40 tabular-nums"
+                  )}
+                >
+                  {row.value}
+                </span>
+              </div>
+            ))}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }

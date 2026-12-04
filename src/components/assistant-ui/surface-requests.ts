@@ -7,7 +7,7 @@
  */
 export type WorkspaceSurfaceRequest =
   | "openModel"
-  | "focusContext"
+  | "openContext"
   | "openPalette"
   | "openKeyboardReference"
   | "closeActiveTab"

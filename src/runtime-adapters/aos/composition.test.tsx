@@ -46,6 +46,8 @@ vi.mock("react-router", () => ({
 type PromptParams = PromptRequest
 
 const AGENT_ID = "researcher"
+/** An Agent the catalog does not list, whose Sessions the gateway still makes. */
+const OTHER_AGENT_ID = "writer"
 /** The hidden New Agent creator, where a gateway lists one. */
 const CREATOR_ID = "agent-creator"
 const SESSION_ID = "session-1"
@@ -719,7 +721,7 @@ describe("provider-neutral AOS runtime composition", () => {
     expect(gateway.prompts).toHaveLength(1)
   })
 
-  it("keeps a refused draft's turn in the composer and opens the next draft empty", async () => {
+  it("keeps a refused draft's turn in the composer and opens the next draft without it", async () => {
     const { gateway, runtime } = mount()
     await waitFor(() => expect(runtime()).toBeDefined())
     const thread = () => runtime()!.assistantRuntime.thread
@@ -753,7 +755,8 @@ describe("provider-neutral AOS runtime composition", () => {
       screen.queryByText(en.runErrors.HGW_PROVIDER_UNAVAILABLE)
     ).not.toBeInTheDocument()
     expect(thread().getState().messages).toEqual([])
-    expect(thread().composer.getState().text).toBe("")
+    // The refused text is still the operator's unsent draft.
+    expect(thread().composer.getState().text).toBe("Ship it")
 
     await send("Ship it")
     await waitFor(() => expect(gateway.prompts).toHaveLength(1))
@@ -924,6 +927,23 @@ describe("a draft backed by the Session made as it opens", () => {
     await waitFor(() => expect(gateway.created).toEqual([AGENT_ID, AGENT_ID]))
   })
 
+  it("opens New session on the spare started when the operator was about to pick its Agent", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+
+    act(() => runtime()!.prepareNewSession?.(AGENT_ID))
+    await waitFor(() => expect(gateway.created).toEqual([AGENT_ID]))
+    await settle()
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+
+    expect(runtime()!.composer?.model).toMatchObject({
+      selectedId: "model-fast",
+    })
+    expect(gateway.created).toEqual([AGENT_ID])
+  })
+
   it("keeps the Session past the client's grace, so the model picked on the draft is the one its first message runs on", async () => {
     const clock = useFakeClock()
     const { gateway, runtime } = mount()
@@ -1008,7 +1028,53 @@ describe("a draft backed by the Session made as it opens", () => {
     expect(runtime()!.composer?.model).toBeDefined()
   })
 
-  it("closes an unsent draft's Session once when the operator leaves it, and never a sent one's", async () => {
+  it("keeps what each Agent's New session holds unsent while the operator is elsewhere", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    const threads = () => runtime()!.assistantRuntime.threads
+    const composer = () => runtime()!.assistantRuntime.thread.composer
+    const openNewSession = (agentId: string) =>
+      act(async () => {
+        await runtime()!.createSessionDraft?.(agentId)
+      })
+    await threads().getLoadThreadsPromise()
+    const chart = new File(["png"], "chart.png", { type: "image/png" })
+
+    await openNewSession(AGENT_ID)
+    await act(async () => {
+      composer().setText("For the researcher")
+      await composer().addAttachment(chart)
+    })
+    await act(async () => {
+      await threads().switchToThread(SESSION_ID)
+    })
+    expect(composer().getState().text).toBe("")
+    await openNewSession(AGENT_ID)
+    expect(composer().getState().text).toBe("For the researcher")
+
+    // Every Agent's New session shares Assistant UI's one new thread.
+    await openNewSession(OTHER_AGENT_ID)
+    expect(composer().getState()).toMatchObject({ text: "", attachments: [] })
+    act(() => composer().setText("For the writer"))
+    await openNewSession(AGENT_ID)
+    expect(composer().getState()).toMatchObject({
+      text: "For the researcher",
+      attachments: [{ name: "chart.png" }],
+    })
+    await openNewSession(OTHER_AGENT_ID)
+    expect(composer().getState()).toMatchObject({
+      text: "For the writer",
+      attachments: [],
+    })
+
+    // Sent text is the Session's message, and no New session keeps it.
+    act(() => composer().send())
+    await waitFor(() => expect(gateway.prompts).toHaveLength(1))
+    await openNewSession(OTHER_AGENT_ID)
+    expect(composer().getState().text).toBe("")
+  })
+
+  it("closes an unsent draft's Session once the operator leaves it after picking a model on it, and never a sent one's", async () => {
     const { gateway, runtime } = mount()
     await waitFor(() => expect(runtime()).toBeDefined())
     const threads = () => runtime()!.assistantRuntime.threads
@@ -1017,6 +1083,9 @@ describe("a draft backed by the Session made as it opens", () => {
       await runtime()!.createSessionDraft?.(AGENT_ID)
     })
     await waitFor(() => expect(runtime()!.composer?.model).toBeDefined())
+    await act(async () => {
+      await runtime()!.composer!.model!.update({ selectedId: "model-deep" })
+    })
 
     await act(async () => {
       await threads().switchToThread(SESSION_ID)

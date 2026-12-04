@@ -34,7 +34,10 @@ describe("AOS local draft registry", () => {
         switchToNewThread,
         getById: () => ({
           import: vi.fn(),
-          composer: { reset: vi.fn(async () => undefined) },
+          composer: {
+            reset: vi.fn(async () => undefined),
+            getState: () => ({ text: "", attachments: [] }),
+          },
         }),
         getState: () => ({
           mainThreadId,
@@ -58,6 +61,8 @@ describe("AOS local draft registry", () => {
 /** The Agent a host keeps no spare for, as the hidden creator. */
 const CREATOR = "creator"
 
+/** How many Agents keep a spare at once, the one on screen among them. */
+const SPARE_AGENTS = 3
 /** A spare this old is replaced, checked this often. */
 const MAX_AGE = 1_000
 const CHECK_EVERY = 100
@@ -123,6 +128,7 @@ function backingHost() {
   return {
     drafts: new AosDraftRegistry(host, {
       logger: { warn },
+      spareAgents: SPARE_AGENTS,
       maxAge: MAX_AGE,
       checkEvery: CHECK_EVERY,
       retryFirst: RETRY_FIRST,
@@ -160,29 +166,66 @@ function backingHost() {
 }
 
 describe("AOS draft backing Sessions", () => {
-  it("ends the Session of a draft slot opened again for another Agent", async () => {
-    const { drafts, answer, held, closed } = backingHost()
-    drafts.record("local-1", "alpha")
-    await answer(0, "alpha-session")
+  it.each([
+    {
+      case: "keeps an untouched one's Session as its Agent's spare",
+      touch: async () => undefined,
+      closed: [],
+      created: ["alpha", "beta"],
+    },
+    {
+      case: "ends the Session of one a model or effort was chosen on",
+      touch: async (host: ReturnType<typeof backingHost>) =>
+        host.drafts.markConfigured("alpha-draft"),
+      closed: ["alpha-draft"],
+      created: ["alpha", "beta", "alpha"],
+    },
+    {
+      case: "ends the Session of one gone stale",
+      touch: (
+        _host: ReturnType<typeof backingHost>,
+        clock: ReturnType<typeof useFakeClock>
+      ) => clock.advance(MAX_AGE),
+      closed: ["alpha-draft"],
+      created: ["alpha", "beta", "alpha"],
+    },
+  ])(
+    "leaving an unsent draft for another Agent's $case",
+    async ({ touch, closed, created }) => {
+      const clock = useFakeClock()
+      const host = backingHost()
+      const { drafts, answer, createdFor } = host
+      drafts.record("local-1", "alpha")
+      await answer(0, "alpha-draft")
+      await touch(host, clock)
 
-    drafts.record("local-1", "beta")
-    await answer(1, "beta-session")
+      // Assistant UI hands the one new thread's id out again.
+      drafts.record("local-1", "beta")
+      expect(host.closed).toEqual(closed)
+      await answer(1, "beta-draft")
+      expect(drafts.sessionFor("local-1")).toBe("beta-draft")
+      drafts.record("local-1", "alpha")
 
-    expect(closed).toEqual(["alpha-session"])
-    expect([...held]).toEqual(["beta-session"])
-    expect(drafts.sessionFor("local-1")).toBe("beta-session")
-  })
+      expect(host.closed).toEqual(closed)
+      expect(createdFor).toEqual(created)
+      expect(drafts.sessionFor("local-1")).toBe(
+        closed.length === 0 ? "alpha-draft" : undefined
+      )
+    }
+  )
 
-  it("ends a Session whose draft was left while it was being made", async () => {
-    const { drafts, answer, held, closed } = backingHost()
+  it("keeps the Session of a draft left while it was being made as its Agent's spare", async () => {
+    const { drafts, answer, createdFor, held, closed } = backingHost()
     drafts.record("local-1", "alpha")
 
     drafts.follow("session-elsewhere")
     await answer(0, "alpha-session")
+    drafts.record("local-2", "alpha")
 
-    expect(closed).toEqual(["alpha-session"])
-    expect(held.size).toBe(0)
-    expect(drafts.sessionFor("local-1")).toBeUndefined()
+    expect(closed).toEqual([])
+    expect([...held]).toEqual(["alpha-session"])
+    expect(createdFor).toEqual(["alpha"])
+    expect(drafts.sessionFor("local-2")).toBe("alpha-session")
   })
 
   it("gives up on a draft whose replacement Session is lost too", async () => {
@@ -214,26 +257,121 @@ describe("AOS draft backing Sessions", () => {
   })
 })
 
-describe("the spare Session kept for the Agent on screen", () => {
-  it("keeps one, for the Agent on screen alone, and none for the creator", async () => {
+describe("the spare Sessions kept for the Agents shown", () => {
+  it("keeps one per Agent shown, none for the creator, and hands a left Agent's back on return", async () => {
     const { drafts, answer, createdFor, held, closed } = backingHost()
     drafts.follow("thread-a", "alpha")
     drafts.follow("thread-a2", "alpha")
     drafts.follow("thread-b", "beta")
+    drafts.follow("thread-c", CREATOR)
     drafts.follow("thread-a", "alpha")
     await answer(0, "alpha-1")
     await answer(1, "beta-1")
-    await answer(2, "alpha-2")
 
-    expect(createdFor).toEqual(["alpha", "beta", "alpha"])
-    expect(closed).toEqual(["alpha-1", "beta-1"])
-    expect([...held]).toEqual(["alpha-2"])
+    drafts.record("local-1", "alpha")
 
-    drafts.follow("thread-c", CREATOR)
+    expect(createdFor).toEqual(["alpha", "beta"])
+    expect(closed).toEqual([])
+    expect([...held]).toEqual(["alpha-1", "beta-1"])
+    expect(drafts.sessionFor("local-1")).toBe("alpha-1")
+  })
 
-    expect(createdFor).toHaveLength(3)
-    expect(closed).toEqual(["alpha-1", "beta-1", "alpha-2"])
-    expect(held.size).toBe(0)
+  it("keeps spares for at most its cap of Agents, ending the least recently shown one's", async () => {
+    const { drafts, answer, closed } = backingHost()
+    drafts.follow("thread-a", "alpha")
+    await answer(0, "alpha-1")
+    drafts.follow("thread-b", "beta")
+    await answer(1, "beta-1")
+    drafts.follow("thread-c", "gamma")
+    await answer(2, "gamma-1")
+    // Shown again, alpha's spare is now more recent than beta's.
+    drafts.follow("thread-a", "alpha")
+
+    drafts.follow("thread-d", "delta")
+
+    expect(closed).toEqual(["beta-1"])
+  })
+
+  it("never ends the Agent on screen's spare to keep another, however long ago it was shown", async () => {
+    const { drafts, answer, closed } = backingHost()
+    drafts.follow("thread-a", "alpha")
+    await answer(0, "alpha-1")
+    drafts.prepare("beta")
+    await answer(1, "beta-1")
+    drafts.prepare("gamma")
+    await answer(2, "gamma-1")
+
+    drafts.prepare("delta")
+
+    expect(closed).toEqual(["beta-1"])
+    drafts.record("local-1", "alpha")
+    expect(drafts.sessionFor("local-1")).toBe("alpha-1")
+  })
+
+  it.each([
+    {
+      case: "picks it, taking its spare",
+      go: (drafts: AosDraftRegistry) => drafts.record("local-1", "alpha"),
+      closed: [],
+    },
+    {
+      case: "opens one of its Sessions",
+      go: (drafts: AosDraftRegistry) => drafts.follow("thread-a", "alpha"),
+      closed: ["beta-1"],
+    },
+  ])(
+    "keeps the spare of the Agent the operator leaves a draft for, however full, when the operator $case",
+    async ({ go, closed }) => {
+      const host = backingHost()
+      const { drafts, answer, held } = host
+      drafts.follow("thread-a", "alpha")
+      await answer(0, "alpha-1")
+      drafts.follow("thread-b", "beta")
+      await answer(1, "beta-1")
+      drafts.follow("thread-c", "gamma")
+      await answer(2, "gamma-1")
+      drafts.record("local-1", "lambda")
+      await answer(3, "lambda-draft")
+
+      go(drafts)
+
+      expect(host.closed).toEqual(closed)
+      expect(held).toContain("alpha-1")
+      expect(held).toContain("lambda-draft")
+    }
+  )
+
+  it("ends the stale spare of an Agent off screen and renews only the Agent on screen's", async () => {
+    const clock = useFakeClock()
+    const { drafts, answer, createdFor, closed } = backingHost()
+    onTestFinished(drafts.watch())
+    drafts.follow("thread-a", "alpha")
+    await answer(0, "alpha-1")
+    drafts.follow("thread-b", "beta")
+    await answer(1, "beta-1")
+
+    await clock.advance(MAX_AGE)
+
+    expect(closed).toEqual(["alpha-1"])
+    expect(createdFor).toEqual(["alpha", "beta", "beta"])
+  })
+
+  it("keeps the successor being made for a stale spare once its Agent is left, ending the stale one", async () => {
+    const clock = useFakeClock()
+    const { drafts, answer, createdFor, closed } = backingHost()
+    onTestFinished(drafts.watch())
+    drafts.follow("thread-a", "alpha")
+    await answer(0, "alpha-1")
+    await clock.advance(MAX_AGE)
+    expect(createdFor).toEqual(["alpha", "alpha"])
+
+    drafts.follow("thread-b", "beta")
+    expect(closed).toEqual(["alpha-1"])
+    await answer(1, "alpha-2")
+    drafts.record("local-1", "alpha")
+
+    expect(drafts.sessionFor("local-1")).toBe("alpha-2")
+    expect(createdFor).toEqual(["alpha", "alpha", "beta"])
   })
 
   it("hands New session the ready spare, creating nothing", async () => {
@@ -324,18 +462,19 @@ describe("the spare Session kept for the Agent on screen", () => {
     }
   )
 
-  it("makes a fresh spare once an unsent draft is left for its Agent, ending the draft's Session", async () => {
+  it("makes an unsent draft's Session its Agent's spare once the draft is left for another of its Sessions", async () => {
     const { drafts, answer, createdFor, closed } = backingHost()
     drafts.follow("thread-a", "alpha")
     await answer(0, "spare")
     drafts.record("local-1", "alpha")
     drafts.follow("local-1")
-    expect(createdFor).toEqual(["alpha"])
 
     drafts.follow("thread-a", "alpha")
+    drafts.record("local-2", "alpha")
 
-    expect(closed).toEqual(["spare"])
-    expect(createdFor).toEqual(["alpha", "alpha"])
+    expect(closed).toEqual([])
+    expect(createdFor).toEqual(["alpha"])
+    expect(drafts.sessionFor("local-2")).toBe("spare")
   })
 
   it("replaces a stale spare, making the new one before ending the old", async () => {
@@ -354,6 +493,18 @@ describe("the spare Session kept for the Agent on screen", () => {
 
     expect(closed).toEqual(["first"])
     expect([...held]).toEqual(["second"])
+  })
+
+  it("makes no spare while the tab is hidden, and makes the Agent on screen's as the tab is shown", async () => {
+    const { drafts, createdFor, setVisible } = backingHost()
+    onTestFinished(drafts.watch())
+    setVisible(false)
+
+    drafts.follow("thread-a", "alpha")
+    expect(createdFor).toEqual([])
+
+    setVisible(true)
+    expect(createdFor).toEqual(["alpha"])
   })
 
   it("replaces no stale spare while the tab is hidden, and replaces it as the tab is shown", async () => {
@@ -384,6 +535,19 @@ describe("the spare Session kept for the Agent on screen", () => {
 
     expect(createdFor).toEqual(["alpha", "alpha"])
     expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it("forgets the lost spare of an Agent off screen, making it no other", async () => {
+    const { drafts, answer, createdFor, gone, held } = backingHost()
+    drafts.follow("thread-a", "alpha")
+    await answer(0, "alpha-1")
+    drafts.follow("thread-b", "beta")
+    await answer(1, "beta-1")
+
+    gone.get("alpha-1")!()
+
+    expect(createdFor).toEqual(["alpha", "beta"])
+    expect([...held]).toEqual(["beta-1"])
   })
 
   it("waits out a backoff after its Agent's spare is refused, before trying again", async () => {
@@ -424,6 +588,90 @@ describe("the spare Session kept for the Agent on screen", () => {
 
     drafts.follow("thread-b", "beta")
     expect(createdFor).toEqual(["alpha", "alpha", "beta"])
+  })
+})
+
+describe("the hint that the operator may pick an Agent next", () => {
+  it("starts that Agent's spare, which its New session then takes", async () => {
+    const { drafts, answer, createdFor } = backingHost()
+    drafts.follow("thread-a", "alpha")
+    await answer(0, "alpha-1")
+
+    drafts.prepare("beta")
+    await answer(1, "beta-1")
+    drafts.record("local-1", "beta")
+
+    expect(createdFor).toEqual(["alpha", "beta"])
+    expect(drafts.sessionFor("local-1")).toBe("beta-1")
+  })
+
+  it.each([
+    {
+      case: "the creator",
+      agentId: CREATOR,
+      before: async () => undefined,
+    },
+    {
+      case: "the Agent on screen, whose stale spare only its renewal replaces",
+      agentId: "alpha",
+      before: async (
+        _host: ReturnType<typeof backingHost>,
+        clock: ReturnType<typeof useFakeClock>
+      ) => clock.advance(MAX_AGE),
+    },
+    {
+      case: "an Agent with a spare",
+      agentId: "beta",
+      before: async ({ drafts, answer }: ReturnType<typeof backingHost>) => {
+        drafts.prepare("beta")
+        await answer(1, "beta-1")
+      },
+    },
+    {
+      case: "an Agent whose spare is being made",
+      agentId: "beta",
+      before: async ({ drafts }: ReturnType<typeof backingHost>) =>
+        drafts.prepare("beta"),
+    },
+    {
+      case: "an Agent backing off after its spare was refused",
+      agentId: "beta",
+      before: async ({ drafts, refuse }: ReturnType<typeof backingHost>) => {
+        drafts.prepare("beta")
+        await refuse(1)
+      },
+    },
+    {
+      case: "a hidden tab",
+      agentId: "beta",
+      before: async ({ setVisible }: ReturnType<typeof backingHost>) =>
+        setVisible(false),
+    },
+  ])("makes nothing for $case", async ({ agentId, before }) => {
+    const clock = useFakeClock()
+    const host = backingHost()
+    host.drafts.follow("thread-a", "alpha")
+    await host.answer(0, "alpha-1")
+    await before(host, clock)
+    const made = host.createdFor.length
+
+    host.drafts.prepare(agentId)
+
+    expect(host.createdFor).toHaveLength(made)
+  })
+
+  it("replaces an Agent's stale spare", async () => {
+    const clock = useFakeClock()
+    const { drafts, answer, createdFor, closed } = backingHost()
+    drafts.follow("thread-a", "alpha")
+    drafts.prepare("beta")
+    await answer(1, "beta-1")
+    await clock.advance(MAX_AGE)
+
+    drafts.prepare("beta")
+
+    expect(closed).toEqual(["beta-1"])
+    expect(createdFor).toEqual(["alpha", "beta", "beta"])
   })
 })
 
