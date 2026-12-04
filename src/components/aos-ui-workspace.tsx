@@ -68,7 +68,10 @@ import type {
   TodoItem,
 } from "@/runtime-adapters/contracts"
 import type { ArtifactMessage } from "@/artifacts/artifacts"
-import { AcpConnectionClosedError } from "@/runtime-adapters/contracts"
+import {
+  AcpConnectionClosedError,
+  isAuthenticationRequired,
+} from "@/runtime-adapters/contracts"
 import { getWorkspaceCapabilities } from "@/runtime-adapters/workspace-state"
 import { cn } from "@/lib/utils"
 import { VoiceMediaProvider } from "@/components/assistant-ui/voice/voice-context"
@@ -360,20 +363,27 @@ function TodoDock({
   )
 }
 
-/** A gone connection says so in words; its socket's reason is no message. */
-function failureText(error: Error, locale: Locale) {
-  return error instanceof AcpConnectionClosedError
-    ? workspaceCopy[locale].connectionLost
+/**
+ * A gone connection says so in words, as does a provider that refused AOS's
+ * sign-in; neither the socket's reason nor ACP's refusal is a message.
+ */
+function failureText(error: Error, locale: Locale, dictionary: Dictionary) {
+  if (error instanceof AcpConnectionClosedError)
+    return workspaceCopy[locale].connectionLost
+  return isAuthenticationRequired(error)
+    ? dictionary.workspace.signInRefused
     : error.message
 }
 
 function WorkspaceError({
   locale,
+  dictionary,
   error,
   onRetry,
   onDismiss,
 }: {
   locale: Locale
+  dictionary: Dictionary
   error: Error
   onRetry: () => void
   onDismiss: () => void
@@ -383,7 +393,7 @@ function WorkspaceError({
     <ErrorToast
       locale={locale}
       title={copy.unavailable}
-      message={failureText(error, locale)}
+      message={failureText(error, locale, dictionary)}
       onDismiss={onDismiss}
       actions={
         <Button type="button" size="sm" variant="outline" onClick={onRetry}>
@@ -769,6 +779,7 @@ function WorkspaceContent({
           {shownWorkspaceError ? (
             <WorkspaceError
               locale={locale}
+              dictionary={dictionary}
               error={shownWorkspaceError}
               onRetry={retryWorkspace}
               onDismiss={() => setWorkspaceErrorDismissed(true)}
@@ -777,7 +788,7 @@ function WorkspaceContent({
             <ErrorToast
               locale={locale}
               title={workspaceCopy[locale].actionFailed}
-              message={failureText(actionError, locale)}
+              message={failureText(actionError, locale, dictionary)}
               onDismiss={() => setActionError(null)}
             />
           ) : null}

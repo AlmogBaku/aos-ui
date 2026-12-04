@@ -86,6 +86,8 @@ export const en = {
     conversation: "Conversation",
     resizeArtifact: "Resize",
     fixtureLabel: "Demo workspace",
+    signInRefused:
+      "The provider refused AOS's sign-in. Check the credential AOS uses for it, then try again.",
   },
   mobileNavigation: {
     backToAgents: "Back to Agents",

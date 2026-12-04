@@ -30,20 +30,56 @@ must run them too.
 
 ## Set the AOS note
 
-Hermes runs every AOS Session as the `aos-ui` platform, including a Session a
-schedule, the terminal, or a messaging channel began and the person continues
-in AOS. That platform has no note of its own, so without one the model keeps
-the rules it started with: plain text, and files as bare paths. Set the note in
-every profile, the default one included, with or without the tools:
+Hermes creates every AOS Session as the `acp` platform, so the note goes under
+`platform_hints.acp`; one under `aos-ui` no longer reaches a new Session.
+Without it the model writes plain text and delivers files as bare paths. A
+Session a schedule, the terminal, or a messaging channel began keeps that
+surface's guidance when the person continues it in AOS. Set the note in every
+profile, the default one included, with or without the tools:
 
 ```bash
-hermes -p <profile> config set platform_hints.aos-ui.append \
+hermes -p <profile> config set platform_hints.acp.append \
   "You are chatting in AOS UI, a web chat. Markdown renders with GitHub flavor: headings, tables, task lists, highlighted code, and mermaid diagrams. Show every file you deliver with the mcp__aos_ui__present_artifact tool, directly or through tool_call, when it is available; otherwise write MEDIA:/absolute/path on its own line. That includes a file another tool returns as a MEDIA: path, such as text_to_speech audio. Never deliver a file as a bare path or a ::preview{...} directive; AOS shows neither."
-hermes -p <profile> config get platform_hints.aos-ui.append
+hermes -p <profile> config get platform_hints.acp.append
 ```
 
 The last command must print the note back. A profile created later needs it
 too; the Agent creator copies its own to every Agent it builds.
+
+## Set the AOS tool list
+
+`platform_toolsets.acp` is the tool list a new AOS Session gets. It must
+include the `clarify` toolset, or the Agent cannot ask the person a question in
+AOS; with no `acp` list Hermes gives the Session its default `acp` tools, which
+leave `clarify` out. Ask the operator which other toolsets each profile's Agent
+should use in AOS; `hermes -p <profile> config get platform_toolsets` shows the
+lists the profile already has. The list replaces Hermes' default `acp` set
+rather than adding to it, so name every toolset the Agent should keep: `skills`
+whenever the profile has skills (without it Hermes leaves the skills out of the
+prompt), `todo` for Todos, and `delegation` for helpers. A list that names any MCP server must name
+`aos-ui` too; a list that names none keeps every enabled server:
+
+```bash
+hermes -p <profile> config set platform_toolsets.acp '[clarify, <toolset>, …]'
+hermes -p <profile> config get platform_toolsets.acp
+```
+
+The last command must print a list that includes `clarify`. The Agent creator
+builds each new Agent's list from the definition the person confirms.
+
+## Check the working folder and Session pruning
+
+AOS lists and creates an Agent's Sessions only when its profile names an
+absolute `terminal.cwd` for a directory that exists; a relative value, or none,
+gives the Agent no folder. Hermes marks an idle AOS Session ended, so
+`sessions.auto_prune` and `sessions.auto_archive` must stay off. Read each, and
+ask the operator before changing one:
+
+```bash
+hermes -p <profile> config get terminal.cwd           # an absolute path
+hermes -p <profile> config get sessions.auto_prune     # false
+hermes -p <profile> config get sessions.auto_archive   # false
+```
 
 ## Install the skills
 
@@ -56,7 +92,7 @@ ln -s <checkout>/shared/invite-link <profile-home>/skills/aos-invite-link
 
 `<profile-home>` is `~/.hermes` for the default profile. For
 `aos-invite-link`, set `AOS_GATEWAY_URL` to the operator gateway origin in
-the profile's environment. A running `hermes serve` caches the skills index:
+the profile's environment. A running Hermes gateway caches the skills index:
 ask the operator to restart it, then check with
 `hermes -p <profile> skills list`.
 
@@ -71,8 +107,12 @@ ln -s <checkout>/shared/agent-creator \
 hermes -p aos-agent-creator config set mcp_servers.aos-ui.url http://127.0.0.1:4110/mcp
 ```
 
-Set the [AOS note](#set-the-aos-note) on `aos-agent-creator` as well: the
-creator copies its own note to every Agent it builds.
+Set the [AOS note](#set-the-aos-note) and the [AOS tool list](#set-the-aos-tool-list)
+on `aos-agent-creator` as well, and give it an absolute `terminal.cwd`: the
+creator copies its own note to every Agent it builds. Its own list must
+include `terminal` and `file` beside `clarify`, since it writes each Agent with
+the `hermes` CLI and edits the profile's files, and `skills`, which loads the
+`aos-agent-creator` skill.
 
 Never pass `--clone`, `--clone-all`, or `--clone-from`. Replace the seeded
 `~/.hermes/profiles/aos-agent-creator/SOUL.md` with: "You are AOS's Agent

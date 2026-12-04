@@ -374,7 +374,7 @@ describe("applyUpdate messages", () => {
     ).toBe(streamed)
   })
 
-  describe("a replayed failure", () => {
+  describe("a replayed failure or Stop", () => {
     const error = { code: "provider_error", message: "Broke" }
     const history = { sequence: 0, turnId: "history" }
     const failedUpsert = (failure: unknown): Entry => [
@@ -400,21 +400,35 @@ describe("applyUpdate messages", () => {
       expect(replayed.execution.status).not.toBe("failed")
     })
 
-    it("fails a message that streamed nothing, with its own words", () => {
-      const replayed = fold([
-        userChunk("u1", "Go"),
-        [
-          { sessionUpdate: "agent_message", messageId: "a1", content: [] },
-          { ...history, failure: { message: "Public words" } },
-        ],
-      ])
+    it.each([
+      [
+        "fails",
+        { failure: { message: "Public words" } },
+        {
+          type: "incomplete",
+          reason: "error",
+          error: { message: "Public words" },
+        },
+      ],
+      [
+        "stops",
+        { stopReason: "cancelled" },
+        { type: "incomplete", reason: "cancelled" },
+      ],
+    ])(
+      "%s a message that streamed nothing, as its meta says",
+      (_ends, ending, status) => {
+        const replayed = fold([
+          userChunk("u1", "Go"),
+          [
+            { sessionUpdate: "agent_message", messageId: "a1", content: [] },
+            { ...history, ...ending },
+          ],
+        ])
 
-      expect(toThreadMessages(replayed)[1]?.status).toEqual({
-        type: "incomplete",
-        reason: "error",
-        error: { message: "Public words" },
-      })
-    })
+        expect(toThreadMessages(replayed)[1]?.status).toEqual(status)
+      }
+    )
 
     it("ignores a failure that does not parse", () => {
       const replayed = fold([
