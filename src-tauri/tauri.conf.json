@@ -63,7 +63,7 @@
       "desktop": { "schemes": ["aos"] }
     },
     "updater": {
-      "pubkey": "REPLACE-WITH-THE-RELEASE-PUBLIC-KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM1QTYyM0EwNEQ4REQ3M0YKUldRLzE0MU5vQ09tTlJoRWlicUpsWG1ldU1XN1k1UlAzZGNVWlE3ajcxNXNKcFJ4MS9lNlkzTlAK",
       "endpoints": [
         "https://github.com/AlmogBaku/aos-ui/releases/latest/download/latest.json"
       ],
