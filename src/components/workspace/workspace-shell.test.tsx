@@ -981,6 +981,7 @@ describe("WorkspaceShell", () => {
       "Mark unread",
       "Archive",
       "Branch",
+      "Copy session URL",
       "Close tab",
       "Delete",
     ])

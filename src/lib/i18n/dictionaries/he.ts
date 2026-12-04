@@ -120,6 +120,10 @@ export const he = {
     archiveSession: "העברה לארכיון",
     unarchiveSession: "הוצאה מהארכיון",
     branchSession: "פיצול",
+    copySessionLink: "העתקת כתובת השיחה",
+    copySessionLinkFailed: "לא ניתן היה להעתיק את כתובת השיחה.",
+    openSessionInApp: "פתיחה באפליקציה",
+    openLinksInApp: "פתיחת קישורי שיחות באפליקציה",
     deleteSession: "מחיקה",
     deleteSessionTitle: "למחוק את השיחה?",
     deleteSessionDescription:

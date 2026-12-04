@@ -1,6 +1,6 @@
 import { markdownToHtml } from "@/lib/markdown-html"
 
-type ClipboardContent = { text: string; html: string }
+type ClipboardContent = { text: string; html?: string }
 
 function copyWithSelection({ text, html }: ClipboardContent) {
   if (typeof document === "undefined" || !document.execCommand) {
@@ -26,7 +26,7 @@ function copyWithSelection({ text, html }: ClipboardContent) {
   const writeFlavors = (event: ClipboardEvent) => {
     if (!event.clipboardData) return
     event.clipboardData.setData("text/plain", text)
-    event.clipboardData.setData("text/html", html)
+    if (html !== undefined) event.clipboardData.setData("text/html", html)
     event.preventDefault()
   }
   document.addEventListener("copy", writeFlavors)
@@ -43,7 +43,7 @@ function copyWithSelection({ text, html }: ClipboardContent) {
 }
 
 async function writeWithClipboardApi({ text, html }: ClipboardContent) {
-  if (typeof ClipboardItem === "undefined") {
+  if (html === undefined || typeof ClipboardItem === "undefined") {
     await navigator.clipboard.writeText(text)
     return
   }
@@ -81,4 +81,9 @@ async function copyToClipboard(content: ClipboardContent) {
  */
 export function copyMarkdownToClipboard(markdown: string) {
   return copyToClipboard({ text: markdown, html: markdownToHtml(markdown) })
+}
+
+/** Copies plain text alone, such as a link. */
+export function copyTextToClipboard(text: string) {
+  return copyToClipboard({ text })
 }

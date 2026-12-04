@@ -53,6 +53,7 @@ import {
   SessionRowContextMenu,
   SessionRowMenuButton,
   sessionRowMenuCopy,
+  withSessionLinks,
   type SessionRowMenuHandlers,
 } from "./session-row-menu"
 import { SessionRenameDialog } from "./session-rename-dialog"
@@ -711,6 +712,13 @@ function SessionTabs({
   }
 
   const menuCopy = sessionRowMenuCopy(dictionary)
+  // Every tab is a Session of the selected Agent.
+  const tabMenu = withSessionLinks(
+    sessionMenu,
+    selectedAgentId,
+    menuCopy,
+    (error) => reportActionError(error, onActionError)
+  )
 
   return (
     <div
@@ -754,7 +762,7 @@ function SessionTabs({
                   locale={locale}
                   availability={sessionActions}
                   handlers={{
-                    ...sessionMenu,
+                    ...tabMenu,
                     onCloseTab: session.canClose
                       ? () => closeTab(session.sessionId)
                       : undefined,
@@ -889,7 +897,7 @@ function SessionTabs({
             locale={locale}
             availability={sessionActions}
             handlers={{
-              ...sessionMenu,
+              ...tabMenu,
               onCloseTab: activeSession.canClose
                 ? () => closeTab(activeSession.sessionId)
                 : undefined,

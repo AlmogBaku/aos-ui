@@ -128,6 +128,10 @@ export type Dictionary = {
     archiveSession: string
     unarchiveSession: string
     branchSession: string
+    copySessionLink: string
+    copySessionLinkFailed: string
+    openSessionInApp: string
+    openLinksInApp: string
     /** The `/fork` and `/branch` slash commands' menu description. */
     deleteSession: string
     deleteSessionTitle: string
