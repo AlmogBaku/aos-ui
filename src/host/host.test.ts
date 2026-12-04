@@ -5,7 +5,7 @@ import {
 import { createAcpConnection, acpSocketUrl } from "@harness-gw/sdk"
 import {
   HGW_ACP_PATH,
-  HGW_EXTENSION_VERSION,
+  HGW_VERSION,
   HGW_META_KEY,
 } from "@harness-gw/sdk/protocol"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -27,7 +27,7 @@ afterEach(() => setHostForTesting(undefined))
  * A gateway that answers the ACP handshake, and nothing else, speaking
  * `version` of the hgw extension (this build's, unless a test says otherwise).
  */
-const gatewayAgent = (version: number = HGW_EXTENSION_VERSION) =>
+const gatewayAgent = (version: string = HGW_VERSION) =>
   agent({ name: "fake-gateway" }).onRequest(methods.agent.initialize, () => ({
     protocolVersion: 2,
     info: { name: "harness-gw", version: "1" },
@@ -234,7 +234,7 @@ describe("the shell socket", () => {
 
   it("reports a gateway on another hgw version as the mismatch, once", async () => {
     const shell = fakeShell({
-      agent: () => gatewayAgent(HGW_EXTENSION_VERSION + 1),
+      agent: () => gatewayAgent("2.0.0"),
     })
     const connection = connectionThroughShell(shell)
     const mismatch = vi.fn()
@@ -243,6 +243,7 @@ describe("the shell socket", () => {
     await expect(connection.initialized).rejects.toThrow()
     await vi.waitFor(() => expect(connection.status).toBe("closed"))
     expect(mismatch).toHaveBeenCalledTimes(1)
+    expect(mismatch).toHaveBeenCalledWith("app")
     // Subscribing after the refusal still hears it.
     const late = vi.fn()
     subscribeWireVersionMismatch(connection, late)

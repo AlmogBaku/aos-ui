@@ -18,7 +18,7 @@ import { z } from "zod"
 
 import { PART_GRACE_MS } from "@harness-gw/sdk"
 import {
-  HGW_EXTENSION_VERSION,
+  HGW_VERSION,
   HGW_JSONRPC_ERRORS,
   HGW_METHODS,
   HGW_META_KEY,
@@ -229,7 +229,7 @@ function createGatewayAgent({
       ...(forks ? { capabilities: { session: { fork: {} } } } : {}),
       _meta: {
         [HGW_META_KEY]: {
-          version: HGW_EXTENSION_VERSION,
+          version: HGW_VERSION,
           role: "operator",
           extensions: {
             steer: true,

@@ -10,7 +10,7 @@ export {
 } from "./host"
 export { resolveAppLink } from "./app-links"
 export type { Fetcher } from "./native-fetch"
-export { subscribeWireVersionMismatch } from "./wire-version"
+export { subscribeWireVersionMismatch, type OlderSide } from "./wire-version"
 export type {
   ConnectError,
   ConnectErrorCode,

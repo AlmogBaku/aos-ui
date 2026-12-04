@@ -144,7 +144,7 @@ describe("the version screen", () => {
     setHostForTesting(
       createAppHost(fakeShell().bridge, shellStatus({ appVersion: "1.2.3" }))
     )
-    render(<UpdateAppScreen locale="en" dictionary={en} />)
+    render(<UpdateAppScreen older="app" locale="en" dictionary={en} />)
     expect(
       screen.getByRole("heading", { name: copy.update.title })
     ).toBeVisible()
@@ -159,7 +159,7 @@ describe("updating the app", () => {
   it("offers the newer release on the Mac and installs it on a click", async () => {
     const shell = fakeShell({ update: available, automatic: false })
     setHostForTesting(createAppHost(shell.bridge, shellStatus()))
-    render(<UpdateAppScreen locale="en" dictionary={en} />)
+    render(<UpdateAppScreen older="app" locale="en" dictionary={en} />)
 
     await screen.findByText("Version 0.2.0 is available.")
     await userEvent.click(screen.getByRole("button", { name: "Update now" }))
@@ -170,9 +170,26 @@ describe("updating the app", () => {
     ])
   })
 
+  it("asks for the deployment to be updated, not the app, when the deployment is older", async () => {
+    const shell = fakeShell({ update: available })
+    setHostForTesting(createAppHost(shell.bridge, shellStatus()))
+    render(<UpdateAppScreen older="deployment" locale="en" dictionary={en} />)
+
+    expect(
+      screen.getByRole("heading", { name: copy.update.deploymentTitle })
+    ).toBeVisible()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      copy.update.deploymentBody
+    )
+    expect(screen.queryByRole("button", { name: "Update now" })).toBeNull()
+    expect(shell.calls.map(({ command }) => command)).not.toContain(
+      "update_check"
+    )
+  })
+
   it("says the app is the newest release when the shell found none", async () => {
     setHostForTesting(createAppHost(fakeShell().bridge, shellStatus()))
-    render(<UpdateAppScreen locale="en" dictionary={en} />)
+    render(<UpdateAppScreen older="app" locale="en" dictionary={en} />)
 
     await screen.findByText(copy.update.upToDate)
     expect(screen.queryByRole("button", { name: "Update now" })).toBeNull()
@@ -247,7 +264,7 @@ describe("updating the app", () => {
   it("offers no update where the app cannot update itself", () => {
     const shell = fakeShell({ update: available })
     setHostForTesting(createAppHost(shell.bridge, shellStatus({ os: "ios" })))
-    render(<UpdateAppScreen locale="en" dictionary={en} />)
+    render(<UpdateAppScreen older="app" locale="en" dictionary={en} />)
 
     expect(screen.getByRole("alert")).toHaveTextContent(copy.update.body)
     expect(screen.queryByRole("button")).toBeNull()

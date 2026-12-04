@@ -464,6 +464,9 @@ export const en = {
     update: {
       title: "Update the app",
       body: "This app and your deployment speak different versions of AOS. Install the version of the app that matches your deployment, then open it again.",
+      deploymentTitle: "Update your deployment",
+      deploymentBody:
+        "Your deployment runs an older version of AOS than this app. Ask whoever runs it to update it, then open the app again.",
       version: "App version {version}",
       heading: "Updates",
       checking: "Looking for a newer version…",

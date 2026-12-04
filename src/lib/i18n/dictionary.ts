@@ -408,6 +408,9 @@ export type Dictionary = {
     update: {
       title: string
       body: string
+      /** The deployment, not the app, is on the older major. */
+      deploymentTitle: string
+      deploymentBody: string
       /** `{version}` is substituted. */
       version: string
       /** The Settings group of the app's updates (macOS). */
