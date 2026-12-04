@@ -25,6 +25,7 @@ import {
   SessionRowMenuButton,
   type SessionRowMenuCopy,
   type SessionRowMenuHandlers,
+  withSessionLinks,
 } from "./session-row-menu"
 import {
   SessionThreadListItem,
@@ -515,8 +516,17 @@ export function AgentSessionHistory({
     threadListRuntime,
     onActionError,
   }
+  const rowHandlers = withSessionLinks(
+    sessionMenu ?? {},
+    navigation.agentId,
+    copy.sessionMenu,
+    (error) =>
+      onActionError
+        ? onActionError(error)
+        : console.error("AOS workspace action failed", error)
+  )
   const openHandlers: SessionRowMenuHandlers = {
-    ...sessionMenu,
+    ...rowHandlers,
     onRemoveOpenSession: onRemoveOpenSession
       ? (session) =>
           runAction(
@@ -580,7 +590,7 @@ export function AgentSessionHistory({
             sessions={visibleHistory}
             searchOnly={searchOnly}
             openable
-            handlers={sessionMenu ?? {}}
+            handlers={rowHandlers}
           />
         ) : null}
         {searching ? (

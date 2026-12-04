@@ -128,6 +128,10 @@ export const en = {
     archiveSession: "Archive",
     unarchiveSession: "Unarchive",
     branchSession: "Branch",
+    copySessionLink: "Copy session URL",
+    copySessionLinkFailed: "The session URL could not be copied.",
+    openSessionInApp: "Open in app",
+    openLinksInApp: "Open session links in the app",
     deleteSession: "Delete",
     deleteSessionTitle: "Delete this Session?",
     deleteSessionDescription:

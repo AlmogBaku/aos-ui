@@ -10,6 +10,12 @@ import userEvent from "@testing-library/user-event"
 import type { ComponentProps } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { createAppHost, setHostForTesting } from "@/host/host"
+import {
+  DEPLOYMENT,
+  fakeShell,
+  shellStatus,
+} from "@/host/fake-shell.test-helpers"
 import type { SessionSearchResult } from "@/runtime-adapters/contracts"
 
 import { useFakeClock } from "../../../test/support/fake-clock"
@@ -20,7 +26,12 @@ import {
 } from "./agent-session-history"
 import type { AgentSessionNavigation } from "./workspace-navigation-catalog"
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  setHostForTesting(undefined)
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 const copy: AgentSessionHistoryCopy = {
   searchSessions: "Search Sessions",
@@ -69,6 +80,9 @@ const copy: AgentSessionHistoryCopy = {
     archive: "Archive",
     unarchive: "Unarchive",
     branch: "Branch",
+    copyLink: "Copy session URL",
+    copyLinkFailed: "The session URL could not be copied.",
+    openInApp: "Open in app",
     delete: "Delete",
     closeTab: "Close tab",
     removeOpenSession: "Remove from open sessions",
@@ -424,6 +438,74 @@ describe("AgentSessionHistory", () => {
     expect(onDelete).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ sessionId: "open-match" })
     )
+  })
+
+  it("copies a Session URL on the deployment, not the app's own page", async () => {
+    setHostForTesting(createAppHost(fakeShell().bridge, shellStatus()))
+    vi.stubGlobal("isSecureContext", true)
+    const user = userEvent.setup()
+    renderHistory({ navigation: { ...navigation, historySessions: [] } })
+
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: /Open Session: Shared research/ })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Copy session URL" })
+    )
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      `${DEPLOYMENT}/agent-a/open-match`
+    )
+  })
+
+  it("offers no Session URL in the app before a deployment is stored", async () => {
+    setHostForTesting(
+      createAppHost(fakeShell().bridge, shellStatus({ storedOrigin: null }))
+    )
+    const user = userEvent.setup()
+    renderHistory({
+      sessionMenu: { onRename: vi.fn() },
+      availability: allActions,
+    })
+
+    await user.click(
+      screen.getByRole("button", { name: "Session actions: Shared findings" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Rename" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("menuitem", { name: "Copy session URL" })
+    ).toBeNull()
+  })
+
+  it("hands a Session to the app from a browser on a platform the app runs on", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_2) Safari/605.1.15"
+    )
+    const user = userEvent.setup()
+    renderHistory({ navigation: { ...navigation, historySessions: [] } })
+
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: /Open Session: Shared research/ })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Open in app" })
+    )
+    expect(assign).toHaveBeenCalledExactlyOnceWith("aos:/agent-a/open-match")
+  })
+
+  it("offers no hand-off to the app where the app does not run", async () => {
+    renderHistory({ navigation: { ...navigation, historySessions: [] } })
+
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: /Open Session: Shared research/ })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Copy session URL" })
+    ).toBeVisible()
+    expect(screen.queryByRole("menuitem", { name: "Open in app" })).toBeNull()
   })
 
   it("disables an action the runtime does not declare and says so", async () => {

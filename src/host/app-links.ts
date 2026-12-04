@@ -40,3 +40,8 @@ export function resolveAppLink(link: string): string | undefined {
   // cannot name a Session two ways.
   return pathname === url.pathname ? pathname : undefined
 }
+
+/** The custom-scheme link that opens `pathname` in the app: `aos:/<agent>/<session>`. */
+export function appLinkFor(pathname: string): string {
+  return `${APP_LINK_SCHEME}:${pathname}`
+}

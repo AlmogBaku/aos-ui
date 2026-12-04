@@ -3,10 +3,12 @@
 import { ContextMenu } from "@base-ui/react/context-menu"
 import { Menu } from "@base-ui/react/menu"
 import {
+  AppWindow,
   Archive,
   ArchiveRestore,
   Ellipsis,
   GitFork,
+  Link,
   Mail,
   MailOpen,
   Pencil,
@@ -29,8 +31,11 @@ import {
   type MenuPopupEntries,
   type MenuPopupEntry,
 } from "@/components/ui/menu-popup"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
+import { appSessionLink, canOpenInApp } from "@/lib/app-handoff"
+import { sessionLink } from "@/lib/session-link"
 import type { SessionActionCapabilities } from "@/runtime-adapters/contracts"
 
 import type { WorkspaceSession } from "./workspace-shell"
@@ -45,6 +50,9 @@ export type SessionRowMenuCopy = {
   archive: string
   unarchive: string
   branch: string
+  copyLink: string
+  copyLinkFailed: string
+  openInApp: string
   delete: string
   closeTab: string
   removeOpenSession: string
@@ -63,6 +71,9 @@ export function sessionRowMenuCopy(dictionary: Dictionary): SessionRowMenuCopy {
     archive: dictionary.actions.archiveSession,
     unarchive: dictionary.actions.unarchiveSession,
     branch: dictionary.actions.branchSession,
+    copyLink: dictionary.actions.copySessionLink,
+    copyLinkFailed: dictionary.actions.copySessionLinkFailed,
+    openInApp: dictionary.actions.openSessionInApp,
     delete: dictionary.actions.deleteSession,
     closeTab: dictionary.actions.closeTab,
     removeOpenSession: dictionary.mobileNavigation.removeOpenSession,
@@ -80,6 +91,8 @@ export type SessionRowMenuHandlers = {
   onToggleUnread?: (session: WorkspaceSession) => void
   onToggleArchive?: (session: WorkspaceSession) => void
   onFork?: (session: WorkspaceSession) => void
+  onCopyLink?: (session: WorkspaceSession) => void
+  onOpenInApp?: (session: WorkspaceSession) => void
   onDelete?: (session: WorkspaceSession) => void
   onCloseTab?: (session: WorkspaceSession) => void
   onRemoveOpenSession?: (session: WorkspaceSession) => void
@@ -185,6 +198,26 @@ function sessionMenuEntries({
       run: () => onFork(session),
     })
   }
+  if (handlers.onCopyLink) {
+    const onCopyLink = handlers.onCopyLink
+    items.push({
+      id: "copy-link",
+      label: copy.copyLink,
+      icon: <Link aria-hidden="true" />,
+      available: true,
+      run: () => onCopyLink(session),
+    })
+  }
+  if (handlers.onOpenInApp) {
+    const onOpenInApp = handlers.onOpenInApp
+    items.push({
+      id: "open-in-app",
+      label: copy.openInApp,
+      icon: <AppWindow aria-hidden="true" />,
+      available: true,
+      run: () => onOpenInApp(session),
+    })
+  }
   if (handlers.onCloseTab) {
     const onCloseTab = handlers.onCloseTab
     items.push({
@@ -220,6 +253,40 @@ function sessionMenuEntries({
           }
         : null,
   }
+}
+
+/**
+ * Adds the link items to `handlers` for the Sessions of `agentId`. Copy
+ * session URL copies the deployment's https link; the copy starts inside the
+ * menu's selection, which is the gesture the clipboard needs, and a failure
+ * reaches `onError` as `copy.copyLinkFailed`. Inside the app with no
+ * deployment stored there is no link to copy, so that item is left out. Open
+ * in app is offered only by a browser on a platform the app runs on.
+ */
+export function withSessionLinks(
+  handlers: SessionRowMenuHandlers,
+  agentId: string | null,
+  copy: SessionRowMenuCopy,
+  onError: (error: unknown) => void
+): SessionRowMenuHandlers {
+  if (!agentId) return handlers
+  const linkTo = (sessionId: string) => sessionLink(agentId, sessionId)
+  const next = { ...handlers }
+  if (linkTo("") !== null) {
+    next.onCopyLink = (session) => {
+      const link = linkTo(session.sessionId)
+      void (
+        link === null
+          ? Promise.reject(new Error("No deployment address is stored"))
+          : copyTextToClipboard(link)
+      ).catch(() => onError(new Error(copy.copyLinkFailed)))
+    }
+  }
+  if (canOpenInApp()) {
+    next.onOpenInApp = (session) =>
+      globalThis.location.assign(appSessionLink(agentId, session.sessionId))
+  }
+  return next
 }
 
 /**

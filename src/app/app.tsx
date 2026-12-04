@@ -3,6 +3,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
@@ -27,6 +28,7 @@ import {
 import { getDictionary } from "@/lib/i18n/get-dictionary"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 import { stripLocaleFromPathname } from "@/lib/i18n/routing"
+import { openArrivalInApp } from "@/lib/app-handoff"
 import { captureInviteToken } from "@/lib/invite-fragment"
 import { HarnessRuntimeProvider } from "@/runtime-adapters/registry"
 import { createRuntimeClock } from "@shared/runtime-modes"
@@ -272,6 +274,16 @@ function Application() {
   useEffect(() => {
     if (dictionary && !inSettingsWindow) document.title = dictionary.productName
   }, [dictionary, inSettingsWindow])
+
+  const arrivalHandled = useRef(false)
+  useEffect(() => {
+    // Only the operator's browser workspace hands a fresh Session link to the
+    // app; the app itself and the guest lane never do.
+    if (inApp || config?.status !== "ready" || "surface" in config) return
+    if (arrivalHandled.current) return
+    arrivalHandled.current = true
+    openArrivalInApp()
+  }, [config, inApp])
 
   useEffect(() => {
     if (config?.status !== "ready" || "surface" in config) return

@@ -1,10 +1,11 @@
 "use client"
 
-import { Monitor, Moon, Sun, type LucideIcon } from "lucide-react"
+import { AppWindow, Monitor, Moon, Sun, type LucideIcon } from "lucide-react"
 import { useTheme } from "next-themes"
-import { useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore } from "react"
 
 import { buttonVariants } from "@/components/ui/button"
+import { Toggle } from "@/components/ui/toggle"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
   Tooltip,
@@ -12,6 +13,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import {
+  canOpenInApp,
+  readOpenLinksInApp,
+  writeOpenLinksInApp,
+} from "@/lib/app-handoff"
 import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 import { setPreferredLocale } from "@/lib/i18n/client"
@@ -103,6 +109,41 @@ export function ThemeControl({ dictionary }: { dictionary: Dictionary }) {
   )
 }
 
+/**
+ * Opens Session links in the AOS app on arrival, for this browser. Offered
+ * only where the app runs; off until the operator turns it on.
+ */
+function OpenLinksInAppToggle({ dictionary }: { dictionary: Dictionary }) {
+  const [available] = useState(() => canOpenInApp())
+  const [enabled, setEnabled] = useState(readOpenLinksInApp)
+  if (!available) return null
+  const label = dictionary.actions.openLinksInApp
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Toggle
+              size="sm"
+              // The bar's surface is the muted tone, so the on state needs ink.
+              className="text-muted-foreground data-pressed:bg-primary/15 data-pressed:text-primary"
+              aria-label={label}
+              pressed={enabled}
+              onPressedChange={(next) => {
+                writeOpenLinksInApp(next)
+                setEnabled(next)
+              }}
+            >
+              <AppWindow aria-hidden="true" />
+            </Toggle>
+          }
+        />
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
 export function WorkspacePreferences({
   locale,
   dictionary,
@@ -128,6 +169,7 @@ export function WorkspacePreferences({
 
       <div className={styles.preferenceActions}>
         {commandsHost ? <div data-keyboard-commands-host /> : null}
+        <OpenLinksInAppToggle dictionary={dictionary} />
         <button
           className={cn(
             buttonVariants({ variant: "ghost", size: "sm" }),
