@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   render,
   renderHook,
@@ -12,6 +13,8 @@ import { createAppHost, setHostForTesting } from "@/host/host"
 import { fakeShell, shellStatus } from "@/host/fake-shell.test-helpers"
 import type { ConnectErrorCode } from "@/host"
 import { en } from "@/lib/i18n/dictionaries/en"
+
+import { useFakeClock } from "../../test/support/fake-clock"
 
 import { AppUpdateSettings, useAppUpdate } from "./app-update"
 import { ServerAddressScreen } from "./server-address-screen"
@@ -176,33 +179,36 @@ describe("updating the app", () => {
   })
 
   it("follows an install the shell runs by itself until it can restart into it", async () => {
+    const clock = useFakeClock()
     const shell = fakeShell({
       update: { version: "0.2.0", state: "installing" },
       checks: [{ version: "0.2.0", state: "installed" }],
     })
     const updates = createAppHost(shell.bridge, shellStatus()).updates!
     const { result } = renderHook(() =>
-      useAppUpdate(updates, { pollInterval: 1 })
+      useAppUpdate(updates, { pollInterval: 100 })
     )
-
-    await waitFor(() =>
-      expect(result.current.state).toEqual({
-        step: "installed",
-        version: "0.2.0",
-      })
-    )
-    // Answered "installing" first, so it asked again; never past "installed".
     const checks = () =>
       shell.calls.filter(({ command }) => command === "update_check").length
-    expect(checks()).toBe(2)
-    const asked = shell.calls.length
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(shell.calls.length, "no asking once installed").toBe(asked)
 
-    result.current.restart()
-    await waitFor(() =>
-      expect(shell.calls.at(-1)?.command).toBe("update_install")
-    )
+    await act(() => clock.advance(0))
+    expect(result.current.state).toEqual({
+      step: "installing",
+      version: "0.2.0",
+      percent: undefined,
+    })
+    await act(() => clock.advance(100))
+    expect(result.current.state).toEqual({
+      step: "installed",
+      version: "0.2.0",
+    })
+    expect(checks()).toBe(2)
+    await act(() => clock.advance(1000))
+    expect(checks(), "no asking once installed").toBe(2)
+
+    act(() => result.current.restart())
+    await act(() => clock.advance(0))
+    expect(shell.calls.at(-1)?.command).toBe("update_install")
   })
 
   it("updates automatically unless the switch in Settings is turned off", async () => {
