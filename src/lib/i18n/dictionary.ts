@@ -87,6 +87,8 @@ export type Dictionary = {
     conversation: string
     resizeArtifact: string
     fixtureLabel: string
+    /** The runtime refused the gateway's credential, wherever it shows. */
+    signInRefused: string
   }
   mobileNavigation: {
     backToAgents: string

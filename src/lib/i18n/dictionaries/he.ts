@@ -80,6 +80,8 @@ export const he = {
     conversation: "שיחה",
     resizeArtifact: "שינוי רוחב",
     fixtureLabel: "סביבת הדגמה",
+    signInRefused:
+      "הספק דחה את ההתחברות של AOS. בדקו את פרטי ההתחברות ש-AOS משתמש בהם עבורו ונסו שוב.",
   },
   mobileNavigation: {
     backToAgents: "חזרה לסוכנים",

@@ -1827,19 +1827,26 @@ export function failSession(
 }
 
 /**
- * Whether the update between the two states ended a live run in a failure
- * before it wrote a reply, so no turn of its own shows the failure. A settled
- * state the gateway restates, such as an unknown one, ends no run.
+ * Whether the update between the two states ended a run in a failure the
+ * thread does not show as the provider holds it: a live run's before it wrote
+ * a reply, so no turn of its own shows the failure, or a reset
+ * (`HGW_RESET_REQUIRED`), after which the runtime holds none of the reply the
+ * run streamed. A reset counts when it is first reported, even after an
+ * interruption already ended the run; a settled state the gateway restates,
+ * such as an unknown one or the same reset, ends no run.
  */
-export function failedWithoutReply(
+export function failedUnstored(
   before: ProjectorState,
   after: ProjectorState
 ): boolean {
+  if (after.execution === before.execution) return false
+  if (after.execution.status !== "failed") return false
+  const reset = "HGW_RESET_REQUIRED"
+  if (after.execution.error?.code === reset)
+    return before.execution.error?.code !== reset
   return (
     (before.execution.status === "running" ||
       before.execution.status === "waiting-for-input") &&
-    after.execution !== before.execution &&
-    after.execution.status === "failed" &&
     activeAssistantId(before) === undefined
   )
 }

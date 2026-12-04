@@ -143,4 +143,4 @@ loopback URL works, and `tools-mcp` does not resolve). Restarting the
 AOS unit does not require restarting Hermes. Skills are plain directories:
 copy `shared/invite-link` or `shared/agent-creator` into the profile's
 `skills/`, or list the checkout's `shared/` under `skills.external_dirs`, and
-restart the managed `hermes serve` so its skills index reloads.
+restart the managed Hermes gateway so its skills index reloads.

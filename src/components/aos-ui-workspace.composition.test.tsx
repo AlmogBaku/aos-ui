@@ -1,3 +1,4 @@
+import { RequestError } from "@agentclientprotocol/sdk/experimental/v2/unstable"
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useMemo } from "react"
@@ -590,8 +591,9 @@ describe("AosUiApp fixture composition", () => {
   })
 
   // Full mount: a request the gone connection could not carry fails with the
-  // client's one class, whose own reason is a socket's DOM Event, not words.
-  it("words a lost connection in the workspace and action toasts, never as its own message", async () => {
+  // client's one class, whose own reason is a socket's DOM Event, not words;
+  // a provider that refused AOS's sign-in fails with ACP's refusal, likewise.
+  it("words a lost connection and a refused sign-in in the workspace and action toasts, never as their own message", async () => {
     const user = userEvent.setup()
     const lost = () =>
       new AcpConnectionClosedError(undefined, { cause: new Event("error") })
@@ -616,6 +618,16 @@ describe("AosUiApp fixture composition", () => {
     expect(alert).toHaveTextContent("The workspace could not be loaded.")
     expect(alert).toHaveTextContent(wording)
     expect(alert).not.toHaveTextContent(lost().message)
+    await user.click(
+      within(alert).getByRole("button", { name: "Dismiss notification" })
+    )
+
+    const refused = RequestError.authRequired()
+    act(() => failCatalog(refused))
+    alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("The workspace could not be loaded.")
+    expect(alert).toHaveTextContent(en.workspace.signInRefused)
+    expect(alert).not.toHaveTextContent(refused.message)
     await user.click(
       within(alert).getByRole("button", { name: "Dismiss notification" })
     )

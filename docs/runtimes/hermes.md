@@ -1,7 +1,11 @@
 # Run AOS with Hermes
 
-AOS reaches an independently operated `hermes serve` HTTP/WebSocket API
-through the [harness-gw](https://github.com/AlmogBaku/harness-gw) gateway.
+AOS reaches an independently operated Hermes gateway (`hermes gateway run`)
+through the [harness-gw](https://github.com/AlmogBaku/harness-gw) gateway,
+which dials the HTTP and WebSocket API of the Hermes gateway's Webapp listener.
+harness-gw speaks only that Hermes gateway's session wire: a standalone
+dashboard (`hermes dashboard`, `hermes serve`) is refused, and the runtime then
+reports itself unavailable.
 Hermes owns profiles, Sessions, runs, tools, credentials, and durable history.
 The browser connects to the gateway over ACP v2 WebSocket at `/api/v1/acp` on
 its own origin; it never sees the Hermes URL or token.
@@ -14,24 +18,67 @@ are documented in harness-gw's
 
 ## Prerequisites
 
-- An authenticated Hermes server reachable from the gateway
-- A Hermes server token in a private, owner-readable file
+- A Hermes gateway reachable from harness-gw, with its Webapp listener enabled
+  (`webapp.enabled`, `webapp.host`, `webapp.port`) and a non-loopback
+  `webapp.public_url` (see [Sign-in](#sign-in))
+- The Hermes server token in a private, owner-readable file, and the same token
+  provisioned to the Hermes gateway as `HERMES_DASHBOARD_SESSION_TOKEN`
 - Bun, or Docker with Compose
 
-The minimum supported Hermes revision is `v2026.9.24`.
+harness-gw's Hermes adapter follows the gateway of Hermes v0.23.6.
 
 ## Start Hermes independently
 
-Install and configure Hermes outside the AOS checkout, then start its native
-server:
+Install and configure Hermes outside the AOS checkout. Enable the Webapp
+listener in Hermes' configuration, then start its gateway:
 
-```bash
-hermes serve
+```yaml
+webapp:
+  enabled: true
+  host: 127.0.0.1
+  port: 9119
+  public_url: https://hermes.example.test
 ```
 
-The example gateway configuration expects Hermes at
+```bash
+hermes gateway run
+```
+
+The gateway configuration's `runtime.baseUrl` is the Webapp listener's
+address; the example configuration expects it at
 `http://host.docker.internal:9119`. Keep native profile state and credentials
 outside AOS.
+
+### Configure each profile
+
+Configure these in every profile AOS serves:
+
+- **The `acp` platform.** The gateway creates every new Session as `acp`, so
+  its guidance and its tools come from that platform: the [AOS note](#aos-note)
+  under `platform_hints.acp` and the tool list under `platform_toolsets.acp`,
+  which must include the `clarify` toolset. Settings under `aos-ui` no longer
+  reach a new Session.
+- **An absolute `terminal.cwd`** naming an existing directory. A relative
+  value, or none, gives the Agent no folder, and AOS can neither list nor
+  create its Sessions.
+- **The `aos-ui` MCP server** (`mcp_servers.aos-ui.url`; see
+  [Register the AOS UI tools](#register-the-aos-ui-tools)). Without it the
+  Agent has no AOS tools, and its artifacts cannot open: AOS shows "This
+  runtime cannot open this output."
+- **`sessions.auto_prune` and `sessions.auto_archive` stay off.** Hermes marks
+  an idle `acp` Session ended whenever the gateway releases it; the Session
+  stays listed and reopens on its next turn.
+
+### Sign-in
+
+The Hermes gateway accepts harness-gw's token only while its sign-in gate is
+on, and the gate needs a non-loopback `webapp.public_url`. The listener itself
+stays bound to loopback through `webapp.host`, so the gate does not make it
+reachable from elsewhere. Hermes compares the token with
+`HERMES_DASHBOARD_SESSION_TOKEN`, which must be provisioned to the Hermes
+gateway. Without the gate, or with another token, Hermes refuses harness-gw,
+and AOS shows that the provider refused its sign-in (see
+[Troubleshooting](../troubleshooting.md#hermes-authentication-fails)).
 
 ## Create private configuration
 
@@ -174,35 +221,46 @@ with `http://tools-mcp:4110/mcp`; under `deploy/compose.host.yaml` the loopback
 URL works as registered. The server loads on every platform the profile
 serves, messaging channels such as Telegram included.
 
-A running `hermes serve` connects a newly added server within about a minute
+A running Hermes gateway connects a newly added server within about a minute
 and refreshes a Session's tool list between turns, so no restart is needed.
 When `aos-ui` is the profile's first MCP server, run `/reload-mcp` in the
 Session, or start a new Session, to pick the tools up.
 
 ### AOS note
 
-Hermes adds the note of the platform a Session runs as to its prompt. The
-gateway opens every Session as the platform `aos-ui`, both when it creates one
-and when it resumes one, and that platform has no built-in note. Set one in
+Hermes adds the note of the platform a Session runs as to its prompt, and the
+gateway creates every Session as the platform `acp`. Set the note there in
 every profile AOS shows, with or without the AOS UI tools, so the model knows
 what AOS renders and shows files as Artifacts:
 
 ```bash
-hermes -p PROFILE config set platform_hints.aos-ui.append \
+hermes -p PROFILE config set platform_hints.acp.append \
   "You are chatting in AOS UI, a web chat. Markdown renders with GitHub flavor: headings, tables, task lists, highlighted code, and mermaid diagrams. Show every file you deliver with the mcp__aos_ui__present_artifact tool, directly or through tool_call, when it is available; otherwise write MEDIA:/absolute/path on its own line. That includes a file another tool returns as a MEDIA: path, such as text_to_speech audio. Never deliver a file as a bare path or a ::preview{...} directive; AOS shows neither."
 ```
 
-A Session begun on another surface, such as one a schedule opened from the
-terminal, keeps the prompt it started with. On its first AOS turn Hermes adds
-this note to the turn and tells the model it supersedes the earlier surface's
-guidance, so a profile without the note leaves that Session on the terminal's
-or messaging channel's rules. Hermes's desktop app, terminal, and messaging
-channels keep their own notes. Hermes also hides MCP tools behind tool search
-and lists each by its first sentence, clipped to 60 characters, which is why
-`present_artifact`'s description opens with "use it instead of a MEDIA:
-line". Hermes keeps an AOS Session's prompt and tool list until it compacts
-the Session, so a changed note reaches new Sessions and Sessions arriving from
-another surface.
+The note reaches only the Sessions AOS creates. Hermes ignores the platform a
+resume names, so a Session begun on another surface, such as one a schedule
+opened from the terminal, keeps that surface's guidance when it is continued in
+AOS (see [Known limits](#known-limits)). Hermes also hides MCP tools behind
+tool search and lists each by its first sentence, clipped to 60 characters,
+which is why `present_artifact`'s description opens with "use it instead of a
+MEDIA: line". Hermes keeps an AOS Session's prompt and tool list until it
+compacts the Session, so a changed note reaches new Sessions.
+
+The same platform's tool list, `platform_toolsets.acp`, is what a new AOS
+Session gets. It must include the `clarify` toolset, without which the Agent
+cannot ask a question; without an `acp` list Hermes gives the Session its
+default `acp` tools, which leave `clarify` out. List beside it every toolset
+the Agent should use in AOS. The list replaces Hermes' default `acp` set
+rather than adding to it, so name every toolset the Agent should keep: `skills`
+whenever the profile has skills (without it Hermes leaves the skills out of the
+prompt), `todo` for Todos, and `delegation` for helpers. A list that names any MCP server must name
+`aos-ui` too; a list that names none keeps every enabled server:
+
+```bash
+hermes -p PROFILE config set platform_toolsets.acp '[clarify, TOOLSET, …]'
+hermes -p PROFILE config get platform_toolsets.acp
+```
 
 ### Skills
 
@@ -219,8 +277,8 @@ skills:
 ```
 
 External directories are read-only and lose a name collision to the profile's
-own skills. Hermes caches the skills index of a running server, so restart
-`hermes serve` after adding a skill.
+own skills. Hermes caches the skills index of a running process, so restart
+the Hermes gateway after adding a skill.
 
 ## MCP Apps
 
@@ -242,7 +300,7 @@ Hermes guide.
 
 ## Sessions and Artifacts
 
-Sessions AOS creates carry `source: "aos-ui"`. An assistant
+Sessions AOS creates carry `source: "acp"`. An assistant
 `MEDIA:/absolute/path` line, Hermes's own delivery convention, becomes an
 Artifact card: the line leaves the prose, and a path that is relative,
 traverses, or names a credential file such as `.env` or `auth.json` is refused.
@@ -272,8 +330,9 @@ hold a path, token, or other private value.
 
 The marker grants no authority. After the user confirms a definition, the
 creator writes the new profile with `hermes profile create` and the other
-steps in the skill's `reference/harness-hermes.md`, so it needs Hermes's
-terminal tool. Right after creating the profile, it stamps that profile's
+steps in the skill's `reference/harness-hermes.md`, its `acp` note and tool
+list and an absolute `terminal.cwd` among them, so it needs Hermes's terminal
+tool. Right after creating the profile, it stamps that profile's
 `ui_meta.aos.creatorSessionId` with its own Session id (`$HERMES_SESSION_ID`),
 which reaches AOS as `_meta.aos` like the creator's marker. AOS shows the new
 Agent once Hermes lists it, and the stamped interview's draft **New Agent** row
@@ -307,25 +366,49 @@ harness-gw's Hermes guide.
 - AOS needs `display.tool_progress` left at its default (`all`). With `off`,
   live tool calls are withheld and appear only after a reload.
   `display.show_reasoning` gates nothing AOS reads.
-- Each served profile needs an existing `terminal.cwd` that is neither `.`,
-  `auto`, `cwd`, nor a missing directory; AOS lists it as the Agent's folder. A
-  named SSH profile needs an absolute remote `terminal.cwd` (`~/…` yields no
-  folder), or AOS cannot list, start, or resume its Sessions. A resumed
-  Session runs in the folder Hermes stored on its own row, which can differ.
-- After Hermes compacts a conversation, carried-forward messages get new ids;
-  an open tab keeps the old ones until the page reloads.
+- Each served profile needs an absolute `terminal.cwd` naming an existing
+  directory; AOS lists it as the Agent's folder. A relative value, or none,
+  gives the Agent no folder. A named SSH profile needs an absolute remote
+  `terminal.cwd` (`~/…` yields no folder), or AOS cannot list, start, or
+  resume its Sessions. A resumed Session runs in the folder Hermes stored on
+  its own row, which can differ.
+- A message sent through the gateway keeps its id when Hermes compacts the
+  conversation. Any other message, such as one stored before the move to the
+  Hermes gateway, gets a new id after a compaction; an open tab keeps the old
+  one until the page reloads.
 - Session rename, pin, archive, delete, mark unread/read, and provider-owned
   read state are available. Mark unread sends `PATCH {unread:true}` alongside
   the existing `PATCH {unread:false}` for mark read.
 - Voice controls appear for native STT/TTS interfaces and when the gateway
   `voice` block is configured; see [Use voice](../chat-voice.md).
-- A Hermes restart resets every active run once: the in-progress indicator
-  clears and history reloads from the Hermes transcript. No prompt is re-sent.
-  Hermes refusals keep Hermes' own words as the failure's second line.
+- A Hermes restart resets every active run: the in-progress indicator clears
+  and history reloads from the Hermes transcript. No prompt is re-sent. When
+  Hermes is down longer than the gateway's 20 s heal grace, the turn is first
+  reported interrupted and, if Hermes restarted, then reset: two reports, by
+  design. Hermes refusals keep Hermes' own words as the failure's second line.
 
 Disconnecting a browser does not stop work. Hermes owns native recovery,
 including auto-continue, and the gateway reattaches without submitting a new
 prompt.
+
+## Known limits
+
+- Writing from AOS in a conversation begun on a messaging platform is routed
+  by Hermes as a message on that platform, and the reply may also be delivered
+  to that platform's chat. A platform that ends its conversation after each
+  delivery starts a new conversation with no memory. AOS neither prevents nor
+  explains either.
+- Sessions that existed before the move to the Hermes gateway run as `desktop`
+  with Hermes' desktop guidance, which mentions widgets AOS does not show.
+- A helper's messages arrive message by message, not word by word: the gateway
+  reads the helper's transcript while it works.
+- A Session nobody has written in is not listed, and one AOS opened that
+  nobody wrote in is deleted once it has sat idle for the gateway's
+  `runtime.sessionIdleMs` (five minutes by default).
+- A guest invitation made with an instruction sets its Session up with a hidden
+  turn, so the first guest send waits for that turn, up to 60 s. A setup that
+  keeps failing is tried again on every guest send, and nothing caps the
+  repeats.
 
 ## Verify
 
@@ -333,6 +416,9 @@ prompt.
 bunx vitest run packages/tools-mcp
 curl --fail --silent http://127.0.0.1:4110/health
 hermes -p PROFILE mcp test aos-ui
+hermes -p PROFILE config get platform_hints.acp.append   # the AOS note
+hermes -p PROFILE config get platform_toolsets.acp       # includes clarify
+hermes -p PROFILE config get terminal.cwd                # an absolute path
 ```
 
 Live acceptance requires an approved profile, disposable Session, and real

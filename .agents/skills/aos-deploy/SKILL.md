@@ -164,6 +164,15 @@ receive its environment; editing a runtime `.env` alone does not update an
 already-managed systemd service. Set `AOS_UI_HOST_UID` and `AOS_UI_HOST_GID`
 on Linux so container volumes are owned by the correct host user.
 
+From harness-gw 0.20, Hermes must run as the Hermes gateway
+(`hermes gateway run`) with its Webapp listener on (`webapp.enabled`), and
+`runtime.baseUrl` names that listener. The gateway refuses a standalone
+`hermes dashboard`, and the runtime then stays unavailable. Sign-in needs a
+non-loopback `webapp.public_url` in Hermes' configuration and the gateway's
+Hermes token provisioned to the Hermes gateway as
+`HERMES_DASHBOARD_SESSION_TOKEN`; `webapp.host` keeps the listener on loopback.
+See [Sign-in](../../../docs/runtimes/hermes.md#sign-in).
+
 The `aos-invite-link` skill mints bearer invitations with one `curl` to the
 operator lane's `POST /api/v1/guest-invitations`. The gateway admits any
 request that carries no `Origin` (only a foreign or `null` one is refused), so
@@ -177,11 +186,12 @@ which Compose always publishes on `127.0.0.1:${AOS_UI_TOOLS_MCP_PORT:-4110}`
 (or `bun run tools-mcp:serve` outside Compose). It has no authentication; never
 widen its bind. Register `http://127.0.0.1:4110/mcp` as the `aos-ui` MCP server
 in each Hermes profile's `mcp_servers` and confirm it with
-`hermes -p PROFILE mcp test aos-ui`; a running `hermes serve` picks it up
-without a restart. Set the AOS note in every Hermes profile too, with or
-without the tools, as `shared/install/reference/harness-hermes.md` shows under
-**Set the AOS note**; without it, a Session a schedule or the terminal began
-keeps that surface's rules when the person continues it in AOS. The gateway reads the chart, map, and stats views from that
+`hermes -p PROFILE mcp test aos-ui`; a running Hermes gateway picks it up
+without a restart. Set the AOS note and the AOS tool list in every Hermes
+profile too, with or without the tools, and give each profile an absolute
+`terminal.cwd`, as `shared/install/reference/harness-hermes.md` shows; the
+gateway creates every Session as the `acp` platform, so both live under `acp`,
+and settings under `aos-ui` no longer reach a new Session. The gateway reads the chart, map, and stats views from that
 URL too, but a gateway container does not share the host's loopback: its
 config sets `mcpApps.fallback.servers.aos-ui.url: http://tools-mcp:4110/mcp`.
 For file reads, the `tools-mcp` service fetches from the gateway's file route
@@ -196,7 +206,7 @@ in a bridged shape, the same origins to `http://caddy:18080` and
 `http://caddy:18081`. Map each lane origin to its own lane's site, since only
 the guest listener accepts a guest pass. Install the `aos-invite-link` and `aos-agent-creator` skills
 by copying them into the profile's `skills/` directory or listing the checkout's
-`shared/` directory under `skills.external_dirs`, then restart `hermes serve`.
+`shared/` directory under `skills.external_dirs`, then restart the Hermes gateway.
 Register the server with OpenClaw disabled and let the gateway enable it per
 Session, as the OpenClaw runtime guide describes; charts, maps, and stats also
 need `mcp.apps.enabled: true` on the Gateway.
@@ -262,8 +272,13 @@ over its public origin. Confirm unauthenticated `GET /api/v1/runtime` on the
 guest host returns `401`, operator-only routes such as
 `POST /api/v1/guest-invitations` return `404` there, and guest attempts to
 reach `/hermes/` and `/auth/` do not reach the native runtime. On Hermes,
-confirm `hermes -p PROFILE config get platform_hints.aos-ui.append` prints the
-AOS note for every profile, and report each profile that prints none.
+confirm for every profile that `hermes -p PROFILE config get
+platform_hints.acp.append` prints the AOS note, `platform_toolsets.acp` lists
+`clarify`, and `terminal.cwd` is an absolute path, and report each profile
+that falls short. Confirm `/api/v1/healthz` shows the Hermes link `ready`: a
+refused sign-in shows it `lost` with `failure: "runtime_authentication_required"`,
+and a standalone dashboard leaves it `lost` with no failure and the runtime
+unavailable (`/api/v1/readyz` answers 503).
 
 Verify that both gateway listeners resolve the same configured Runtime instance while
 retaining distinct route and projection policies. Exercise one normalized

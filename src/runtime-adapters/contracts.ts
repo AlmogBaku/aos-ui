@@ -82,6 +82,11 @@ export { AgentUpdateError } from "@harness-gw/sdk"
 // transport's own reason is only its `cause`, so the UI words it itself.
 export { AcpConnectionClosedError } from "@harness-gw/sdk"
 
+// ACP's authentication refusal. The operator listener asks for no ACP sign-in,
+// so there it means the runtime refused the gateway's credential, and the UI
+// words it itself.
+export { isAuthenticationRequired } from "@harness-gw/sdk"
+
 export type SessionStatus =
   | "idle"
   | "running"

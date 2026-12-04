@@ -14,7 +14,7 @@
         "@dnd-kit/sortable": "^10.0.0",
         "@dnd-kit/utilities": "^3.2.2",
         "@fontsource/michroma": "^5.3.0",
-        "@harness-gw/sdk": "0.19.0",
+        "@harness-gw/sdk": "/home/anakin/projects/hermes-gateway-probe/sdk/harness-gw-sdk-0.20.0.tgz",
         "@modelcontextprotocol/client": "2.4.0",
         "@modelcontextprotocol/core": "2.4.0",
         "@modelcontextprotocol/ext-apps": "2.0.3",
@@ -354,7 +354,7 @@
 
     "@fontsource/michroma": ["@fontsource/michroma@5.3.0", "", {}, "sha512-9sbGD7ek1hGvq0TmgNPFbuI3k7qwXVdZ+zCDsTHDGRIQqfYrpYWwEYcwH2fzOtvn8uiGqzAoJ72vuFE3v/hDdg=="],
 
-    "@harness-gw/sdk": ["@harness-gw/sdk@0.19.0", "", { "dependencies": { "cockatiel": "4.0.0", "pino": "10.4.0", "xstate": "5.33.2" }, "peerDependencies": { "@agentclientprotocol/sdk": "2.7.0", "@modelcontextprotocol/core": "^2.3.1", "zod": "^4.5.4" } }, "sha512-69UON2uOQOpkH9I1wRKW1mmuhl4IlY7o6I6KBFQUmBHCavkcwEEJ/q4yB7iB9NkBBfH1GsRqGuTMv61DDMiQuw=="],
+    "@harness-gw/sdk": ["@harness-gw/sdk@/home/anakin/projects/hermes-gateway-probe/sdk/harness-gw-sdk-0.20.0.tgz", { "dependencies": { "cockatiel": "4.0.0", "pino": "10.4.0", "xstate": "5.33.2" }, "peerDependencies": { "@agentclientprotocol/sdk": "2.7.0", "@modelcontextprotocol/core": "^2.3.1", "zod": "^4.5.4" } }, "sha512-AZnHVn+//6sC09mqgnsgUgxfykyMOrfU2XwRZwsmFs+WrUw8CUvn4GC7tByY9SLqKz9Qv3ac+ezd9MSk7bsVow=="],
 
     "@hono/node-server": ["@hono/node-server@2.1.4", "", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-2g1qeHl4BduwDn6L8nkAvDrPUWPMlkQ//a5NhP/zIyaXKMjZNRV+cG9Csu+BiJFf6+68pqzjf4Hi5sJGKHuS1g=="],
 

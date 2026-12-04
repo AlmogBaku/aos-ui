@@ -42,6 +42,7 @@ import {
 import {
   type Logger,
   type AcpApprovals,
+  isAuthenticationRequired,
   subscribeHgwNotification,
   type AcpConnection,
 } from "@harness-gw/sdk"
@@ -77,7 +78,7 @@ import {
   applyUpdate,
   childSessions,
   clearTranscript,
-  failedWithoutReply,
+  failedUnstored,
   failLatestTurn,
   failSession,
   initialProjectorState,
@@ -176,7 +177,8 @@ export type UseAcpRuntimeOptions = {
   onComposerPrefill?: (text: string) => void
   /**
    * Localizes a normalized failure code, keeping the gateway's own description
-   * for a code this build does not know.
+   * for a code this build does not know. ACP's authentication refusal comes as
+   * `AUTHENTICATION_REFUSAL`, which only the caller's lane can word.
    */
   describeRunError?: (code: string | undefined, fallback: string) => string
 }
@@ -228,6 +230,13 @@ function rewound(
 /** The refusal of a Retry whose turn replayed with no text or link to resend. */
 const NOTHING_TO_RESEND = "This turn has no text to send again."
 
+/**
+ * ACP's authentication refusal, by the public name the gateway gives it. What
+ * it refuses depends on the lane: an operator's runtime credential, or a
+ * guest's invitation.
+ */
+export const AUTHENTICATION_REFUSAL = "authentication_required"
+
 /** The normalized failure behind a refusal the operator can act on. */
 const REFUSAL_CODES: Readonly<Record<number, string>> = {
   [HGW_JSONRPC_ERRORS.turnInProgress]: "HGW_SESSION_BUSY",
@@ -256,9 +265,11 @@ function refusalText(
       : undefined
   const code =
     named ??
-    (isRecord(error) && typeof error.code === "number"
-      ? REFUSAL_CODES[error.code]
-      : undefined)
+    (isAuthenticationRequired(error)
+      ? AUTHENTICATION_REFUSAL
+      : isRecord(error) && typeof error.code === "number"
+        ? REFUSAL_CODES[error.code]
+        : undefined)
   const reported = error instanceof Error ? error.message : String(error)
   return describe?.(code, reported) ?? reported
 }
@@ -430,7 +441,8 @@ function createAcpController({
   /**
    * A run that failed before it wrote a reply has no turn to show the failure
    * on, and an edit it carried has already dropped turns the provider may still
-   * hold. The failure reads where a refusal does, and the Session reloads so the
+   * hold; a run its runtime reset leaves a reply the runtime never stored. The
+   * failure reads where a refusal does, and the Session reloads so the
    * thread matches what the provider kept; the reload rebuilds the thread, so
    * the failure is shown again on the thread it rebuilt. A message sent here
    * that the provider never kept goes back to the composer, so the operator's
@@ -533,7 +545,7 @@ function createAcpController({
           commit(applyUpdate(base, update, meta))
           if (update.sessionUpdate === "subagent_update") takeChildApprovals()
           // A replayed failure is already what the provider holds.
-          if (replaying === 0 && failedWithoutReply(before, state))
+          if (replaying === 0 && failedUnstored(before, state))
             failUnanswered(next, generation, state.execution.error)
         },
         // A child Session's own updates arrive under its id, after the report

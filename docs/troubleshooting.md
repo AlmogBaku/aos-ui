@@ -97,10 +97,16 @@ once the runtime reports ready. Both are on the operator lane only.
 ## Hermes authentication fails
 
 The gateway authenticates to Hermes with a server token from a private secret
-file (`HARNESS_GW_HERMES_TOKEN_FILE` under Compose). Verify the file exists, is
+file (`HARNESS_GW_HERMES_TOKEN_FILE` under Compose). When Hermes refuses it,
+AOS reports that the workspace could not be loaded because the provider refused
+AOS's sign-in, and the gateway's `/api/v1/healthz` names the lost link's
+failure `runtime_authentication_required`. Verify the file exists, is
 owner-only, is readable by the gateway's user (`AOS_UI_HOST_UID`), and contains
-the current Hermes token. Hermes closes a rejected socket with 4401; see
-harness-gw's [Hermes guide](https://github.com/AlmogBaku/harness-gw/blob/main/docs/runtimes/hermes.md). The browser never handles
+the current Hermes token, the same one provisioned to the Hermes gateway as
+`HERMES_DASHBOARD_SESSION_TOKEN`. The Hermes gateway accepts the token only
+while its sign-in gate is on, which needs a non-loopback `webapp.public_url`;
+see [Sign-in](runtimes/hermes.md#sign-in). Hermes refuses the socket with close
+code 4401, or refuses its upgrade; see harness-gw's [Hermes guide](https://github.com/AlmogBaku/harness-gw/blob/main/docs/runtimes/hermes.md). The browser never handles
 Hermes cookies or credentials.
 
 ## Hermes HTTP works but live updates fail
@@ -110,7 +116,10 @@ Hermes cookies or credentials.
   browser's `Origin` unchanged.
 - Verify the gateway config's Hermes base URL is reachable from the gateway
   container; it is never a browser-facing URL.
-- Check that the server version exposes the native interfaces described in the [Hermes guide](runtimes/hermes.md).
+- Check that `runtime.baseUrl` names the Hermes gateway's Webapp listener
+  (`hermes gateway run`). The gateway refuses a standalone dashboard
+  (`hermes dashboard`, `hermes serve`), and the runtime then reports itself
+  unavailable; see the [Hermes guide](runtimes/hermes.md).
 
 AOS reconnects to the native Session without submitting a prompt, keeping the conversation on screen under a "Reconnecting to AOS…" notice until the Session rejoins. Recovery and auto-continue policy remain Hermes settings.
 
@@ -209,7 +218,7 @@ Voice requires either the relevant native runtime STT/TTS configuration or a `vo
 
 ## The AOS tools are missing from a Session
 
-- Hermes: a running server connects a new MCP server within about a minute.
+- Hermes: a running Hermes gateway connects a new MCP server within about a minute.
   When `aos-ui` is the profile's first MCP server, run `/reload-mcp` or start
   a new Session.
 - OpenClaw: the server stays disabled until the gateway enables it for the
@@ -405,7 +414,7 @@ For PDFs:
 - `MEDIA:` takes an absolute path. AOS refuses a relative path, a path that traverses with `..`, and any path naming a credential file such as `.env`, `auth.json`, or `config.yaml`.
 - Artifacts larger than 25 MiB are not read back.
 - Confirm the Artifact still exists in provider-owned storage and belongs to the selected Agent and Session.
-- An Agent that keeps publishing with `MEDIA:` lines, naming bare paths, or writing `::preview{...}` instead of calling `present_artifact` lacks the profile's AOS note; see [Run Hermes](runtimes/hermes.md#aos-note). A Session opened before the note was set keeps its old prompt, so check in a new Session. Hermes's agent log records `switched surface <old> -> <new>` for each Session that changes surface; an AOS turn that lands on any surface but `aos-ui` means the Session was opened without the AOS platform.
+- An Agent that keeps publishing with `MEDIA:` lines, naming bare paths, or writing `::preview{...}` instead of calling `present_artifact` lacks the profile's AOS note under `platform_hints.acp`; see [Run Hermes](runtimes/hermes.md#aos-note). A Session opened before the note was set keeps its old prompt, so check in a new Session. Only a Session AOS created runs as `acp` and gets the note: one begun on another surface, or before the move to the Hermes gateway, keeps that surface's guidance.
 
 ## A route points to missing work
 

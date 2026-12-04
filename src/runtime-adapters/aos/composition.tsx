@@ -54,7 +54,7 @@ const UpdateAppScreen = lazy(() =>
 // Lazy logger for background error reporting in this module.
 let _compositionLog: ReturnType<typeof tabAcpLogger> | undefined
 const compositionLog = () => (_compositionLog ??= tabAcpLogger())
-import { useAcpRuntime } from "./acp/use-acp-runtime"
+import { AUTHENTICATION_REFUSAL, useAcpRuntime } from "./acp/use-acp-runtime"
 import {
   AosAttachmentAdapter,
   stageComposedAttachments,
@@ -311,9 +311,13 @@ function ReadyAosRuntimeProvider({
     [connection]
   )
   const media = useMemo(() => new VoiceMediaController(), [])
+  // The operator lane asks for no ACP sign-in, so an authentication refusal
+  // is the runtime refusing the gateway's credential.
   const describeRunError = useCallback(
     (code: string | undefined, fallback: string) =>
-      runErrorMessage(runtimeDictionaries[locale], code, fallback),
+      code === AUTHENTICATION_REFUSAL
+        ? runtimeDictionaries[locale].workspace.signInRefused
+        : runErrorMessage(runtimeDictionaries[locale], code, fallback),
     [locale]
   )
   // The Session owns the batch, so staging waits for the Session a draft's
