@@ -31,6 +31,8 @@ const GRANTED: Record<string, { windows: string[]; permissions: unknown[] }> = {
       "allow-tailscale-status",
       "allow-tailscale-device-servers",
       "allow-tailscale-sign-out",
+      "allow-tailscale-sign-in-open",
+      "allow-tailscale-sign-in-close",
       "allow-tailscale-node-name",
       "allow-tailscale-set-node-name",
       "allow-settings-open",
