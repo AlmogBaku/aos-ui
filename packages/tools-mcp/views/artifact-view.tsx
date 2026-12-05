@@ -64,7 +64,7 @@ const PdfPreview = lazy(() =>
 
 /**
  * The page's `aos/files`: the file's current address under the argument that
- * named it. The page renews the address as its pass expires.
+ * named it. The page renews the address as its token expires.
  */
 const filesSchema = z.object({ path: z.url({ protocol: /^https?$/u }) })
 

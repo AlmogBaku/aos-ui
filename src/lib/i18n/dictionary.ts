@@ -89,6 +89,11 @@ export type Dictionary = {
     fixtureLabel: string
     /** The runtime refused the gateway's credential, wherever it shows. */
     signInRefused: string
+    /** The gateway's Tailscale node waits for an operator to sign it in. */
+    tailnetNotice: string
+    /** Why to sign in, and that the current address keeps working. */
+    tailnetNoticeNote: string
+    tailnetConnect: string
   }
   mobileNavigation: {
     backToAgents: string
@@ -334,6 +339,9 @@ export type Dictionary = {
     description: string
     showInWorkspace: string
     notifications: string
+    /** The wide list's column headers, short so the text gets the width. */
+    visibleColumn: string
+    notificationsColumn: string
     managedByProvider: string
     shownInWorkspace: string
     hiddenFromWorkspace: string
@@ -341,7 +349,50 @@ export type Dictionary = {
     loadFailed: string
     updateFailed: string
     muteFailed: string
+    reorderFailed: string
     retry: string
+    /** Names an Agent's drag handle. */
+    reorderHandle: (name: string) => string
+    /** The handle's role description, read in place of "button". */
+    reorderRole: string
+    /** How a keyboard moves a row, read when the handle is focused. */
+    reorderInstructions: string
+    /** Live announcements of a move, by the Agent's 1-based position. */
+    reorderPickedUp: (name: string, position: number, count: number) => string
+    reorderMoved: (name: string, position: number, count: number) => string
+    reorderDropped: (name: string, position: number, count: number) => string
+    reorderCancelled: (name: string) => string
+    /** Heads the Agents hidden from the workspace, listed after the rest. */
+    hiddenGroup: string
+    /** Names the control that turns an Agent's name into a field. */
+    editName: (name: string) => string
+    /** Names the control that turns an Agent's description into a field. */
+    editDescription: (name: string) => string
+    /** The fields' accessible names, by the Agent they change. */
+    nameField: (name: string) => string
+    descriptionField: (name: string) => string
+    /** Shown on an editable row that has no description yet. */
+    addDescription: string
+    /** Refused locally: an Agent's name cannot be blank. */
+    nameRequired: string
+    /** Characters left, shown only as a field nears its limit. */
+    charactersLeft: (count: number) => string
+    nameFailed: string
+    descriptionFailed: string
+    /** Names a row's menu of further actions, by its Agent. */
+    agentActions: (name: string) => string
+    /** The menu item, and its accessible name by the Agent it archives. */
+    archive: string
+    archiveAgent: (name: string) => string
+    unarchive: string
+    unarchiveAgent: (name: string) => string
+    /** The collapsed group of archived Agents, listed last, with its count. */
+    archivedGroup: (count: number) => string
+    /** Announced once the runtime confirms the change. */
+    archived: (name: string) => string
+    unarchived: (name: string) => string
+    archiveFailed: string
+    unarchiveFailed: string
   }
   creator: {
     kickoff: string
@@ -382,6 +433,9 @@ export type Dictionary = {
       gateway_error: string
       restart_required: string
       shell_error: string
+      no_identity: string
+      not_operator: string
+      tailscale_sign_in: string
     }
     launch: {
       title: string
@@ -389,16 +443,117 @@ export type Dictionary = {
       retry: string
       change: string
     }
+    /** Onboarding: how the app reaches the deployment, before an address is stored. */
+    onboarding: {
+      body: string
+      continue: string
+      back: string
+      /** The ways in, each with a hint line. */
+      choices: {
+        tailscale: string
+        tailscaleHint: string
+        device: string
+        deviceHint: string
+        otherTailnet: string
+        otherTailnetHint: string
+        address: string
+        addressHint: string
+      }
+      /** Signing the built-in Tailscale node in. */
+      signIn: {
+        startingTitle: string
+        starting: string
+        title: string
+        body: string
+        copyLink: string
+        copied: string
+        /** Opens the sign-in link when it did not open by itself. */
+        open: string
+        reopen: string
+        waiting: string
+        approvalTitle: string
+        approvalBody: string
+        approvalWaiting: string
+        failedTitle: string
+        failedBody: string
+        retry: string
+      }
+      /** Choosing a gateway on the tailnet. */
+      servers: {
+        title: string
+        /** Followed by the login. */
+        signedInAs: string
+        signOut: string
+        gateways: string
+        refresh: string
+        online: string
+        others: string
+        typeAddress: string
+        checking: string
+        connect: string
+        noneTitle: string
+        noneBody: string
+        /** iOS, the device's own Tailscale connection: the name is typed. */
+        nameTitle: string
+        nameBody: string
+        nameLabel: string
+      }
+    }
+    /**
+     * The built-in Tailscale node was signed out (removed from the tailnet,
+     * its key expired) while a server is stored: sign in again, keep it.
+     */
+    signInAgain: {
+      title: string
+      body: string
+      starting: string
+      connecting: string
+      useOther: string
+    }
     /** The names put above each turn when several are copied. */
     copiedTurns: { user: string; assistant: string }
     settings: {
       /** The settings window: its title, and what it says with no address stored. */
       title: string
       noAddress: string
-      notificationsLater: string
       general: string
       address: string
       language: string
+      /** The settings window's tabs, and the name of the row of them. */
+      sections: string
+      agents: string
+      notifications: string
+      /** How the app reaches the deployment. `{login}` is substituted. */
+      connectsThrough: string
+      tailscaleAs: string
+      deviceTailscale: string
+      /** Signing the built-in Tailscale node out, in two steps. */
+      signOut: string
+      signOutConfirm: string
+      signOutAction: string
+      signOutFailed: string
+      signInAgain: string
+      /** The built-in Tailscale node's name on the tailnet. */
+      nodeName: {
+        label: string
+        hint: string
+        save: string
+        reset: string
+        invalid: string
+        saved: string
+        afterRestart: string
+        failed: string
+      }
+      /** The Agents tab and row, where no deployment answers. */
+      agentsDescription: string
+      agentsUnavailable: string
+      /** The Notifications tab and group. */
+      thisDevice: { macos: string; ios: string }
+      notificationsOn: string
+      notificationsBlocked: { macos: string; ios: string }
+      openSystemSettings: { macos: string; ios: string }
+      notifyAbout: string
+      muteHint: string
       heading: string
       /** `{origin}` is substituted. */
       current: string
@@ -408,6 +563,18 @@ export type Dictionary = {
       cancel: string
       restartRequired: string
       forgetFailed: string
+      /**
+       * The gateway's own Tailscale node on the Server tab. `{url}` and
+       * `{error}` are substituted; the `Bare` forms have nothing to substitute.
+       */
+      tailnet: string
+      tailnetRunning: string
+      tailnetRunningBare: string
+      tailnetStarting: string
+      tailnetWaiting: string
+      tailnetOff: string
+      tailnetFailed: string
+      tailnetFailedBare: string
     }
     update: {
       title: string

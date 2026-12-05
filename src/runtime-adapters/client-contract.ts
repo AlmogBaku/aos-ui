@@ -4,6 +4,7 @@
  * either side fails `typecheck` instead of drifting.
  */
 import type * as Client from "@harness-gw/sdk"
+import type { TailscaleState } from "@harness-gw/sdk/protocol"
 
 import type * as Contract from "./contracts"
 
@@ -76,4 +77,5 @@ export type ClientMatchesContract = [
   Assert<Same<Client.ComposerTurnUsage, Contract.ComposerTurnUsage>>,
   Assert<Same<Client.ComposerModelCurrent, Contract.ComposerModelCurrent>>,
   Assert<Same<Client.ComposerModelFeed, Contract.ComposerModelFeed>>,
+  Assert<Same<TailscaleState, Contract.TailnetState>>,
 ]

@@ -8,8 +8,13 @@
 # (tauri-cli 2.12.6, src/mobile/ios/mod.rs), and XcodeGen only runs at
 # `ios init`, so the project is regenerated here to pick them up.
 #
-# No entitlement is added: the push entitlement belongs to the Notifications
-# lane and needs a paid Apple membership.
+# Sets the push entitlement, aps-environment, in the generated target's
+# entitlements file: `development` unless AOS_UI_APS_ENVIRONMENT names
+# `production`. An App Store or TestFlight export re-signs it as
+# `production` from its own profile. The app registers its device token
+# under the matching APNs environment (AOS_UI_APNS_ENVIRONMENT,
+# src-tauri/src/shell.rs). A device build needs a provisioning profile with
+# push enabled, so a paid Apple membership (docs/native-app.md).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,3 +46,22 @@ if ! command -v xcodegen >/dev/null 2>&1; then
 fi
 xcodegen generate --spec "$apple/project.yml"
 echo "Xcode project regenerated."
+
+# After XcodeGen, which rewrites an entitlements file whose spec lists
+# properties.
+aps="${AOS_UI_APS_ENVIRONMENT:-development}"
+if [[ "$aps" != development && "$aps" != production ]]; then
+  echo "AOS_UI_APS_ENVIRONMENT must be development or production, not $aps." >&2
+  exit 1
+fi
+shopt -s nullglob
+entitlements=("$target"/*.entitlements)
+shopt -u nullglob
+if [[ ${#entitlements[@]} -ne 1 ]]; then
+  echo "Expected exactly one .entitlements file in $target, found ${#entitlements[@]}." >&2
+  exit 1
+fi
+buddy=/usr/libexec/PlistBuddy
+"$buddy" -c "Delete :aps-environment" "${entitlements[0]}" >/dev/null 2>&1 || true
+"$buddy" -c "Add :aps-environment string $aps" "${entitlements[0]}"
+echo "aps-environment set to $aps in ${entitlements[0]}"

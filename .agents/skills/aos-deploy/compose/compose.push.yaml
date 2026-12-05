@@ -1,0 +1,44 @@
+# Add this overlay to a harness overlay to enable push. It sets the gateway's
+# push environment variables, mounts the push state directory, and mounts the
+# VAPID private key the Web Push transport signs with; the required variables
+# follow the same operator-owned pattern as the other secret mounts. The
+# private gateway configuration file needs no push section.
+#
+# APNs, for the native app, is optional beside Web Push: set
+# HARNESS_GW_PUSH_APNS_PRIVATE_KEY_FILE, HARNESS_GW_PUSH_APNS_KEY_ID,
+# HARNESS_GW_PUSH_APNS_TEAM_ID and HARNESS_GW_PUSH_APNS_TOPIC together, or none
+# of them. Left unset, each reaches the gateway empty, which it reads as unset,
+# and the key secret mounts nothing.
+services:
+  gateway:
+    environment:
+      HARNESS_GW_PUSH_STATE_DIR: /var/lib/harness-gw/push
+      HARNESS_GW_PUSH_VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid-private-key
+      HARNESS_GW_PUSH_VAPID_SUBJECT: "${HARNESS_GW_PUSH_VAPID_SUBJECT:?Set HARNESS_GW_PUSH_VAPID_SUBJECT to the VAPID contact (mailto: or https:)}"
+      HARNESS_GW_PUSH_APNS_PRIVATE_KEY_FILE: ${HARNESS_GW_PUSH_APNS_PRIVATE_KEY_FILE:+/run/secrets/apns-private-key}
+      HARNESS_GW_PUSH_APNS_KEY_ID: ${HARNESS_GW_PUSH_APNS_KEY_ID:-}
+      HARNESS_GW_PUSH_APNS_TEAM_ID: ${HARNESS_GW_PUSH_APNS_TEAM_ID:-}
+      HARNESS_GW_PUSH_APNS_TOPIC: ${HARNESS_GW_PUSH_APNS_TOPIC:-}
+    volumes:
+      # Bind-mount rather than a named volume: a named volume is initially
+      # root-owned, but the gateway runs as the host UID.
+      - type: bind
+        source: ${HARNESS_GW_PUSH_STATE_DIR:?set HARNESS_GW_PUSH_STATE_DIR to an operator-owned directory}
+        target: /var/lib/harness-gw/push
+    secrets:
+      - source: vapid-private-key
+        target: vapid-private-key
+        uid: "${AOS_UI_HOST_UID:-1000}"
+        gid: "${AOS_UI_HOST_GID:-1000}"
+        mode: 0400
+      - source: apns-private-key
+        target: apns-private-key
+        uid: "${AOS_UI_HOST_UID:-1000}"
+        gid: "${AOS_UI_HOST_GID:-1000}"
+        mode: 0400
+
+secrets:
+  vapid-private-key:
+    file: ${HARNESS_GW_PUSH_VAPID_PRIVATE_KEY_FILE:?set HARNESS_GW_PUSH_VAPID_PRIVATE_KEY_FILE to the VAPID private key file}
+  apns-private-key:
+    file: ${HARNESS_GW_PUSH_APNS_PRIVATE_KEY_FILE:-/dev/null}

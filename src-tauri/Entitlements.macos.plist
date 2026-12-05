@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- macOS entitlements, applied only when the app is code-signed. Hardened
      Runtime blocks the microphone unless audio-input is declared. No push
-     entitlement here: that belongs to the Notifications lane and needs a
-     provisioning profile. -->
+     entitlement here: aps-environment is restricted, and macOS refuses to
+     launch an app that claims it without a provisioning profile, which the
+     ad-hoc signed builds do not have. A build signed with a profile uses
+     Entitlements.macos.push.plist instead (docs/native-app.md). -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.device.audio-input</key>

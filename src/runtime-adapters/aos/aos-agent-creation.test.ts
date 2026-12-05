@@ -36,6 +36,10 @@ function entry(
     editable: true,
     avatarEditable: true,
     muteEditable: true,
+    positionEditable: true,
+    displayNameEditable: true,
+    descriptionEditable: true,
+    archiveEditable: false,
   }
 }
 

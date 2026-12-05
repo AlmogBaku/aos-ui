@@ -6,7 +6,7 @@ import { expect, test, type Page } from "./test"
 
 /**
  * The operator surface over one scripted ACP v2 connection. A fake
- * `window.WebSocket` answers the gateway's operator lane with JSON-RPC and pushes
+ * `window.WebSocket` answers the gateway's operator listener with JSON-RPC and pushes
  * the `session/update` notifications a real gateway emits; REST carries only the
  * runtime read.
  */
@@ -538,7 +538,7 @@ declare global {
 }
 
 /**
- * Replaces `window.WebSocket` for the operator lane with a scripted JSON-RPC
+ * Replaces `window.WebSocket` for the operator listener with a scripted JSON-RPC
  * responder: a method table, sequenced run updates, and a droppable transport.
  */
 function installAcpStub(script: AcpScript) {

@@ -128,6 +128,10 @@ it("reads a management catalog once per load for the roster, its avatars, and it
     editable: true,
     avatarEditable,
     muteEditable,
+    positionEditable: false,
+    displayNameEditable: false,
+    descriptionEditable: false,
+    archiveEditable: false,
   })
   let entries = [entry("agent-a", true), entry("agent-b", false, true)]
   const workspace: WorkspaceAdapter = {
@@ -155,4 +159,80 @@ it("reads a management catalog once per load for the roster, its avatars, and it
   expect(workspace.listAgentCatalog).toHaveBeenCalledTimes(2)
   expect(workspace.listAgents).not.toHaveBeenCalled()
   expect(workspace.refreshAgents).not.toHaveBeenCalled()
+})
+
+it("lists the roster by position, then catalog order, however it is read", async () => {
+  const agent = (id: string, position?: number): AgentSummary => ({
+    kind: "ready",
+    id,
+    name: id,
+    ...(position === undefined ? {} : { position }),
+  })
+  const workspace: WorkspaceAdapter = {
+    listAgents: vi.fn(async () => []),
+    refreshAgents: vi.fn(async () => []),
+    listAgentCatalog: async () =>
+      [agent("unplaced"), agent("second", 1), agent("first", 0)].map(
+        (summary) => ({
+          summary,
+          visibility: "visible" as const,
+          selectable: true,
+          editable: true,
+          avatarEditable: false,
+          muteEditable: false,
+          positionEditable: false,
+          displayNameEditable: false,
+          descriptionEditable: false,
+          archiveEditable: false,
+        })
+      ),
+    getSessionMetadata: async () => [],
+    createSession: async () => ({ sessionId: "unused" }),
+  }
+  const { result } = renderHook(() => useWorkspaceCatalog(workspace, 0))
+  await waitFor(() =>
+    expect(result.current.agents.map(({ id }) => id)).toEqual([
+      "first",
+      "second",
+      "unplaced",
+    ])
+  )
+  act(() => result.current.setAgents([agent("b", 3), agent("a", 2)]))
+  expect(result.current.agents.map(({ id }) => id)).toEqual(["a", "b"])
+})
+
+it("reads an archived Agent into the roster as hidden, whatever its visibility", async () => {
+  const entry = (id: string, archived?: true) => ({
+    summary: { kind: "ready" as const, id, name: id },
+    visibility: "visible" as const,
+    selectable: true,
+    editable: true,
+    avatarEditable: false,
+    muteEditable: false,
+    positionEditable: false,
+    displayNameEditable: false,
+    descriptionEditable: false,
+    archiveEditable: true,
+    ...(archived ? { archived } : {}),
+  })
+  const workspace: WorkspaceAdapter = {
+    listAgents: vi.fn(async () => []),
+    refreshAgents: vi.fn(async () => []),
+    listAgentCatalog: async () => [
+      entry("kept"),
+      entry("unarchived"),
+      entry("archived", true),
+    ],
+    getSessionMetadata: async () => [],
+    createSession: async () => ({ sessionId: "unused" }),
+  }
+  const { result } = renderHook(() => useWorkspaceCatalog(workspace, 0))
+  await waitFor(() => expect(result.current.agentsLoading).toBe(false))
+  expect(
+    result.current.agents.map(({ id, visibility }) => [id, visibility])
+  ).toEqual([
+    ["kept", "visible"],
+    ["unarchived", "visible"],
+    ["archived", "hidden"],
+  ])
 })

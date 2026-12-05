@@ -138,4 +138,4 @@ Worth porting selectively:
 Do not transplant their second `runtime-contract` SPI, canonical projection
 model, provider registry, generalized replay/event store, browser provider
 adapters, or retired Go gateway. The current `ServerRuntime`, normalized routes,
-event service, guest lane, and browser client are already the target boundary.
+event service, guest listener, and browser client are already the target boundary.

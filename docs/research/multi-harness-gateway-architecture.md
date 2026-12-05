@@ -144,7 +144,7 @@ each a distinct profile/config, state directory, workspace, and port.
 and native authentication contract. Operator and guest traffic may share it when
 they deliberately use the same device identity, token, role, scopes, and
 capabilities; AOS authorization still filters each request and emitted event. If
-the guest lane is intentionally paired with reduced native scopes, it is a
+the guest listener is intentionally paired with reduced native scopes, it is a
 different native auth scope and needs a different client. Never share one client
 between two configured OpenClaw runtime IDs.
 

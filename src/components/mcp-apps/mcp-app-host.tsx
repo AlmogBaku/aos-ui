@@ -19,7 +19,7 @@ import {
   type ShownFile,
 } from "@/artifacts/artifacts"
 import type { McpAppAdapter, McpAppTarget } from "@/runtime-adapters/contracts"
-import type { DeploymentOrigins } from "@shared/lane-origins"
+import type { DeploymentOrigins } from "@shared/listener-origins"
 
 import type { AppConnectionStatus } from "./use-app-files"
 

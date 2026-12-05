@@ -10,7 +10,7 @@ describe("gateway client", () => {
         Response.json({
           html: "<p>app</p>",
           files: {
-            addresses: { path: `${files}/path?pass=synthetic` },
+            addresses: { path: `${files}/path?token=synthetic` },
             expiresAt: "2026-09-30T12:10:00.000Z",
           },
         }),
@@ -19,7 +19,7 @@ describe("gateway client", () => {
 
     const view = await client.openMcpApp("s1", { toolCallId: "c1" })
     expect(view.files?.addresses.path).toBe(
-      `${window.location.origin}${files}/path?pass=synthetic`
+      `${window.location.origin}${files}/path?token=synthetic`
     )
   })
 })

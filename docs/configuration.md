@@ -3,7 +3,7 @@
 AOS has three layers of configuration:
 
 - the public `/runtime-config.json`, read by the browser;
-- the aos-ui web server and Compose stack (`AOS_UI_*` variables, Caddy);
+- the aos-ui web server and tools MCP server (`AOS_UI_*` variables);
 - the private harness-gw gateway configuration (a YAML file plus
   `HARNESS_GW_*` variables), which selects and authenticates the one native
   runtime.
@@ -72,25 +72,26 @@ from its own checkout; see
 
 ## Web server
 
-`bun run web:serve` (`server/cli.ts`) serves the built app, the lane's page
+`bun run web:serve` (`server/cli.ts`) serves the built app, the listener's page
 policy (both the operator and guest pages carry `frame-src` naming the one
 sandbox origin; the guest page also carries a full CSP and framing headers),
 `/runtime-config.json`, and a `/healthz` liveness check. It answers `GET` and
 `HEAD` only; any other method gets 405, and every `/api` path is 404, because
 the gateway answers `/api/v1` beside it.
 
-| Variable                        | Default                                                                                                                                                              | Use                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AOS_UI_WEB_HOST`               | `127.0.0.1`                                                                                                                                                          | Operator surface bind address: `127.0.0.1`, `::1`, or a wildcard with `AOS_UI_WEB_EXPOSURE`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `AOS_UI_WEB_PORT`               | `3000`                                                                                                                                                               | Operator surface port. Compose uses `4200`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `AOS_UI_PUBLIC_ORIGIN`          | required; Compose defaults to `http://localhost:<port>,http://127.0.0.1:<port>` on the operator lane's port, and a harness overlay adds the same on the guest lane's | Every exact origin the browser opens AOS UI at, operator and guest alike, comma-separated. Must be [exact origins](#exact-origins), or the native app's `tauri://localhost` ([MCP App views in the app](native-app.md#mcp-app-views-in-the-app)). Served in both surfaces' `/runtime-config.json` as `publicOrigins`.                                                                                                                                                                                                                                                                                                   |
-| `AOS_UI_MCP_APP_SANDBOX_ORIGIN` | required; Compose defaults to `http://sandbox.localhost:<port>`, the sandbox site's port (`AOS_UI_SANDBOX_PUBLISHED_PORT`)                                           | The one sandbox origin both lanes' MCP App views load from, such as `https://mcp-apps.example.com`. Must be an exact origin differing in host and port from every origin in `AOS_UI_PUBLIC_ORIGIN`, `https:` when any of them is, and loopback exactly when they are, then a `*.localhost` name. Served in both surfaces' `/runtime-config.json` as `mcpAppSandboxOrigin`.                                                                                                                                                                                                                                              |
-| `AOS_UI_GUEST_WEB_PORT`         | unset                                                                                                                                                                | Guest surface port; the guest surface runs only when it is set. Compose's harness overlays use `4201`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `AOS_UI_GUEST_WEB_HOST`         | `127.0.0.1`                                                                                                                                                          | Guest surface bind address, under the same rule as `AOS_UI_WEB_HOST`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `AOS_UI_WEB_EXPOSURE`           | unset                                                                                                                                                                | `private-container` allows a wildcard bind (`0.0.0.0` or `::`) inside a private container network.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `AOS_UI_MCP_APP_STABLE_ORIGINS` | unset                                                                                                                                                                | Optional MCP App stable origins wildcard: `<scheme>://*.<domain>[:port]`. Off while unset; a view that asks for a stable domain loads from that origin instead of the shared sandbox. The web server refuses to start when the value is set but malformed, when any lane's host is at or below `<domain>`, when the sandbox's host is below it (it may be `<domain>` itself, such as `https://mcp-apps.example.com` beside `https://*.mcp-apps.example.com`), when the wildcard is `http:` under an `https:` lane, or when loopback status does not match. See [Stable origins](deployment.md#stable-origins-optional). |
-| `AOS_UI_STATIC_ROOT`            | `/app/dist`                                                                                                                                                          | The built app, holding `build-id` beside the assets.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `AOS_UI_RUNTIME_CONFIG_FILE`    | `/run/aos-ui/runtime-config.json`                                                                                                                                    | The operator's public runtime configuration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Variable                        | Default                                        | Use                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AOS_UI_WEB_HOST`               | `127.0.0.1`                                    | Operator surface bind address: `127.0.0.1`, `::1`, or a wildcard with `AOS_UI_WEB_EXPOSURE`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `AOS_UI_WEB_PORT`               | `3000`                                         | Operator surface port. It also answers the MCP App sandbox address and the stable hosts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `AOS_UI_PUBLIC_ORIGIN`          | required unless `AOS_UI_GATEWAY_TARGET` is set | Every exact origin the browser opens AOS UI at, operator and guest alike, comma-separated. Must be [exact origins](#exact-origins), or the native app's `tauri://localhost` ([MCP App views in the app](native-app.md#mcp-app-views-in-the-app)). Served in both surfaces' `/runtime-config.json` as `publicOrigins`.                                                                                                                                                                                                                                                                                                   |
+| `AOS_UI_MCP_APP_SANDBOX_ORIGIN` | required                                       | The one sandbox origin both listeners' MCP App views load from, such as `https://mcp-apps.example.com`. Must be an exact origin differing in host and port from every origin in `AOS_UI_PUBLIC_ORIGIN`, `https:` when any of them is, and loopback exactly when they are, then a `*.localhost` name. Served in both surfaces' `/runtime-config.json` as `mcpAppSandboxOrigin`.                                                                                                                                                                                                                                          |
+| `AOS_UI_GATEWAY_TARGET`         | unset                                          | The gateway operator listener's direct port, such as `http://127.0.0.1:4100`, an exact origin. The web server reads the gateway's tailnet address there (`GET /api/v1/tailscale`) at startup and every 30 s (every 2 s while it has none), and adds it to the operator listener's origins; see [Origins with a tailnet path](#origins-with-a-tailnet-path). Unset, it reads none. With it set, `AOS_UI_PUBLIC_ORIGIN` may be empty.                                                                                                                                                                                                                   |
+| `AOS_UI_GUEST_WEB_PORT`         | unset                                          | Guest surface port; the guest surface runs only when it is set and not empty.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `AOS_UI_GUEST_WEB_HOST`         | `127.0.0.1`                                    | Guest surface bind address, under the same rule as `AOS_UI_WEB_HOST`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `AOS_UI_WEB_EXPOSURE`           | unset                                          | `private-container` allows a wildcard bind (`0.0.0.0` or `::`) inside a private container network.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `AOS_UI_MCP_APP_STABLE_ORIGINS` | unset                                          | Optional MCP App stable origins wildcard: `<scheme>://*.<domain>[:port]`. Off while unset; a view that asks for a stable domain loads from that origin instead of the shared sandbox. The web server refuses to start when the value is set but malformed, when any page's host is at or below `<domain>`, when the sandbox's host is below it (it may be `<domain>` itself, such as `https://mcp-apps.example.com` beside `https://*.mcp-apps.example.com`), when the wildcard is `http:` under an `https:` page, or when loopback status does not match. See [Stable origins](deployment.md#stable-origins-optional). |
+| `AOS_UI_STATIC_ROOT`            | `/app/dist`                                    | The built app, holding `build-id` beside the assets.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `AOS_UI_RUNTIME_CONFIG_FILE`    | `/run/aos-ui/runtime-config.json`              | The operator's public runtime configuration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 The sandbox address answers 404 to service-worker script requests
 (`Service-Worker:` header) so nothing installs a worker there.
@@ -99,9 +100,48 @@ The web server refuses to start when a required origin setting is missing or
 not an [exact origin](#exact-origins), or when the sandbox shares a host and port
 with an origin in `AOS_UI_PUBLIC_ORIGIN`, is loopback while one of them is not
 or the reverse, is `http:` under an `https:` one, or is loopback but not a
-`*.localhost` name. Both lanes share the one sandbox. See
+`*.localhost` name. Both listeners share the one sandbox. See
 [MCP App sandbox origins](deployment.md#mcp-app-sandbox-origins) for naming and
 proxy guidance.
+
+### Origins with a tailnet path {#origins-with-a-tailnet-path}
+
+The gateway's Tailscale node adds its operator listener's `ts.net` origin to
+the gateway's own origin policy, and the web server and the tools MCP server
+learn it from the gateway, so a renamed node needs no edit here:
+
+- the web server reads `GET /api/v1/tailscale` at
+  [`AOS_UI_GATEWAY_TARGET`](#web-server), the gateway operator listener's
+  direct port, at startup and every 30 s, or every 2 s while its last
+  read named no address (the gateway unreachable, still starting, or its
+  node not `running` with a URL). While the node is `running`, its
+  address, such as `https://aos.tail1234.ts.net`, joins the operator
+  listener's `publicOrigins` and the pages that may frame the sandbox. The
+  guest listener never gets it.
+- the tools MCP server reads the same route at every base URL in
+  [`AOS_UI_TOOLS_MCP_UPSTREAMS`](#tools-mcp-server); only the operator
+  listener answers it, and the address is read at the base that named it.
+
+The learned address is checked by the rules a listed origin is: one that
+shares the sandbox's host and port, or sits on the other side of loopback
+from the listed origins, is logged and left out. A read that fails keeps the
+last address and is logged once; once the node stops running, the address is
+dropped. Origins you list stay: listing the `ts.net` origin, or mapping it in
+`AOS_UI_TOOLS_MCP_UPSTREAMS`, still works and wins over the learned base.
+List the guest listener's tailnet origin, `https://aos.<tailnet>.ts.net:10000`,
+yourself: the gateway reports only the operator's.
+
+The one sandbox origin must be reachable from every path that loads pages:
+
+- `https://aos.<tailnet>.ts.net:8443`, which the node serves whenever a
+  listener is on the tailnet, only when every such path is a tailnet path;
+- otherwise the sandbox host your reverse proxy or tunnel gives, such as
+  `https://mcp-apps.example.com`. Tailnet clients reach it over the normal
+  network.
+
+The browser keeps using the one sandbox origin `/runtime-config.json` reports,
+whichever path loaded the page. See the
+[example topology](deployment.md#example-topology).
 
 The guest surface never serves `/auth`, `/sw.js`, or `/manifest.webmanifest`.
 
@@ -111,51 +151,26 @@ Every origin setting takes exact origins, the ones `isMcpAppPolicyOrigin` in
 `@harness-gw/sdk/protocol` accepts: an `http:` or `https:` origin written
 exactly as a browser's `URL` writes it, whose host is a name or an IPv4
 address. It is lowercase, ends without a path or `/`, and names no port that is
-its scheme's default; an IPv6 literal is refused. `https://agents.example` and
-`http://127.0.0.1:3000` are exact; `https://agents.example/`,
-`https://Agents.example`, `https://agents.example:443`, and `http://[::1]:3000`
+its scheme's default; an IPv6 literal is refused. `https://agents.example.com` and
+`http://127.0.0.1:3000` are exact; `https://agents.example.com/`,
+`https://Agents.example.com`, `https://agents.example.com:443`, and `http://[::1]:3000`
 are not.
-
-## Compose host variables
-
-These variables control how the Compose stack publishes its listeners on the
-host. They are not read by the Vite dev server. Caddy is the only published
-lane listener; the `tools-mcp` service has no authentication and is always
-published on `127.0.0.1`, whatever the operator bind address.
-
-| Variable                        | Default                              | Use                                                                                     |
-| ------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------- |
-| `AOS_UI_BIND_ADDRESS`           | `127.0.0.1`                          | Host bind address for the operator lane.                                                |
-| `AOS_UI_WEB_PUBLISHED_PORT`     | `3000`                               | Host port for the operator lane (Caddy `:18080`).                                       |
-| `AOS_UI_SANDBOX_BIND_ADDRESS`   | `127.0.0.1`                          | Host bind address for the MCP App sandbox site, apart from both lanes'.                 |
-| `AOS_UI_SANDBOX_PUBLISHED_PORT` | `3002`                               | Host port for the MCP App sandbox site (Caddy `:18082`), which belongs to neither lane. |
-| `AOS_UI_GUEST_BIND_ADDRESS`     | `127.0.0.1`                          | Host bind address for the guest lane.                                                   |
-| `AOS_UI_GUEST_PUBLISHED_PORT`   | `3001`                               | Host port for the guest lane (Caddy `:18081`), added by a harness overlay.              |
-| `AOS_UI_PUBLIC_HOST`            | unset                                | Extra `Host` name the operator lane answers, such as a tailnet name.                    |
-| `AOS_UI_GUEST_PUBLIC_HOST`      | unset                                | Extra `Host` name the guest lane answers.                                               |
-| `AOS_UI_TOOLS_MCP_PORT`         | `4110`                               | Loopback host port for the `tools-mcp` service.                                         |
-| `AOS_UI_HOST_UID`/`_GID`        | `1000`                               | Numeric owner of the mounted secret files; the gateway runs as this user.               |
-| `HARNESS_GW_IMAGE`              | `ghcr.io/almogbaku/harness-gw:1.0.0` | Gateway image a harness overlay runs.                                                   |
-| `HARNESS_GW_CONFIG_FILE`        | required by a harness overlay        | Host path of the private gateway configuration.                                         |
-
-Each harness overlay also requires its secret-file variables, such as
-`HARNESS_GW_HERMES_TOKEN_FILE` and `HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE`;
-see [Deployment](deployment.md).
 
 ## Tools MCP server {#tools-mcp-server}
 
-The stateless `tools-mcp` service serves `render_chart`, `render_map`,
+The stateless tools MCP server (`bun run tools-mcp:serve`, or the
+`Dockerfile`'s `tools-mcp` target, on port `4110`) serves `render_chart`, `render_map`,
 `render_stats`, and `present_artifact`. For file reads, the artifact view calls
 `readServerResource` with the address from its host context; the server fetches
 the file from the gateway's file route, server to server. These settings govern
 that behavior and the server's stable-origins declaration:
 
-| Variable                          | Default                                                                                                                                                                                                    | Use                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AOS_UI_PUBLIC_ORIGIN`            | (set by each Compose shape)                                                                                                                                                                                | Every origin the browser opens AOS UI at. The server accepts file-address reads only for addresses whose origin is in this list. Compose sets it on the `tools-mcp` service alongside the web server; set it explicitly when running outside Compose.                                                                                                                                                                                                                                                                                                                                                                         |
-| `AOS_UI_TOOLS_MCP_LANE_UPSTREAMS` | the bridged shapes map the loopback default origins to `http://caddy:18080` (operator) and `http://caddy:18081` (guest); empty under host networking, whose default origins are Caddy's own loopback sites | The lane's own Caddy site the server reads each lane's addresses at, keeping the lane's `Host`. Format: `<lane origin>=<base URL>`, comma-separated, each lane origin mapped to its own lane's site, since only the gateway's guest listener accepts a guest pass. Whenever the lane origins are not the loopback defaults, set it: otherwise the server reads through the public edge in front of Caddy. Under host networking, `https://agents.example.com=http://127.0.0.1:18080,https://guest.example.com=http://127.0.0.1:18081`; in a bridged shape, the same origins to `http://caddy:18080` and `http://caddy:18081`. |
-| `AOS_UI_MCP_APP_STABLE_ORIGINS`   | unset                                                                                                                                                                                                      | The same wildcard the web server reads. When set, the tools server declares a stable domain for the artifact view.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `AOS_UI_TOOLS_MCP_URL`            | `http://tools-mcp:4110/mcp` (Hermes and OpenCode overlays); `http://127.0.0.1:${AOS_UI_TOOLS_MCP_PORT:-4110}/mcp` (the base and OpenClaw setups); `http://127.0.0.1:4110/mcp` (host networking)            | The URL the gateway dials this server at. It must match the URL the gateway uses exactly — including the `mcpApps.fallback` override if one is set — so the key computed here matches the key the gateway checks. Defaults follow each Compose shape; set it explicitly when the gateway configuration dials another URL.                                                                                                                                                                                                                                                                                                     |
+| Variable                        | Default | Use                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AOS_UI_PUBLIC_ORIGIN`          | unset   | Every origin the browser opens AOS UI at, the same list the web server reads. The server accepts file-address reads only for addresses whose origin is in this list.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `AOS_UI_TOOLS_MCP_UPSTREAMS`    | unset   | The gateway listener's direct port the server reads each page origin's addresses at, keeping the origin's `Host`. Format: `<page origin>=<base URL>`, comma-separated, each origin mapped to its own listener's direct port, since only the gateway's guest listener accepts a guest signed URL. Set it for every listed origin: otherwise the server reads through whatever is in front of the gateway. The server also reads the gateway's tailnet address at these base URLs every 30 s (every 2 s while it has none) and accepts reads on it at the base that answered ([Origins with a tailnet path](#origins-with-a-tailnet-path)), so the operator's `ts.net` origin needs no entry. Such as `https://agents.example.com=http://127.0.0.1:4100,https://guests.example.com=http://127.0.0.1:4101`. |
+| `AOS_UI_MCP_APP_STABLE_ORIGINS` | unset   | The same wildcard the web server reads. When set, the tools server declares a stable domain for the artifact view.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `AOS_UI_TOOLS_MCP_URL`          | unset   | The URL the gateway dials this server at, such as `http://127.0.0.1:4110/mcp`. It must match the URL the gateway uses exactly — including the `mcpApps.fallback` override if one is set — so the key computed here matches the key the gateway checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 With `AOS_UI_PUBLIC_ORIGIN` unset, the server refuses all file reads and logs
 the reason on startup. With either `AOS_UI_MCP_APP_STABLE_ORIGINS` or
@@ -167,37 +182,6 @@ otherwise it declares none and says why on stderr.
 
 The other three views (`render_chart`, `render_map`, `render_stats`) declare no
 stable domain regardless of these settings.
-
-## Caddy routing
-
-`deploy/Caddyfile` (and `deploy/caddy/guest.caddy`, mounted by the harness
-overlays) gives each lane one origin: `/api/v1/*`, HTTP and WebSocket, goes to
-that lane's gateway listener, and everything else to that lane's aos-ui web
-server listener. The lane is the port, never the path.
-
-- Each lane site answers only `127.0.0.1`, `localhost`, and the optional
-  `AOS_UI_PUBLIC_HOST` or `AOS_UI_GUEST_PUBLIC_HOST`; any other name, the
-  sandbox's and each stable host included, gets 421. Setting either
-  `PUBLIC_HOST` variable to a loopback name is harmless. Compose maps an empty
-  value to `localhost`; run outside Compose, Caddy refuses to start with either
-  variable set but empty.
-- The MCP App sandbox has a site of its own, `:18082`, which belongs to neither
-  lane. It matches the one sandbox address (by host and port from
-  `AOS_UI_MCP_APP_SANDBOX_ORIGIN`) and routes every request for it — any path,
-  `/api/v1` included — to the web server's operator listener, so the gateway
-  never receives a sandbox request.
-- When `AOS_UI_MCP_APP_STABLE_ORIGINS` is set, the sandbox site also matches
-  exactly each stable host — a 32-hex-digit label directly below the
-  wildcard's domain, on its port — and routes it the same way. Any other host
-  there gets 421.
-- `AOS_UI_CADDY_BIND` sets the bind address (default `127.0.0.1`; Compose sets
-  `0.0.0.0` inside the container and publishes the port on loopback).
-- The upstreams default to the Compose service names and are overridden by
-  `deploy/compose.host.yaml` with `AOS_UI_GATEWAY_UPSTREAM`,
-  `AOS_UI_GATEWAY_GUEST_UPSTREAM`, `AOS_UI_WEB_UPSTREAM`, and
-  `AOS_UI_WEB_GUEST_UPSTREAM`.
-- There is no admin API, no automatic HTTPS, and no access log, because a file
-  address carries its pass in the query. External ingress owns TLS.
 
 ## Gateway configuration
 
@@ -219,41 +203,44 @@ What an aos-ui operator needs beyond that reference:
   file and its `HARNESS_GW_*` overrides and starts nothing. An invalid
   configuration logs `gateway.start_failed` naming each failing field, never
   its value.
-- **Ownership under Compose.** The harness overlays bind-mount the file, which
-  keeps its host ownership, so it must be owned by `AOS_UI_HOST_UID` at mode
-  `0600` or `0640`, or by root at `0644`, and never be group- or
-  world-writable.
-- **Listeners.** In Compose the operator listener (`listen`) is port `4100` and
-  the guest listener (`guest.listen`) port `4101`, both behind Caddy; a
-  wildcard host needs `exposure: private-container`. Under
-  `deploy/compose.host.yaml` both listen on `127.0.0.1`. The operator listener
-  has no application authentication.
+- **Ownership.** The file must be owned by the user the gateway runs as at
+  mode `0600` or `0640`, or by root at `0644`, and never be group- or
+  world-writable; a file left at `0664` by `umask 002` fails startup.
+- **Listeners.** The operator listener (`listen`) and the guest listener
+  (`guest.listen`) are each their own direct port, `4100` and `4101` in
+  harness-gw's examples; a wildcard host needs `exposure: private-container`.
+  The operator listener's direct port has no application authentication; its
+  tailnet path identifies each operator (the `tailscale` block, see
+  harness-gw's [Tailscale guide](https://github.com/AlmogBaku/harness-gw/blob/main/docs/tailscale.md)).
 - **Origins.** Each listener's `publicOrigin` must be the exact origin the
-  browser uses: `http://127.0.0.1:3000` for the operator lane and
-  `http://127.0.0.1:3001` for the guest lane under the default Compose ports,
-  or the HTTPS name in front of them. A non-loopback origin must be `https:`.
+  browser uses: the HTTPS name of your own reverse proxy in front of the
+  direct ports, such as `https://agents.example.com` and
+  `https://guests.example.com`, or a loopback origin when a local reverse
+  proxy joins them. A listener on the tailnet adds its `ts.net` origin
+  itself. A non-loopback origin must be `https:`.
   The `aos-invite-link` skill's `curl` creates invitations without an
   `Origin`, which the operator listener allows for that one route.
 - **Operator-only.** A configuration with no `guest` block has no guest
-  listener; see [Deployment](deployment.md#run-without-the-guest-lane) for the
-  matching Compose change.
+  listener; see [Deployment](deployment.md#run-without-the-guest-listener) for the
+  matching web server change.
 
 ### Voice providers {#voice-providers}
 
 A `voice` block routes transcription and read-aloud through an
 OpenAI-compatible speech provider; without it only the runtime's native speech
 is used. Its fields and `fallback`/`override` modes are in harness-gw's
-configuration reference. Its `apiKeyFile` entries are files mounted into the
-gateway container, never values in `.env` or the Compose environment, and are
+configuration reference. Its `apiKeyFile` entries are files the gateway reads,
+never values in an environment variable or the configuration file, and are
 unrelated to OpenCode's `AOS_UI_OPENAI_COMPATIBLE_API_KEY`; see
-[Deployment](deployment.md#voice-provider-key-files) for the mount.
+[Deployment](deployment.md#voice-provider-key-files).
 
 ### MCP Apps fallback {#mcp-apps-fallback}
 
 On Hermes and OpenCode the gateway reads an App's view through its own MCP
 client from the server URL the runtime reports. A Hermes on the host registers
-the `aos-ui` tools server as `http://127.0.0.1:4110/mcp`, which a gateway in a
-Compose container cannot reach, so the gateway configuration overrides it:
+the `aos-ui` tools server as `http://127.0.0.1:4110/mcp`, which a gateway that
+does not share Hermes' loopback, such as one in its own container, cannot
+reach, so the gateway configuration overrides it with an address it can reach:
 
 ```yaml
 mcpApps:
@@ -263,9 +250,9 @@ mcpApps:
         url: http://tools-mcp:4110/mcp
 ```
 
-harness-gw's Hermes example already sets this. Under
-`deploy/compose.host.yaml` the loopback URL works and `tools-mcp` does not
-resolve, so drop the override there. An override never adds a server the
+harness-gw's Hermes example sets this, for a tools server reachable as the
+host name `tools-mcp`. A gateway that shares Hermes' loopback needs no
+override. An override never adds a server the
 runtime does not report. OpenClaw serves Apps natively and ignores the block.
 See [MCP Apps](mcp-apps.md) for what a view may do once it is served.
 
@@ -304,12 +291,11 @@ mcpApps:
 The full rules are in harness-gw's configuration reference; see
 [MCP Apps](mcp-apps.md#files) for the routes.
 
-### Web Push (optional)
+### Push (optional)
 
-For Compose deployments, `compose.push.yaml` passes push settings to the
-gateway as container environment variables, so the private configuration file
-needs no `push` block. Add `-f compose.push.yaml` after the runtime overlay and
-set `HARNESS_GW_PUSH_STATE_DIR`, `HARNESS_GW_PUSH_VAPID_PRIVATE_KEY_FILE`, and
-`HARNESS_GW_PUSH_VAPID_SUBJECT` (see
-[Deployment](deployment.md#web-push-state-and-vapid-secret)). Omitting the
-overlay leaves tab-only delivery active with no additional variables required.
+Push is configured in the gateway: its `push` block, or the
+matching `HARNESS_GW_*` overrides, names the state directory, the VAPID key file
+and contact, and optionally the APNs key; see harness-gw's
+[push configuration](https://github.com/AlmogBaku/harness-gw/blob/main/docs/configuration.md#push)
+and [Deployment](deployment.md#push-state-and-keys). Without it, tab-only
+delivery stays active.

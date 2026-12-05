@@ -1,22 +1,31 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
   waitFor,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
-import { createAppHost, setHostForTesting } from "@/host/host"
+import { createAppHost, setHostForTesting, startAppHost } from "@/host/host"
 import { fakeShell, shellStatus } from "@/host/fake-shell.test-helpers"
-import type { ConnectErrorCode } from "@/host"
+import type {
+  ConnectErrorCode,
+  ConnectResult,
+  TailnetServer,
+  TailscaleStatus,
+} from "@/host"
+import type { ShellStatus } from "@/host/shell-contract"
 import { en } from "@/lib/i18n/dictionaries/en"
 
 import { useFakeClock } from "../../test/support/fake-clock"
 
 import { AppUpdateSettings, useAppUpdate } from "./app-update"
+import { AppSignInWatch, NativeAppStart } from "./native-app"
+import { Onboarding } from "./onboarding"
 import { ServerAddressScreen } from "./server-address-screen"
 import { ServerAddressSettings } from "./server-address-settings"
 import { UpdateAppScreen } from "./update-app-screen"
@@ -30,9 +39,7 @@ const copy = en.nativeApp
 const CODES = Object.keys(copy.errors) as ConnectErrorCode[]
 
 function addressScreen(
-  connect: (
-    address: string
-  ) => Promise<never | { origin: string; runtimeConfig: string }>
+  connect: (address: string) => Promise<never | ConnectResult>
 ) {
   const onConnected = vi.fn()
   render(
@@ -82,7 +89,12 @@ describe("the server address screen", () => {
 
   it("hands on what the shell stored once it accepted the address", async () => {
     const user = userEvent.setup()
-    const result = { origin: "https://gateway.example", runtimeConfig: "{}" }
+    const result: ConnectResult = {
+      origin: "https://gateway.example",
+      runtimeConfig: "{}",
+      mode: "address",
+      proxyUrl: null,
+    }
     const { onConnected, field } = addressScreen(async () => result)
 
     await user.type(field, "https://gateway.example")
@@ -90,6 +102,393 @@ describe("the server address screen", () => {
 
     await vi.waitFor(() => expect(onConnected).toHaveBeenCalledWith(result))
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+})
+
+const onboardingCopy = copy.onboarding
+
+const server = (name: string, gateway: boolean): TailnetServer => ({
+  name: `${name}.tail1234.ts.net`,
+  hostName: name,
+  gateway,
+  os: "linux",
+})
+
+const running = (servers: TailnetServer[]): TailscaleStatus => ({
+  signIn: "running",
+  signInUrl: null,
+  login: "dana@example.com",
+  servers,
+})
+
+const CONNECTED: ConnectResult = {
+  origin: "https://aos.tail1234.ts.net",
+  runtimeConfig: "{}",
+  mode: "tailscale",
+  proxyUrl: null,
+}
+
+/** Onboarding on a fresh app with no address stored. */
+function onboarding(
+  status: Partial<ShellStatus>,
+  shellOptions: Parameters<typeof fakeShell>[0] = {}
+) {
+  const launch = shellStatus({ storedOrigin: null, mode: null, ...status })
+  const shell = fakeShell({ status: launch, ...shellOptions })
+  const onConnected = vi.fn()
+  render(
+    <Onboarding
+      locale="en"
+      dictionary={en}
+      host={createAppHost(shell.bridge, launch)}
+      onConnected={onConnected}
+      pollInterval={100}
+    />
+  )
+  const commands = () => shell.calls.map(({ command }) => command)
+  return { shell, onConnected, commands }
+}
+
+const radios = () => screen.getAllByRole("radio")
+const choose = (name: string) => {
+  fireEvent.click(screen.getByRole("radio", { name }))
+  fireEvent.click(screen.getByRole("button", { name: onboardingCopy.continue }))
+}
+
+describe("onboarding", () => {
+  const ways = onboardingCopy.choices
+
+  it.each([
+    { deviceTailscale: false, names: [ways.tailscale, ways.address] },
+    {
+      deviceTailscale: true,
+      names: [ways.device, ways.otherTailnet, ways.address],
+    },
+  ])(
+    "offers $names.length ways in when the device's own Tailscale is $deviceTailscale",
+    ({ deviceTailscale, names }) => {
+      onboarding({ deviceTailscale })
+      expect(radios()).toHaveLength(names.length)
+      names.forEach((name, index) =>
+        expect(radios()[index]).toHaveAccessibleName(name)
+      )
+      expect(radios()[0]).toBeChecked()
+    }
+  )
+
+  it("follows the built-in node from starting through sign-in and approval to its servers", async () => {
+    const clock = useFakeClock()
+    const signInUrl = "https://login.tailscale.example/a/synthetic"
+    let answer: TailscaleStatus = {
+      signIn: "starting",
+      signInUrl: null,
+      login: null,
+      servers: [],
+    }
+    const { shell, commands } = onboarding({}, { tailscale: () => answer })
+    const heading = () => screen.getByRole("heading", { level: 1 })
+
+    choose(ways.tailscale)
+    await act(() => clock.advance(0))
+    expect(heading()).toHaveTextContent(onboardingCopy.signIn.startingTitle)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      onboardingCopy.signIn.starting
+    )
+
+    answer = { ...answer, signIn: "needs_login", signInUrl }
+    await act(() => clock.advance(100))
+    expect(heading()).toHaveTextContent(onboardingCopy.signIn.title)
+    await act(() => clock.advance(100))
+    expect(shell.openedUrls, "the sign-in page opens once").toEqual([signInUrl])
+
+    answer = { ...answer, signIn: "needs_approval", signInUrl: null }
+    await act(() => clock.advance(100))
+    expect(heading()).toHaveTextContent(onboardingCopy.signIn.approvalTitle)
+
+    answer = running([server("aos", true)])
+    await act(() => clock.advance(100))
+    expect(heading()).toHaveTextContent(onboardingCopy.servers.title)
+    expect(screen.getByText(/Signed in to Tailscale as/u)).toHaveTextContent(
+      "dana@example.com"
+    )
+    const reads = commands().length
+    await act(() => clock.advance(1000))
+    expect(commands(), "no reading once it runs").toHaveLength(reads)
+  })
+
+  it.each([
+    { sheet: true, browser: [] },
+    { sheet: false, browser: ["https://login.tailscale.example/a/synthetic"] },
+  ])(
+    "on iOS shows the sign-in page in the in-app sheet (shown: $sheet), and closes it once past it",
+    async ({ sheet, browser }) => {
+      const clock = useFakeClock()
+      let answer: TailscaleStatus = {
+        signIn: "needs_login",
+        signInUrl: "https://login.tailscale.example/a/synthetic",
+        login: null,
+        servers: [],
+      }
+      const { shell, commands } = onboarding(
+        { os: "ios" },
+        { tailscale: () => answer, signInSheet: sheet }
+      )
+      const sheetCommands = () =>
+        commands().filter((command) => command.startsWith("tailscale_sign_in"))
+
+      choose(ways.tailscale)
+      await act(() => clock.advance(100))
+      expect(sheetCommands()).toEqual(["tailscale_sign_in_open"])
+      expect(shell.openedUrls, "Safari only when no sheet showed").toEqual(
+        browser
+      )
+
+      answer = { ...answer, signIn: "needs_approval", signInUrl: null }
+      await act(() => clock.advance(100))
+      expect(sheetCommands()).toEqual([
+        "tailscale_sign_in_open",
+        "tailscale_sign_in_close",
+      ])
+    }
+  )
+
+  it("says Tailscale could not start, and tries again on request", async () => {
+    let fail = true
+    const { commands } = onboarding(
+      {},
+      {
+        tailscale: () => {
+          if (fail) throw { code: "shell_error", detail: "synthetic detail" }
+          return running([])
+        },
+      }
+    )
+
+    choose(ways.tailscale)
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(onboardingCopy.signIn.failedBody)
+    expect(alert).toHaveTextContent("synthetic detail")
+
+    fail = false
+    fireEvent.click(
+      screen.getByRole("button", { name: onboardingCopy.signIn.retry })
+    )
+    expect(
+      await screen.findByRole("heading", { name: onboardingCopy.servers.title })
+    ).toBeVisible()
+    expect(commands()).toEqual(["tailscale_start", "tailscale_start"])
+  })
+
+  it("lists gateways first, then the other nodes, then a typed address, and connects the pick", async () => {
+    const user = userEvent.setup()
+    const connect = vi.fn(async () => CONNECTED)
+    const { onConnected } = onboarding(
+      {},
+      {
+        connect,
+        tailscale: running([
+          server("build-box", false),
+          server("aos", true),
+          server("aos-staging", true),
+        ]),
+      }
+    )
+
+    choose(ways.tailscale)
+    await screen.findByRole("heading", { name: onboardingCopy.servers.title })
+    expect(radios().map((radio) => radio.textContent)).toEqual([
+      expect.stringContaining("aos.tail1234.ts.net"),
+      expect.stringContaining("aos-staging.tail1234.ts.net"),
+    ])
+    expect(radios()[0]).toBeChecked()
+
+    await user.click(screen.getByRole("button", { name: /^Other devices/u }))
+    await user.click(
+      screen.getByRole("button", { name: onboardingCopy.servers.typeAddress })
+    )
+    const all = radios()
+    expect(all.at(-1)).toHaveTextContent("build-box.tail1234.ts.net")
+    expect(all).toHaveLength(3)
+    const field = screen.getByLabelText(copy.address.label)
+    expect(
+      all.at(-1)!.compareDocumentPosition(field) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await user.click(all[1]!)
+    await user.click(
+      screen.getByRole("button", { name: onboardingCopy.servers.connect })
+    )
+    expect(connect).toHaveBeenCalledWith(
+      "https://aos-staging.tail1234.ts.net",
+      "tailscale"
+    )
+    await vi.waitFor(() => expect(onConnected).toHaveBeenCalledWith(CONNECTED))
+  })
+
+  it.each([
+    { code: "no_identity", device: false },
+    { code: "not_operator", device: true },
+  ] as const)(
+    "says $code and what to do next, offering another tailnet only after the device's own connection failed",
+    async ({ code, device }) => {
+      const user = userEvent.setup()
+      const connect = vi.fn(async () => {
+        throw { code, detail: "synthetic detail" }
+      })
+      const { commands } = onboarding(
+        { deviceTailscale: device },
+        { connect, tailscale: running([server("aos", true)]) }
+      )
+
+      choose(device ? ways.device : ways.tailscale)
+      await user.click(
+        await screen.findByRole("button", {
+          name: onboardingCopy.servers.connect,
+        })
+      )
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        copy.errors[code]
+      )
+      expect(connect).toHaveBeenCalledWith(
+        "https://aos.tail1234.ts.net",
+        device ? "device" : "tailscale"
+      )
+      const other = screen.queryByRole("button", { name: ways.otherTailnet })
+      if (!device) {
+        expect(other).toBeNull()
+        return
+      }
+      await user.click(other!)
+      await vi.waitFor(() => expect(commands()).toContain("tailscale_start"))
+    }
+  )
+
+  it("asks for the gateway's name on iOS, where the device's servers cannot be listed", async () => {
+    const user = userEvent.setup()
+    const connect = vi.fn(async () => CONNECTED)
+    const { commands } = onboarding(
+      { os: "ios", deviceTailscale: true },
+      { connect }
+    )
+
+    choose(ways.device)
+    await user.type(
+      screen.getByLabelText(onboardingCopy.servers.nameLabel),
+      "aos.tail1234.ts.net"
+    )
+    await user.click(
+      screen.getByRole("button", { name: onboardingCopy.servers.connect })
+    )
+    expect(connect).toHaveBeenCalledWith(
+      "https://aos.tail1234.ts.net",
+      "device"
+    )
+    expect(commands()).not.toContain("tailscale_device_servers")
+  })
+})
+
+describe("signing in to Tailscale again", () => {
+  const again = copy.signInAgain
+  const STORED = "https://aos.tail1234.ts.net"
+  const signedOut: TailscaleStatus = {
+    signIn: "needs_login",
+    signInUrl: null,
+    login: null,
+    servers: [],
+  }
+  const heading = () => screen.getByRole("heading", { level: 1 })
+
+  it("at launch, signs the removed device in again and continues with the stored server", async () => {
+    // The launch's theme provider reads the system appearance.
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: false,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    const clock = useFakeClock()
+    const signInUrl = "https://login.tailscale.example/a/synthetic"
+    let answer = signedOut
+    const connect = vi.fn(async () => ({ ...CONNECTED, origin: STORED }))
+    const shell = fakeShell({
+      status: shellStatus({
+        storedOrigin: STORED,
+        mode: "tailscale",
+        runtimeConfig: null,
+        launchError: { code: "tailscale_sign_in", detail: "synthetic" },
+        signIn: "needs_login",
+      }),
+      tailscale: () => answer,
+      connect,
+    })
+    const onReady = vi.fn()
+    render(
+      <NativeAppStart
+        locale="en"
+        dictionary={en}
+        onReady={onReady}
+        startHost={() => startAppHost(shell.bridge)}
+      />
+    )
+    await act(() => clock.advance(0))
+    expect(heading()).toHaveTextContent(again.title)
+    expect(screen.getByText(STORED)).toBeVisible()
+    expect(screen.getByRole("status")).toHaveTextContent(again.starting)
+
+    answer = { ...signedOut, signInUrl }
+    await act(() => clock.advance(2000))
+    expect(shell.openedUrls, "nothing opens unasked").toEqual([])
+    fireEvent.click(
+      screen.getByRole("button", { name: onboardingCopy.signIn.open })
+    )
+    expect(shell.openedUrls).toEqual([signInUrl])
+
+    answer = { ...signedOut, signIn: "needs_approval" }
+    await act(() => clock.advance(2000))
+    expect(heading()).toHaveTextContent(onboardingCopy.signIn.approvalTitle)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      onboardingCopy.signIn.approvalWaiting
+    )
+    expect(connect).not.toHaveBeenCalled()
+
+    answer = running([server("aos", true)])
+    await act(() => clock.advance(2000))
+    expect(connect).toHaveBeenCalledOnce()
+    expect(connect).toHaveBeenCalledWith(STORED, "tailscale")
+    // The configuration's parser loads on demand.
+    await act(() => vi.dynamicImportSettled())
+    expect(onReady).toHaveBeenCalledOnce()
+    expect(
+      screen.queryByRole("button", { name: copy.launch.change }),
+      "no address change was needed"
+    ).toBeNull()
+  })
+
+  it("covers the open workspace once the built-in node needs sign-in", async () => {
+    const clock = useFakeClock()
+    let signIn: ShellStatus["signIn"] = "running"
+    const shell = fakeShell({
+      status: () => shellStatus({ mode: "tailscale", signIn }),
+      tailscale: signedOut,
+    })
+    setHostForTesting(
+      createAppHost(shell.bridge, shellStatus({ mode: "tailscale" }))
+    )
+    render(<AppSignInWatch locale="en" dictionary={en} interval={100} />)
+
+    await act(() => clock.advance(300))
+    expect(screen.queryByRole("heading")).toBeNull()
+
+    signIn = "needs_login"
+    await act(() => clock.advance(100))
+    expect(heading()).toHaveTextContent(again.title)
+    expect(screen.getByRole("button", { name: again.useOther })).toBeVisible()
   })
 })
 
@@ -136,6 +535,174 @@ describe("the address in settings", () => {
     expect(
       screen.queryByRole("button", { name: copy.settings.change })
     ).toBeNull()
+  })
+})
+
+describe("signing out of Tailscale in settings", () => {
+  function signingOut(signOut = vi.fn(async () => undefined)) {
+    const forget = vi.fn(async () => "restarting" as const)
+    render(
+      <ServerAddressSettings
+        dictionary={en}
+        origin="https://aos.tail1234.ts.net"
+        forget={forget}
+        mode="tailscale"
+        login="dana@example.com"
+        signOut={signOut}
+      />
+    )
+    return { forget, signOut }
+  }
+
+  it("names the login, and signs out and forgets only once confirmed", async () => {
+    const user = userEvent.setup()
+    const { forget, signOut } = signingOut()
+    expect(screen.getByText("Tailscale as dana@example.com")).toBeVisible()
+
+    await user.click(
+      screen.getByRole("button", { name: copy.settings.signOut })
+    )
+    expect(screen.getByText(copy.settings.signOutConfirm)).toBeVisible()
+    await user.click(screen.getByRole("button", { name: copy.settings.cancel }))
+    expect(signOut).not.toHaveBeenCalled()
+
+    await user.click(
+      screen.getByRole("button", { name: copy.settings.signOut })
+    )
+    await user.click(
+      screen.getByRole("button", { name: copy.settings.signOutAction })
+    )
+    expect(signOut).toHaveBeenCalledOnce()
+    expect(forget).toHaveBeenCalledOnce()
+    expect(signOut.mock.invocationCallOrder[0]).toBeLessThan(
+      forget.mock.invocationCallOrder[0]
+    )
+  })
+
+  it("keeps the address when the sign-out fails", async () => {
+    const user = userEvent.setup()
+    const { forget } = signingOut(
+      vi.fn(async () => {
+        throw new Error("synthetic")
+      })
+    )
+    await user.click(
+      screen.getByRole("button", { name: copy.settings.signOut })
+    )
+    await user.click(
+      screen.getByRole("button", { name: copy.settings.signOutAction })
+    )
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      copy.settings.signOutFailed
+    )
+    expect(forget).not.toHaveBeenCalled()
+  })
+
+  it.each(["address", "device"] as const)(
+    "offers no sign-out and no device name for an address reached through %s",
+    (mode) => {
+      render(
+        <ServerAddressSettings
+          dictionary={en}
+          origin="https://agents.example.com"
+          forget={vi.fn(async () => "restarting" as const)}
+          mode={mode}
+          signOut={vi.fn(async () => undefined)}
+          tailscale={namingTailscale()}
+        />
+      )
+      expect(
+        screen.queryByRole("button", { name: copy.settings.signOut })
+      ).toBeNull()
+      expect(
+        screen.queryByRole("textbox", { name: copy.settings.nodeName.label })
+      ).toBeNull()
+    }
+  )
+})
+
+/** The built-in node's name: the default until set; `applied` as given. */
+function namingTailscale(applied: "now" | "after_restart" = "now") {
+  const defaultName = "danas-macbook-pro-aos-app"
+  return {
+    nodeName: vi.fn(async () => ({
+      name: defaultName,
+      defaultName,
+      custom: false,
+    })),
+    setNodeName: vi.fn(async (name: string | null) => ({
+      name: name ?? defaultName,
+      defaultName,
+      custom: name !== null,
+      applied,
+    })),
+  }
+}
+
+describe("naming the device on Tailscale in settings", () => {
+  function naming(tailscale = namingTailscale()) {
+    render(
+      <ServerAddressSettings
+        dictionary={en}
+        origin="https://aos.tail1234.ts.net"
+        forget={vi.fn(async () => "restarting" as const)}
+        mode="tailscale"
+        tailscale={tailscale}
+      />
+    )
+    return tailscale
+  }
+  const field = () =>
+    screen.getByRole("textbox", { name: copy.settings.nodeName.label })
+
+  it("refuses a name that is not one DNS label, and saves a valid one", async () => {
+    const user = userEvent.setup()
+    const tailscale = naming()
+    await waitFor(() =>
+      expect(field()).toHaveAttribute(
+        "placeholder",
+        "danas-macbook-pro-aos-app"
+      )
+    )
+
+    for (const bad of ["dana mac", "-dana", "dana_mac", "a".repeat(64)]) {
+      await user.clear(field())
+      await user.type(field(), bad)
+      expect(field()).toHaveAccessibleDescription(
+        copy.settings.nodeName.invalid
+      )
+      expect(
+        screen.getByRole("button", { name: copy.settings.nodeName.save })
+      ).toBeDisabled()
+    }
+    expect(tailscale.setNodeName).not.toHaveBeenCalled()
+
+    await user.clear(field())
+    await user.type(field(), "Dana-Laptop{Enter}")
+    expect(tailscale.setNodeName).toHaveBeenCalledWith("dana-laptop")
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      copy.settings.nodeName.saved
+    )
+    expect(field()).toHaveAccessibleDescription(copy.settings.nodeName.hint)
+
+    await user.click(
+      screen.getByRole("button", { name: copy.settings.nodeName.reset })
+    )
+    expect(tailscale.setNodeName).toHaveBeenLastCalledWith(null)
+    await waitFor(() => expect(field()).toHaveValue(""))
+  })
+
+  it("says the name applies after a restart when the running node could not take it", async () => {
+    const user = userEvent.setup()
+    naming(namingTailscale("after_restart"))
+    await waitFor(() => expect(field()).toBeEnabled())
+    await user.type(field(), "dana-laptop")
+    await user.click(
+      screen.getByRole("button", { name: copy.settings.nodeName.save })
+    )
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      copy.settings.nodeName.afterRestart
+    )
   })
 })
 

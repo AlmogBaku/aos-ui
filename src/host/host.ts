@@ -1,12 +1,17 @@
 import type { WebSocketConstructor } from "@agentclientprotocol/sdk/experimental/ws-client"
-import type { APP_PAGE_ORIGIN as FRAMING_APP_ORIGIN } from "@shared/lane-origins"
+import type { APP_PAGE_ORIGIN as FRAMING_APP_ORIGIN } from "@shared/listener-origins"
 
-import { resolveAppLink } from "./app-links"
+import { notificationLink, resolveAppLink } from "./app-links"
 export { isAppPage } from "./detect"
 import { isOnDeployment, nativeFetcher, type Fetcher } from "./native-fetch"
 import {
   type APP_PAGE_ORIGIN,
+  NOTIFICATION_COMMANDS,
+  NOTIFICATION_EVENTS,
+  NOTIFICATION_PLUGIN,
+  NOTIFICATION_SETTINGS_URLS,
   SHELL_COMMANDS,
+  type ConnectionMode,
   type ConnectError,
   type ConnectErrorCode,
   type ConnectResult,
@@ -14,6 +19,11 @@ import {
   type ShellStatus,
   type ShellUpdateStatus,
   type ShellUpdateEvent,
+  type SettingsTab,
+  type TailscaleNodeName,
+  type TailscaleNodeNameSet,
+  type TailscaleSignIn,
+  type TailscaleStatus,
 } from "./shell-contract"
 import { tauriBridge, type ShellBridge } from "./shell-bridge"
 import { shellSocketConstructor } from "./shell-socket"
@@ -53,6 +63,18 @@ export type AppHost = {
   readonly appVersion: string
   /** The stored deployment origin, or null while none is stored. */
   deploymentOrigin(): string | null
+  /** The stored address's mode, or null while none is stored. */
+  mode(): ConnectionMode | null
+  /**
+   * The built-in Tailscale node's state and login, and whether the device
+   * has its own Tailscale connection, as the shell reported them at launch.
+   */
+  readonly tailscaleAtLaunch: Pick<
+    ShellStatus,
+    "signIn" | "login" | "deviceTailscale"
+  >
+  /** The built-in Tailscale node. */
+  readonly tailscale: AppTailscale
   /**
    * The deployment's runtime config as the shell fetched it at launch (JSON
    * text) or the reason it could not, for a stored origin; null for both
@@ -60,10 +82,11 @@ export type AppHost = {
    */
   launch(): { runtimeConfig: string | null; launchError: ConnectError | null }
   /**
-   * Asks the shell to validate `address` and, only on success, store and
-   * grant it. Rejects with a `ConnectError`; nothing is stored then.
+   * Asks the shell to validate `address`, reached in `mode`, and, only on
+   * success, store and grant it. Rejects with a `ConnectError`; nothing is
+   * stored then.
    */
-  connect(address: string): Promise<ConnectResult>
+  connect(address: string, mode: ConnectionMode): Promise<ConnectResult>
   /** Asks the shell to clear the stored origin and restart. */
   forget(): Promise<ForgetResult>
   /** `fetch` to the stored deployment through the shell's http plugin. */
@@ -79,6 +102,8 @@ export type AppHost = {
    * Store updates apps.
    */
   readonly updates: AppUpdates | undefined
+  /** The settings window, on macOS only; undefined on iOS. */
+  readonly settingsWindow: AppSettingsWindow | undefined
   /**
    * Saves `data` through the shell's save dialog: true once saved, false when
    * the operator cancelled.
@@ -99,11 +124,15 @@ export type AppHost = {
    */
   saveDeploymentFile(address: string, name: string): Promise<boolean>
   /**
-   * Hands each custom-scheme link to `navigate` as the workspace path it
-   * names (`resolveAppLink`), and drops every other link and every link that
-   * arrives while no address is stored. Returns the unsubscribe function.
+   * Hands each custom-scheme link, and each tapped notification's Session,
+   * to `navigate` as the workspace path it names (`resolveAppLink`), and
+   * drops every other link and every link that arrives while no address is
+   * stored. A tap that launched the app is delivered once this listens.
+   * Returns the unsubscribe function.
    */
   listenForLinks(navigate: (pathname: string) => void): () => void
+  /** The OS's notifications and this device's APNs registration. */
+  readonly notifications: AppNotifications
   /**
    * Keeps every link click inside the app or hands it to the system
    * browser: a click on a link to anywhere but this page is cancelled, and an
@@ -117,6 +146,63 @@ export type AppHost = {
   ): () => void
 }
 
+/** The OS's answer about notifications; `unsupported` when it gave none. */
+export type AppNotificationPermission =
+  | "granted"
+  | "denied"
+  | "default"
+  | "unsupported"
+
+export type AppNotifications = {
+  /** The APNs environment that issues this build's device tokens. */
+  readonly environment: ShellStatus["apnsEnvironment"]
+  /** Whether the OS lets the app notify; never prompts. */
+  permission(): Promise<AppNotificationPermission>
+  /** Raises the OS prompt while it has not asked; otherwise answers as `permission`. */
+  requestPermission(): Promise<AppNotificationPermission>
+  /**
+   * Registers with APNs and answers the device token as hex. Prompts while
+   * the OS has not asked, so call it only once notifications are granted.
+   */
+  deviceToken(): Promise<string>
+  /**
+   * Opens where the OS lets the operator undo a refusal: System Settings'
+   * Notifications pane on macOS, the app's Settings page on iOS.
+   */
+  openSystemSettings(): Promise<void>
+}
+
+export type AppTailscale = {
+  /** Starts the built-in node (it asks for a sign-in the first time). */
+  start(): Promise<TailscaleStatus>
+  /** Its state, login and the online servers of its tailnet. */
+  status(): Promise<TailscaleStatus>
+  /**
+   * Its state alone, without asking the tailnet's servers (the shell's
+   * status read): cheap enough to poll while the workspace is open.
+   */
+  signIn(): Promise<TailscaleSignIn>
+  /**
+   * The servers of the device's own Tailscale app; macOS only, undefined on
+   * iOS, where the person types the server's name.
+   */
+  readonly deviceServers: (() => Promise<TailscaleStatus>) | undefined
+  /**
+   * The built-in node's sign-in page in an in-app sheet that keeps the
+   * person's Safari sign-ins, and its close for once the node is signed in;
+   * iOS only, undefined on macOS, where the page opens in the browser.
+   */
+  readonly signInSheet:
+    | { open(): Promise<boolean>; close(): Promise<void> }
+    | undefined
+  /** Signs the built-in node out and deletes its state. */
+  signOut(): Promise<TailscaleStatus>
+  /** The built-in node's name on the tailnet, and its default. */
+  nodeName(): Promise<TailscaleNodeName>
+  /** Sets the node's name; null is the default. */
+  setNodeName(name: string | null): Promise<TailscaleNodeNameSet>
+}
+
 export type AppUpdates = {
   /** Whether updates are automatic, and the newer release, or null. */
   check(): Promise<ShellUpdateStatus>
@@ -128,6 +214,17 @@ export type AppUpdates = {
   install(onEvent: (event: ShellUpdateEvent) => void): Promise<void>
   /** Turns automatic updates on or off; the settings window only. */
   setAutomatic(automatic: boolean): Promise<ShellUpdateStatus>
+}
+
+/** The macOS settings window, which iOS does not have. */
+export type AppSettingsWindow = {
+  /**
+   * From the workspace window: opens the settings window at `tab`, or brings
+   * the open one forward and moves it there.
+   */
+  open(tab: SettingsTab): Promise<void>
+  /** From the settings window: closes it. */
+  close(): Promise<void>
 }
 
 const browserHost: BrowserHost = {
@@ -182,6 +279,9 @@ const CONNECT_ERROR_CODES = new Set<ConnectErrorCode>([
   "gateway_error",
   "restart_required",
   "shell_error",
+  "no_identity",
+  "not_operator",
+  "tailscale_sign_in",
 ])
 
 /**
@@ -220,6 +320,8 @@ export function createAppHost(
   status: ShellStatus
 ): AppHost {
   let origin = status.storedOrigin
+  let mode = status.mode
+  let proxyUrl = status.proxyUrl
   let launch = {
     runtimeConfig: status.runtimeConfig,
     launchError: status.launchError,
@@ -236,17 +338,58 @@ export function createAppHost(
     os: status.os,
     appVersion: status.appVersion,
     deploymentOrigin: () => origin,
+    mode: () => mode,
+    tailscaleAtLaunch: {
+      signIn: status.signIn,
+      login: status.login,
+      deviceTailscale: status.deviceTailscale,
+    },
+    tailscale: {
+      start: () =>
+        bridge.invoke<TailscaleStatus>(SHELL_COMMANDS.tailscaleStart),
+      status: () =>
+        bridge.invoke<TailscaleStatus>(SHELL_COMMANDS.tailscaleStatus),
+      signIn: async () =>
+        (await bridge.invoke<ShellStatus>(SHELL_COMMANDS.status)).signIn,
+      deviceServers:
+        status.os === "macos"
+          ? () =>
+              bridge.invoke<TailscaleStatus>(
+                SHELL_COMMANDS.tailscaleDeviceServers
+              )
+          : undefined,
+      signInSheet:
+        status.os === "ios"
+          ? {
+              open: () =>
+                bridge.invoke<boolean>(SHELL_COMMANDS.tailscaleSignInOpen),
+              close: () =>
+                bridge.invoke<void>(SHELL_COMMANDS.tailscaleSignInClose),
+            }
+          : undefined,
+      signOut: () =>
+        bridge.invoke<TailscaleStatus>(SHELL_COMMANDS.tailscaleSignOut),
+      nodeName: () =>
+        bridge.invoke<TailscaleNodeName>(SHELL_COMMANDS.tailscaleNodeName),
+      setNodeName: (name) =>
+        bridge.invoke<TailscaleNodeNameSet>(
+          SHELL_COMMANDS.tailscaleSetNodeName,
+          { name }
+        ),
+    },
     launch: () => launch,
-    async connect(address) {
+    async connect(address, connectionMode) {
       // The shell refuses this too; asking it would only say the same.
       if (forgotten)
         throw asConnectError({ code: "restart_required", detail: "" })
       try {
         const result = await bridge.invoke<ConnectResult>(
           SHELL_COMMANDS.connect,
-          { address }
+          { address, mode: connectionMode }
         )
         origin = result.origin
+        mode = result.mode
+        proxyUrl = result.proxyUrl
         launch = { runtimeConfig: result.runtimeConfig, launchError: null }
         return result
       } catch (error) {
@@ -257,10 +400,11 @@ export function createAppHost(
       const result = await bridge.invoke<ForgetResult>(SHELL_COMMANDS.forget)
       forgotten = true
       origin = null
+      mode = null
       launch = { runtimeConfig: null, launchError: null }
       return result
     },
-    fetcher: () => nativeFetcher(bridge, stored()),
+    fetcher: () => nativeFetcher(bridge, stored(), proxyUrl),
     socketConstructor: () => shellSocketConstructor(bridge, stored()),
     isExternalLink(href) {
       if (!href) return false
@@ -298,6 +442,14 @@ export function createAppHost(
               ),
           }
         : undefined,
+    settingsWindow:
+      status.os === "macos"
+        ? {
+            open: (tab) =>
+              bridge.invoke<void>(SHELL_COMMANDS.settingsOpen, { tab }),
+            close: () => bridge.invoke<void>(SHELL_COMMANDS.settingsClose),
+          }
+        : undefined,
     async saveFile(data, name) {
       return bridge.invoke<boolean>(
         SHELL_COMMANDS.saveFile,
@@ -314,7 +466,7 @@ export function createAppHost(
         return undefined
       }
       if (!isOnDeployment(url, origin)) return undefined
-      const response = await nativeFetcher(bridge, origin)(url)
+      const response = await nativeFetcher(bridge, origin, proxyUrl)(url)
       return response.ok ? response.blob() : undefined
     },
     async saveDeploymentFile(address, name) {
@@ -349,7 +501,7 @@ export function createAppHost(
     },
     listenForLinks(navigate) {
       let stopped = false
-      let unlisten: (() => void) | undefined
+      const unlisten: Array<() => void> = []
       const deliver = (urls: string[] | null) => {
         if (stopped || origin === null) return
         for (const url of urls ?? []) {
@@ -357,21 +509,70 @@ export function createAppHost(
           if (pathname !== undefined) navigate(pathname)
         }
       }
+      const keep = (stop: () => void) => {
+        if (stopped) stop()
+        else unlisten.push(stop)
+      }
       void bridge.deepLinks
         .current()
         .then(deliver)
         .catch(() => undefined)
       void bridge.deepLinks
         .listen(deliver)
-        .then((stop) => {
-          if (stopped) stop()
-          else unlisten = stop
+        .then(keep)
+        .catch(() => undefined)
+      // A tap opens its Session as the link naming it would.
+      void bridge
+        .pluginListener(
+          NOTIFICATION_PLUGIN,
+          NOTIFICATION_EVENTS.tapped,
+          (tap) => {
+            const link = notificationLink(tap)
+            if (link !== undefined) deliver([link])
+          }
+        )
+        .then(async (stop) => {
+          keep(stop)
+          // Only now may the plugin hand over a tap that launched the app.
+          if (!stopped)
+            await bridge.invoke(NOTIFICATION_COMMANDS.tapListenerActive, {
+              active: true,
+            })
         })
         .catch(() => undefined)
       return () => {
         stopped = true
-        unlisten?.()
+        for (const stop of unlisten.splice(0)) stop()
       }
+    },
+    notifications: {
+      environment: status.apnsEnvironment,
+      async permission() {
+        try {
+          const granted = await bridge.invoke<boolean | null>(
+            NOTIFICATION_COMMANDS.permission
+          )
+          return granted === null ? "default" : granted ? "granted" : "denied"
+        } catch {
+          return "unsupported"
+        }
+      },
+      async requestPermission() {
+        try {
+          const answer = await bridge.invoke<string>(
+            NOTIFICATION_COMMANDS.requestPermission
+          )
+          return answer === "granted" || answer === "denied"
+            ? answer
+            : "default"
+        } catch {
+          return "unsupported"
+        }
+      },
+      deviceToken: () =>
+        bridge.invoke<string>(NOTIFICATION_COMMANDS.deviceToken),
+      openSystemSettings: () =>
+        bridge.openUrl(NOTIFICATION_SETTINGS_URLS[status.os]),
     },
   }
   return host

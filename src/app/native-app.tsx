@@ -1,15 +1,18 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
+import { createPortal } from "react-dom"
 import { useNavigate } from "react-router"
 import { useTheme } from "next-themes"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import { DocumentLocale } from "@/components/document-locale"
 import {
+  asConnectError,
   currentHost,
   onLocaleAnnounced,
   onThemeAnnounced,
   startAppHost,
   type AppHost,
+  type ConnectionMode,
   type ConnectError,
   type ConnectResult,
 } from "@/host"
@@ -20,11 +23,12 @@ import type { Dictionary } from "@/lib/i18n/dictionary"
 import type { ApplicationConfiguration } from "@shared/runtime-config"
 
 import { NativeScreen } from "./native-screen"
+import { Onboarding } from "./onboarding"
 import {
   LaunchFailureScreen,
   LaunchWaitingScreen,
-  ServerAddressScreen,
 } from "./server-address-screen"
+import { TailscaleSignInAgain } from "./tailscale-sign-in"
 
 /**
  * Everything the native app shows before its workspace, loaded only inside
@@ -38,7 +42,7 @@ const invalidConfig: ApplicationConfiguration = {
 
 /**
  * The runtime configuration the shell fetched from the deployment, as JSON
- * text. The app never shows the guest lane, so a guest configuration is no
+ * text. The app never shows the guest listener, so a guest configuration is no
  * configuration it can use.
  */
 async function appRuntimeConfiguration(
@@ -59,6 +63,8 @@ type AppStage =
   | { stage: "starting" }
   | { stage: "address" }
   | { stage: "launch-failed"; origin: string; error: ConnectError }
+  /** The built-in Tailscale node was signed out; the stored server stays. */
+  | { stage: "sign-in-again"; origin: string }
   | { stage: "restart-required" }
 
 /** The stage a freshly started app host is at; none once it can load. */
@@ -67,6 +73,8 @@ function launchStage(host: AppHost): AppStage | undefined {
   if (origin === null) return { stage: "address" }
   const { runtimeConfig, launchError } = host.launch()
   if (runtimeConfig !== null) return undefined
+  if (launchError?.code === "tailscale_sign_in" && host.mode() === "tailscale")
+    return { stage: "sign-in-again", origin }
   return {
     stage: "launch-failed",
     origin,
@@ -75,8 +83,8 @@ function launchStage(host: AppHost): AppStage | undefined {
 }
 
 /**
- * The app's start: the shell's status, then the server address screen while
- * no address is stored, the launch failure while the stored one did not
+ * The app's start: the shell's status, then onboarding while no address is
+ * stored, the launch failure while the stored one did not
  * answer, and `onReady` with the deployment's configuration once it did. No
  * request leaves for a relative URL: the shell fetched the configuration.
  */
@@ -84,10 +92,13 @@ export function NativeAppStart({
   locale,
   dictionary,
   onReady,
+  startHost = startAppHost,
 }: {
   locale: Locale
   dictionary: Dictionary
   onReady: (config: ApplicationConfiguration) => void
+  /** Reads the shell's status into the app host; tests pass a fake shell's. */
+  startHost?: () => Promise<AppHost>
 }) {
   const [stage, setStage] = useState<AppStage>({ stage: "starting" })
   // The started host lives in state: read during render it is the browser's
@@ -96,7 +107,7 @@ export function NativeAppStart({
 
   useEffect(() => {
     let active = true
-    void startAppHost().then(
+    void startHost().then(
       async (appHost) => {
         if (active) setHost(appHost)
         const next = launchStage(appHost)
@@ -116,15 +127,34 @@ export function NativeAppStart({
     return () => {
       active = false
     }
-  }, [onReady])
+  }, [onReady, startHost])
 
   const connected = (result: ConnectResult) => {
     void appRuntimeConfiguration(result.runtimeConfig).then(onReady)
   }
-  const connect = (address: string) =>
+  // A retry keeps the stored address's mode.
+  const connectIn = (mode: ConnectionMode) => (address: string) =>
     host
-      ? host.connect(address)
+      ? host.connect(address, mode)
       : Promise.reject(new Error("The app has not started"))
+  // Signed in again: the stored server, in the same mode, as Retry would.
+  const signedInAgain = useCallback(
+    (origin: string) => {
+      if (!host) return
+      host.connect(origin, "tailscale").then(
+        (result) => {
+          void appRuntimeConfiguration(result.runtimeConfig).then(onReady)
+        },
+        (error: unknown) =>
+          setStage({
+            stage: "launch-failed",
+            origin,
+            error: asConnectError(error),
+          })
+      )
+    },
+    [host, onReady]
+  )
   const changeAddress = () => {
     if (!host) return
     setStage({ stage: "starting" })
@@ -141,14 +171,23 @@ export function NativeAppStart({
   return (
     <ThemeProvider>
       <DocumentLocale locale={locale} />
-      {stage.stage === "starting" ? (
+      {stage.stage === "starting" || (stage.stage === "address" && !host) ? (
         <LaunchWaitingScreen locale={locale} dictionary={dictionary} />
-      ) : stage.stage === "address" ? (
-        <ServerAddressScreen
+      ) : stage.stage === "address" && host ? (
+        <Onboarding
           locale={locale}
           dictionary={dictionary}
-          connect={connect}
+          host={host}
           onConnected={connected}
+        />
+      ) : stage.stage === "sign-in-again" && host ? (
+        <TailscaleSignInAgain
+          locale={locale}
+          dictionary={dictionary}
+          host={host}
+          origin={stage.origin}
+          onSignedIn={() => signedInAgain(stage.origin)}
+          onUseOther={changeAddress}
         />
       ) : stage.stage === "launch-failed" ? (
         <LaunchFailureScreen
@@ -156,7 +195,7 @@ export function NativeAppStart({
           dictionary={dictionary}
           origin={stage.origin}
           error={stage.error}
-          connect={connect}
+          connect={connectIn(host?.mode() ?? "address")}
           onConnected={connected}
           onChangeAddress={changeAddress}
         />
@@ -196,4 +235,91 @@ export function AppLinks({ dictionary }: { dictionary: Dictionary }) {
     }
   }, [navigate])
   return null
+}
+
+/** How often the open workspace reads the built-in node's state. */
+const SIGN_IN_WATCH_INTERVAL = 15_000
+
+/**
+ * In the app's built-in Tailscale mode, while the workspace is open: reads
+ * the node's state now and then (the shell's status, which asks no server),
+ * and once it needs sign-in or approval (the device was removed from the
+ * tailnet, or its key expired) covers the window with the sign-in-again
+ * screen, the workspace behind it inert. Signed in, the page reloads, which
+ * loads the workspace from the stored server as a launch does.
+ */
+export function AppSignInWatch({
+  locale,
+  dictionary,
+  interval = SIGN_IN_WATCH_INTERVAL,
+}: {
+  locale: Locale
+  dictionary: Dictionary
+  interval?: number
+}) {
+  const [host] = useState(currentHost)
+  const [needed, setNeeded] = useState(false)
+  const [restartRequired, setRestartRequired] = useState(false)
+  const watching = host.kind === "app" && host.mode() === "tailscale" && !needed
+
+  useEffect(() => {
+    if (!watching || host.kind !== "app") return
+    let active = true
+    const timer = setInterval(() => {
+      host.tailscale.signIn().then(
+        (signIn) => {
+          if (
+            active &&
+            (signIn === "needs_login" || signIn === "needs_approval")
+          )
+            setNeeded(true)
+        },
+        () => undefined
+      )
+    }, interval)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [host, watching, interval])
+
+  useEffect(() => {
+    if (!needed) return
+    const root = document.getElementById("root")
+    root?.setAttribute("inert", "")
+    return () => root?.removeAttribute("inert")
+  }, [needed])
+
+  const reload = useCallback(() => window.location.reload(), [])
+  const origin = host.kind === "app" ? host.deploymentOrigin() : null
+  if (!needed || host.kind !== "app" || origin === null) return null
+  return createPortal(
+    <div className="fixed inset-0 z-50 overflow-y-auto">
+      {restartRequired ? (
+        <NativeScreen
+          locale={locale}
+          title={dictionary.nativeApp.settings.restartRequired}
+        >
+          {null}
+        </NativeScreen>
+      ) : (
+        <TailscaleSignInAgain
+          locale={locale}
+          dictionary={dictionary}
+          host={host}
+          origin={origin}
+          onSignedIn={reload}
+          onUseOther={() => {
+            host.forget().then(
+              (result) => {
+                if (result === "restart_required") setRestartRequired(true)
+              },
+              () => setRestartRequired(true)
+            )
+          }}
+        />
+      )}
+    </div>,
+    document.body
+  )
 }

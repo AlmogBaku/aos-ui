@@ -142,7 +142,7 @@ export type UseAcpRuntimeOptions = {
   enableMessageQueue?: boolean
   /**
    * Whether the thread's subagent cards may answer and stop the child Sessions
-   * behind them. A surface that must never act for a child, as the guest lane
+   * behind them. A surface that must never act for a child, as the guest surface
    * is, passes `false`.
    */
   childSessionControls?: boolean
@@ -163,6 +163,12 @@ export type UseAcpRuntimeOptions = {
    * thread has none yet. The controller binds what it resolves before prompting.
    */
   resolveSessionId?: () => Promise<string | undefined>
+  /**
+   * Hears how a local draft's first turn ended: accepted, the thread takes the
+   * Session it resolved; refused, the controller has already unbound it, so the
+   * draft stays one that names no Session.
+   */
+  settleDraftTurn?: (accepted: boolean) => void
   /** Uploads the composer's bytes; the prompt links the batch this staged. */
   stageAttachments?: (
     sessionId: string,
@@ -178,7 +184,7 @@ export type UseAcpRuntimeOptions = {
   /**
    * Localizes a normalized failure code, keeping the gateway's own description
    * for a code this build does not know. ACP's authentication refusal comes as
-   * `AUTHENTICATION_REFUSAL`, which only the caller's lane can word.
+   * `AUTHENTICATION_REFUSAL`, which only the caller's listener can word.
    */
   describeRunError?: (code: string | undefined, fallback: string) => string
 }
@@ -232,7 +238,7 @@ const NOTHING_TO_RESEND = "This turn has no text to send again."
 
 /**
  * ACP's authentication refusal, by the public name the gateway gives it. What
- * it refuses depends on the lane: an operator's runtime credential, or a
+ * it refuses depends on the listener: an operator's runtime credential, or a
  * guest's invitation.
  */
 export const AUTHENTICATION_REFUSAL = "authentication_required"
@@ -299,6 +305,7 @@ type ControllerCallbacks = Pick<
   UseAcpRuntimeOptions,
   | "subscribeSession"
   | "resolveSessionId"
+  | "settleDraftTurn"
   | "stageAttachments"
   | "messageRewind"
   | "onStateChange"
@@ -615,6 +622,13 @@ function createAcpController({
     )
   }
 
+  /** Stops following the bound Session, leaving the thread unbound. */
+  const unbind = () => {
+    unsubscribe?.()
+    unsubscribe = undefined
+    bound = undefined
+  }
+
   /** The bound Session, creating one for a local draft's first turn. */
   const boundSession = async () => {
     if (bound !== undefined) return bound
@@ -837,11 +851,7 @@ function createAcpController({
       if (next !== undefined) bind(next)
     },
     /** Unsubscribes from the Session, so a remount can resume it again. */
-    unbindSession: () => {
-      unsubscribe?.()
-      unsubscribe = undefined
-      bound = undefined
-    },
+    unbindSession: () => unbind(),
     /**
      * `holdBusy` hands a busy refusal back unshown, for a caller that retries;
      * `handBack` returns any other refusal's message to the composer.
@@ -852,6 +862,15 @@ function createAcpController({
     ) => {
       sent = undefined
       const unsent = handBack ? message : undefined
+      // A draft's first turn binds the Session it resolves. Refused, the turn
+      // stored nothing, so the binding is undone and the draft stays a draft:
+      // no Session, row, or URL names a Session the catalog never lists.
+      const drafting = bound === undefined
+      const settle = (accepted: boolean) => {
+        if (!drafting) return
+        if (!accepted) unbind()
+        callbacks.settleDraftTurn?.(accepted)
+      }
       // A Session the provider could not create, or bytes it could not stage,
       // sent nothing either.
       let sessionId: string
@@ -860,6 +879,7 @@ function createAcpController({
         sessionId = await boundSession()
         staged = await stage(sessionId, message)
       } catch (error) {
+        settle(false)
         throw refuse(error, unsent)
       }
       // Every send carries a fresh clientId, so the gateway can recognize the
@@ -880,7 +900,9 @@ function createAcpController({
           rewound?.sourceId
         )
         sent = { id, message }
+        settle(true)
       } catch (error) {
+        settle(false)
         // A caller that sends again later is handed the busy refusal unshown.
         if (holdBusy && isBusyRefusal(error)) throw error
         throw refuse(error, unsent)
@@ -1068,6 +1090,7 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
     controller.setCallbacks({
       subscribeSession: options.subscribeSession,
       resolveSessionId: options.resolveSessionId,
+      settleDraftTurn: options.settleDraftTurn,
       stageAttachments: options.stageAttachments,
       messageRewind: options.messageRewind,
       onStateChange: options.onStateChange,

@@ -63,6 +63,12 @@ type BuildAgentSessionViewOptions = {
   untitledLabel?: string
   /** The Session on screen stays listed even once the provider archives it. */
   visibleThreadId?: string | null
+  /**
+   * Sessions a local draft is bound to before any of its messages was stored.
+   * The draft still renders as the conversation on screen, but no row lists
+   * a Session the provider's catalog does not hold.
+   */
+  unsentDraftIds?: ReadonlySet<string>
 }
 
 function newestUniqueSessions(sessions: readonly SessionMetadata[]) {
@@ -101,6 +107,7 @@ export function buildAgentSessionView({
   now,
   untitledLabel = "Untitled session",
   visibleThreadId = null,
+  unsentDraftIds,
 }: BuildAgentSessionViewOptions) {
   const toView = (session: SessionMetadata): WorkspaceSessionView => ({
     ...session,
@@ -109,7 +116,8 @@ export function buildAgentSessionView({
   // Archived Sessions leave the open and history lists for their own list.
   const listed = sessions.filter(
     (session) =>
-      session.archived !== true || session.sessionId === visibleThreadId
+      !unsentDraftIds?.has(session.sessionId) &&
+      (session.archived !== true || session.sessionId === visibleThreadId)
   )
 
   return {

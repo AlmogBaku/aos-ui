@@ -2,6 +2,9 @@
 # MACOSX_DEPLOYMENT_TARGET (tauri-cli 2.12.6, src/build.rs). Plain cargo
 # (check, test, clippy) must use the same target: below macOS 12 the linker
 # loads the notifications plugin's Swift concurrency runtime through @rpath,
-# which a test binary does not have.
+# which a test binary does not have. macOS 14 and iOS 17 are the oldest
+# releases with the webview proxy the built-in Tailscale mode needs; build.rs
+# builds libtailscale for the same minimums.
 [env]
-MACOSX_DEPLOYMENT_TARGET = "13.0"
+MACOSX_DEPLOYMENT_TARGET = "14.0"
+IPHONEOS_DEPLOYMENT_TARGET = "17.0"

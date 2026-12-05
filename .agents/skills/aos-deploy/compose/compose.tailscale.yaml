@@ -1,0 +1,32 @@
+# Add this overlay to a harness overlay (after compose.push.yaml, before
+# compose.host.yaml) to give the gateway its embedded Tailscale node: the
+# auth key it signs in with, mounted as a secret, and the directory the node
+# keeps its keys and state in, so it stays one machine across restarts. Which
+# listener is on the tailnet, Serve or Funnel, the node's hostname and the
+# operator app capability stay in the private gateway configuration file's
+# `tailscale` block (harness-gw docs/configuration.md and docs/tailscale.md);
+# this overlay sets only the two file paths, through their environment
+# overrides. In the bridged shapes the block's web upstreams are
+# http://web:4200 and http://web:4201; under compose.host.yaml,
+# http://127.0.0.1:4200 and http://127.0.0.1:4201.
+services:
+  gateway:
+    environment:
+      HARNESS_GW_TAILSCALE_STATE_DIR: /var/lib/harness-gw/tailscale
+      HARNESS_GW_TAILSCALE_AUTH_KEY_FILE: /run/secrets/tailscale-auth-key
+    volumes:
+      # Bind-mount rather than a named volume: a named volume is initially
+      # root-owned, but the gateway runs as the host UID.
+      - type: bind
+        source: ${HARNESS_GW_TAILSCALE_STATE_DIR:?set HARNESS_GW_TAILSCALE_STATE_DIR to an operator-owned directory for the Tailscale node's state}
+        target: /var/lib/harness-gw/tailscale
+    secrets:
+      - source: tailscale-auth-key
+        target: tailscale-auth-key
+        uid: "${AOS_UI_HOST_UID:-1000}"
+        gid: "${AOS_UI_HOST_GID:-1000}"
+        mode: 0400
+
+secrets:
+  tailscale-auth-key:
+    file: ${HARNESS_GW_TAILSCALE_AUTH_KEY_FILE:?set HARNESS_GW_TAILSCALE_AUTH_KEY_FILE to the private Tailscale auth key file}

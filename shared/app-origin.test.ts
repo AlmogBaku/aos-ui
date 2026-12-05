@@ -5,11 +5,11 @@ import {
   APP_PAGE_ORIGIN,
   isFramingPageOrigin,
   readDeploymentOrigins,
-} from "./lane-origins"
+} from "./listener-origins"
 import { sandboxPagePolicy, sandboxPolicyOrigins } from "./mcp-app-sandbox"
 import { parsePublicApplicationConfiguration } from "./runtime-config"
 
-const LANE = "https://aos.example.test"
+const PAGE_ORIGIN = "https://aos.example.test"
 const SANDBOX = "https://sandbox.example.test"
 
 const settings =
@@ -20,7 +20,7 @@ const settings =
 const deployment = (values: Record<string, string>) =>
   readDeploymentOrigins(
     settings({
-      AOS_UI_PUBLIC_ORIGIN: `${LANE},${APP_PAGE_ORIGIN}`,
+      AOS_UI_PUBLIC_ORIGIN: `${PAGE_ORIGIN},${APP_PAGE_ORIGIN}`,
       AOS_UI_MCP_APP_SANDBOX_ORIGIN: SANDBOX,
       ...values,
     })
@@ -29,19 +29,19 @@ const deployment = (values: Record<string, string>) =>
 describe("the app's page origin among a deployment's origins", () => {
   it("is accepted beside https pages with an https sandbox", () => {
     expect(deployment({})).toEqual({
-      publicOrigins: [LANE, APP_PAGE_ORIGIN],
+      publicOrigins: [PAGE_ORIGIN, APP_PAGE_ORIGIN],
       mcpAppSandboxOrigin: SANDBOX,
       mcpAppStableOrigins: undefined,
     })
     expect(
       parsePublicApplicationConfiguration({
         mode: "aos",
-        publicOrigins: [LANE, APP_PAGE_ORIGIN],
+        publicOrigins: [PAGE_ORIGIN, APP_PAGE_ORIGIN],
         mcpAppSandboxOrigin: SANDBOX,
       })
     ).toMatchObject({
       status: "ready",
-      origins: { publicOrigins: [LANE, APP_PAGE_ORIGIN] },
+      origins: { publicOrigins: [PAGE_ORIGIN, APP_PAGE_ORIGIN] },
     })
   })
 
@@ -50,12 +50,12 @@ describe("the app's page origin among a deployment's origins", () => {
     (origin) => {
       expect(isFramingPageOrigin(origin)).toBe(false)
       expect(() =>
-        deployment({ AOS_UI_PUBLIC_ORIGIN: `${LANE},${origin}` })
+        deployment({ AOS_UI_PUBLIC_ORIGIN: `${PAGE_ORIGIN},${origin}` })
       ).toThrow(/^AOS_UI_PUBLIC_ORIGIN: .* is not an exact origin/u)
       expect(
         parsePublicApplicationConfiguration({
           mode: "aos",
-          publicOrigins: [LANE, origin],
+          publicOrigins: [PAGE_ORIGIN, origin],
           mcpAppSandboxOrigin: SANDBOX,
         })
       ).toEqual({ status: "unavailable", reason: "invalid-public-config" })
@@ -68,7 +68,7 @@ describe("the app's page origin among a deployment's origins", () => {
       new URLSearchParams()
     )
     const frameAncestors = /frame-ancestors ([^;]*)/u.exec(policy)?.[1]
-    expect(frameAncestors?.split(" ")).toEqual([LANE, APP_PAGE_ORIGIN])
+    expect(frameAncestors?.split(" ")).toEqual([PAGE_ORIGIN, APP_PAGE_ORIGIN])
   })
 
   it("is never a sandbox origin or the stable origins", () => {
@@ -81,28 +81,28 @@ describe("the app's page origin among a deployment's origins", () => {
     expect(
       parsePublicApplicationConfiguration({
         mode: "aos",
-        publicOrigins: [LANE],
+        publicOrigins: [PAGE_ORIGIN],
         mcpAppSandboxOrigin: APP_PAGE_ORIGIN,
       })
     ).toEqual({ status: "unavailable", reason: "invalid-public-config" })
   })
 
-  it("is no tools MCP lane, as a page it answers at or as an upstream", () => {
+  it("is no tools MCP origin, as a page it answers at or as an upstream", () => {
     const { options } = fileReadSettings({
-      AOS_UI_PUBLIC_ORIGIN: `${LANE},${APP_PAGE_ORIGIN}`,
+      AOS_UI_PUBLIC_ORIGIN: `${PAGE_ORIGIN},${APP_PAGE_ORIGIN}`,
     })
-    expect(options.origins).toEqual([LANE])
+    expect(options.origins).toEqual([PAGE_ORIGIN])
     expect(() =>
       fileReadSettings({
-        AOS_UI_PUBLIC_ORIGIN: `${LANE},${APP_PAGE_ORIGIN}`,
-        AOS_UI_TOOLS_MCP_LANE_UPSTREAMS: `${APP_PAGE_ORIGIN}=http://caddy:18080`,
+        AOS_UI_PUBLIC_ORIGIN: `${PAGE_ORIGIN},${APP_PAGE_ORIGIN}`,
+        AOS_UI_TOOLS_MCP_UPSTREAMS: `${APP_PAGE_ORIGIN}=http://gateway:4100`,
       })
-    ).toThrow(/^AOS_UI_TOOLS_MCP_LANE_UPSTREAMS: /u)
+    ).toThrow(/^AOS_UI_TOOLS_MCP_UPSTREAMS: /u)
   })
 
   it.each([
     // Beside an https page, as ever.
-    [`${LANE},${APP_PAGE_ORIGIN}`, "http://sandbox.localhost:3000"],
+    [`${PAGE_ORIGIN},${APP_PAGE_ORIGIN}`, "http://sandbox.localhost:3000"],
     // Nor does it stand in for one: the app's page is secure and not loopback.
     [APP_PAGE_ORIGIN, "http://sandbox.localhost:3000"],
     [APP_PAGE_ORIGIN, "http://sandbox.example.test"],

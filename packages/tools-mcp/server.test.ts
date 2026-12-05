@@ -14,7 +14,11 @@ import {
 
 import { ARTIFACT_VIEW_HOST_META } from "../../shared/presentation/views"
 import { useFakeClock } from "../../test/support/fake-clock"
-import { fileReadSettings, type FileReadOptions } from "./file-reads"
+import {
+  fileReadSettings,
+  learnTailnetOrigin,
+  type FileReadOptions,
+} from "./file-reads"
 import { toolsServerFactory } from "./server"
 
 const client = new Client({ name: "tools-mcp-test", version: "0.0.0" })
@@ -301,10 +305,12 @@ describe("view files", () => {
 })
 
 describe("file reads", () => {
-  const LANE = "http://localhost:3000"
-  const PASS = "pass-secret-1"
+  const ORIGIN = "http://localhost:3000"
+  const TOKEN = "token-secret-1"
   const ROUTE = "/api/v1/agents/a1/sessions/s1/tool-calls/c1/app/files/path"
-  const address = `${LANE}${ROUTE}?pass=${PASS}`
+  const address = `${ORIGIN}${ROUTE}?token=${TOKEN}`
+  const GATEWAY_BASE = "http://gateway:4100"
+  const TAILNET = "https://aos.tail1234.ts.net"
 
   /** A client of a server `factory` makes. */
   async function connect(factory: ReturnType<typeof toolsServerFactory>) {
@@ -329,7 +335,7 @@ describe("file reads", () => {
     const fetch = vi.fn(answer)
     const factory = toolsServerFactory(
       { views },
-      { fileReads: { origins: [LANE], fetch, ...fileReads } }
+      { fileReads: { origins: [ORIGIN], fetch, ...fileReads } }
     )
     return { client: await connect(factory), fetch }
   }
@@ -352,7 +358,7 @@ describe("file reads", () => {
   ])(
     "reads %s at its address once, keeping nothing, and answers it typed by the response",
     async (_case, route) => {
-      const uri = `${LANE}${route}?pass=${PASS}`
+      const uri = `${ORIGIN}${route}?token=${TOKEN}`
       const { client: reading, fetch } = await reader(
         {},
         async () =>
@@ -383,25 +389,28 @@ describe("file reads", () => {
   )
 
   it.each([
-    ["another origin", `http://files.example.test${ROUTE}?pass=${PASS}`],
-    ["a lane's other path", `${LANE}${ROUTE}/more?pass=${PASS}`],
+    ["another origin", `http://files.example.test${ROUTE}?token=${TOKEN}`],
+    ["the route's other path", `${ORIGIN}${ROUTE}/more?token=${TOKEN}`],
     [
       "the route outside the gateway's prefix",
-      `${LANE}${ROUTE.slice("/api/v1".length)}?pass=${PASS}`,
+      `${ORIGIN}${ROUTE.slice("/api/v1".length)}?token=${TOKEN}`,
     ],
     [
       "another collection",
-      `${LANE}/api/v1/agents/a1/sessions/s1/messages/c1/app/files/path?pass=${PASS}`,
+      `${ORIGIN}/api/v1/agents/a1/sessions/s1/messages/c1/app/files/path?token=${TOKEN}`,
     ],
-    ["a path that climbs out", `${LANE}${ROUTE}/../../../healthz?pass=${PASS}`],
+    [
+      "a path that climbs out",
+      `${ORIGIN}${ROUTE}/../../../healthz?token=${TOKEN}`,
+    ],
     [
       "an address with credentials",
-      `http://user:pw@localhost:3000${ROUTE}?pass=${PASS}`,
+      `http://user:pw@localhost:3000${ROUTE}?token=${TOKEN}`,
     ],
-    // The lane would judge a read without a pass by the listener's own login.
-    ["an address without a pass", `${LANE}${ROUTE}?pas=${PASS}`],
-    ["an address with an empty pass", `${LANE}${ROUTE}?pass=`],
-    ["another scheme", `ftp://localhost:3000${ROUTE}?pass=${PASS}`],
+    // The listener would judge a read without a token by the listener's own login.
+    ["an address without a token", `${ORIGIN}${ROUTE}?tok=${TOKEN}`],
+    ["an address with an empty token", `${ORIGIN}${ROUTE}?token=`],
+    ["another scheme", `ftp://localhost:3000${ROUTE}?token=${TOKEN}`],
     ["a ui:// resource no view serves", "ui://aos-ui/unknown"],
   ])("finds no resource at %s, reading nothing", async (_case, uri) => {
     const { client: reading, fetch } = await reader()
@@ -411,11 +420,11 @@ describe("file reads", () => {
     expect(await refused).toMatchObject({
       message: expect.stringMatching(/Resource not found/u),
     })
-    expect(JSON.stringify(await refused)).not.toContain(PASS)
+    expect(JSON.stringify(await refused)).not.toContain(TOKEN)
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it("finds no file at all while no lane's origin is set", async () => {
+  it("finds no file at all while no page origin is set", async () => {
     const { client: reading, fetch } = await reader({ origins: [] })
 
     await expect(reading.readResource({ uri: address })).rejects.toThrow(
@@ -474,7 +483,7 @@ describe("file reads", () => {
         ),
     ],
   ] as const)(
-    "names %s as %s, without repeating or logging the pass",
+    "names %s as %s, without repeating or logging the token",
     async (_case, reason, answer) => {
       const output = consoleOutput()
       const { client: reading } = await reader(
@@ -487,11 +496,11 @@ describe("file reads", () => {
         .catch((error: Error) => error)
 
       expect(failed).toMatchObject({ data: { reason } })
-      expect(JSON.stringify(failed)).not.toContain(PASS)
-      expect((failed as Error).message).not.toContain(PASS)
+      expect(JSON.stringify(failed)).not.toContain(TOKEN)
+      expect((failed as Error).message).not.toContain(TOKEN)
       // The failure is logged by its location alone.
-      expect(output().join("\n")).toContain(`${LANE}${ROUTE}`)
-      expect(output().join("\n")).not.toContain(PASS)
+      expect(output().join("\n")).toContain(`${ORIGIN}${ROUTE}`)
+      expect(output().join("\n")).not.toContain(TOKEN)
     }
   )
 
@@ -508,7 +517,7 @@ describe("file reads", () => {
       { views },
       {
         fileReads: {
-          origins: [LANE],
+          origins: [ORIGIN],
           fetch,
           concurrency: 1,
           queue: 2,
@@ -518,7 +527,7 @@ describe("file reads", () => {
     )
     const [one, other] = await Promise.all([connect(factory), connect(factory)])
     const file = (argument: string) =>
-      `${LANE}${ROUTE.replace(/path$/u, argument)}?pass=${PASS}`
+      `${ORIGIN}${ROUTE.replace(/path$/u, argument)}?token=${TOKEN}`
     const fetched = () =>
       fetch.mock.calls.map(([target]) => target.pathname.split("/").at(-1))
     const reason = (read: Promise<unknown>) =>
@@ -559,51 +568,101 @@ describe("file reads", () => {
     expect(fetched()).toEqual(["a", "b", "c", "e"])
   })
 
-  it("reads a lane at its upstream under the lane's own Host, and any other lane as it is", async () => {
+  it("reads an origin at its upstream under the origin's own Host, and any other origin as it is", async () => {
     const guest = "http://localhost:3001"
     const { client: reading, fetch } = await reader({
-      origins: [LANE, guest],
-      upstreams: new Map([[LANE, "http://caddy:18080"]]),
+      origins: [ORIGIN, guest],
+      upstreams: new Map([[ORIGIN, "http://gateway:4100"]]),
     })
 
     await reading.readResource({ uri: address })
-    await reading.readResource({ uri: `${guest}${ROUTE}?pass=${PASS}` })
+    await reading.readResource({ uri: `${guest}${ROUTE}?token=${TOKEN}` })
 
     const [[upstream, upstreamInit], [direct, directInit]] = fetch.mock.calls
-    expect(String(upstream)).toBe(`http://caddy:18080${ROUTE}?pass=${PASS}`)
+    expect(String(upstream)).toBe(`http://gateway:4100${ROUTE}?token=${TOKEN}`)
     expect(upstreamInit?.headers).toEqual({ host: "localhost:3000" })
-    expect(String(direct)).toBe(`${guest}${ROUTE}?pass=${PASS}`)
+    expect(String(direct)).toBe(`${guest}${ROUTE}?token=${TOKEN}`)
     expect(directInit?.headers).toBeUndefined()
   })
 
-  it("takes the lanes from AOS_UI_PUBLIC_ORIGIN and their upstreams from AOS_UI_TOOLS_MCP_LANE_UPSTREAMS", () => {
+  it.each([
+    ["at the upstream that named it", new Map<string, string>(), GATEWAY_BASE],
+    [
+      "at its configured upstream when one maps it",
+      new Map([[TAILNET, "http://configured:4100"]]),
+      "http://configured:4100",
+    ],
+  ])(
+    "reads the gateway's tailnet address, learned from the upstreams, %s",
+    async (_case, mapped, base) => {
+      useFakeClock()
+      const upstreams = new Map([
+        [ORIGIN, GATEWAY_BASE],
+        ["http://localhost:3001", "http://gateway:4101"],
+        ...mapped,
+      ])
+      const readJson = vi.fn(async (url: string) => {
+        if (url.startsWith("http://gateway:4101")) throw new Error("HTTP 404")
+        return { state: "running", url: `${TAILNET}/` }
+      })
+      const tailnet = learnTailnetOrigin(upstreams, {
+        readJson,
+        log: () => undefined,
+      })
+      const { client: reading, fetch } = await reader({ upstreams, tailnet })
+      const onTailnet = `${TAILNET}${ROUTE}?token=${TOKEN}`
+
+      await reading.readResource({ uri: onTailnet })
+
+      const [[target, init]] = fetch.mock.calls
+      expect(String(target)).toBe(`${base}${ROUTE}?token=${TOKEN}`)
+      expect(init?.headers).toEqual({ host: "aos.tail1234.ts.net" })
+    }
+  )
+
+  it("learns nothing while the gateway's node is not running, so its old address finds no file", async () => {
+    useFakeClock()
+    const tailnet = learnTailnetOrigin(new Map([[ORIGIN, GATEWAY_BASE]]), {
+      readJson: async () => ({ state: "needs_login" }),
+      log: () => undefined,
+    })
+    const { client: reading, fetch } = await reader({ tailnet })
+
+    await expect(
+      reading.readResource({ uri: `${TAILNET}${ROUTE}?token=${TOKEN}` })
+    ).rejects.toThrow(/Resource not found/u)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(learnTailnetOrigin(new Map())).toBeUndefined()
+  })
+
+  it("takes the origins from AOS_UI_PUBLIC_ORIGIN and their upstreams from AOS_UI_TOOLS_MCP_UPSTREAMS", () => {
     const { options, note } = fileReadSettings({
-      AOS_UI_PUBLIC_ORIGIN: `${LANE}, http://localhost:3001`,
-      AOS_UI_TOOLS_MCP_LANE_UPSTREAMS: ` ${LANE}=http://caddy:18080 ,`,
+      AOS_UI_PUBLIC_ORIGIN: `${ORIGIN}, http://localhost:3001`,
+      AOS_UI_TOOLS_MCP_UPSTREAMS: ` ${ORIGIN}=http://gateway:4100 ,`,
     })
 
     expect(options).toEqual({
-      origins: [LANE, "http://localhost:3001"],
-      upstreams: new Map([[LANE, "http://caddy:18080"]]),
+      origins: [ORIGIN, "http://localhost:3001"],
+      upstreams: new Map([[ORIGIN, "http://gateway:4100"]]),
     })
-    expect(note).toContain(`${LANE} (at http://caddy:18080)`)
+    expect(note).toContain(`${ORIGIN} (at http://gateway:4100)`)
     expect(fileReadSettings({}).options.origins).toEqual([])
     expect(fileReadSettings({}).note).toContain("AOS_UI_PUBLIC_ORIGIN is unset")
   })
 
   it.each([
     "http://localhost:3000",
-    "http://localhost:3000=caddy:18080",
-    "http://localhost:3000=http://caddy:18080/files",
-    "http://localhost:3000=http://caddy:18080=http://web:4200",
+    "http://localhost:3000=gateway:4100",
+    "http://localhost:3000=http://gateway:4100/files",
+    "http://localhost:3000=http://gateway:4100=http://web:4200",
   ])("refuses the upstream %s", (entry) => {
     expect(() =>
       fileReadSettings({
-        AOS_UI_PUBLIC_ORIGIN: LANE,
-        AOS_UI_TOOLS_MCP_LANE_UPSTREAMS: entry,
+        AOS_UI_PUBLIC_ORIGIN: ORIGIN,
+        AOS_UI_TOOLS_MCP_UPSTREAMS: entry,
       })
     ).toThrow(
-      /^AOS_UI_TOOLS_MCP_LANE_UPSTREAMS: .* is not <lane origin>=<base URL>/u
+      /^AOS_UI_TOOLS_MCP_UPSTREAMS: .* is not <page origin>=<base URL>/u
     )
   })
 })

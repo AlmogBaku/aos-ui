@@ -64,6 +64,11 @@ const SettingsWindow = lazy(() =>
 const AppLinks = lazy(() =>
   import("./native-app").then(({ AppLinks }) => ({ default: AppLinks }))
 )
+const AppSignInWatch = lazy(() =>
+  import("./native-app").then(({ AppSignInWatch }) => ({
+    default: AppSignInWatch,
+  }))
+)
 
 const invalidConfig: RuntimeConfiguration = {
   status: "unavailable",
@@ -278,7 +283,7 @@ function Application() {
   const arrivalHandled = useRef(false)
   useEffect(() => {
     // Only the operator's browser workspace hands a fresh Session link to the
-    // app; the app itself and the guest lane never do.
+    // app; the app itself and the guest listener never do.
     if (inApp || config?.status !== "ready" || "surface" in config) return
     if (arrivalHandled.current) return
     arrivalHandled.current = true
@@ -343,7 +348,12 @@ function Application() {
       <DocumentLocale locale={locale} />
       <RuntimeErrorBoundary locale={locale}>
         <Suspense fallback={<LoadingWorkspace locale={locale} />}>
-          {inApp ? <AppLinks dictionary={dictionary} /> : null}
+          {inApp ? (
+            <>
+              <AppLinks dictionary={dictionary} />
+              <AppSignInWatch locale={locale} dictionary={dictionary} />
+            </>
+          ) : null}
           <Routes>
             <Route
               path="/en/*"

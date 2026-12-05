@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { sameData } from "@/lib/utils"
+import { orderAgents } from "./agent-order"
 import type {
   AgentSummary,
   WorkspaceAdapter,
@@ -128,9 +129,14 @@ export function useWorkspaceCatalog(
    * failure is the catalog's own error.
    */
   const reloadCatalog = useCallback(() => reload.current(), [])
+  /** Sets a roster read elsewhere, in the order the catalog lists it. */
+  const setRoster = useCallback(
+    (next: readonly AgentSummary[]) => setAgents(orderAgents(next)),
+    []
+  )
   return {
     agents,
-    setAgents,
+    setAgents: setRoster,
     avatarEditableIds,
     muteEditableIds,
     reloadCatalog,
@@ -155,18 +161,22 @@ async function readCatalog(
 }> {
   if (!workspace.listAgentCatalog)
     return {
-      agents: await (refresh
-        ? workspace.refreshAgents()
-        : workspace.listAgents()),
+      agents: orderAgents(
+        await (refresh ? workspace.refreshAgents() : workspace.listAgents())
+      ),
       avatarEditableIds: noIds,
       muteEditableIds: noIds,
     }
   const entries = await workspace.listAgentCatalog()
   return {
-    agents: entries.map(({ summary, visibility }) => ({
-      ...summary,
-      visibility,
-    })),
+    // An archived Agent leaves the workspace whatever its visibility, so the
+    // roster reads it as hidden and every hidden-Agent rule applies to it.
+    agents: orderAgents(
+      entries.map(({ summary, visibility, archived }) => ({
+        ...summary,
+        visibility: archived ? "hidden" : visibility,
+      }))
+    ),
     avatarEditableIds: entries.flatMap(({ summary, avatarEditable }) =>
       avatarEditable ? [summary.id] : []
     ),

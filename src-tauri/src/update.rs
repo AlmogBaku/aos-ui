@@ -67,7 +67,11 @@ pub struct UpdateStatus {
 
 /// `ShellUpdateEvent` in `src/host/shell-contract.ts`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum UpdateEvent {
     Started { content_length: Option<u64> },
     Progress { chunk_length: usize },
@@ -163,7 +167,9 @@ impl Default for Updates {
 impl Updates {
     fn pending(&self) -> std::sync::MutexGuard<'_, Pending<Update>> {
         // A panic while holding it leaves nothing half-written worth refusing.
-        self.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn automatic(&self) -> bool {
@@ -334,8 +340,11 @@ pub async fn update_set_automatic<R: Runtime>(
         std::fs::create_dir_all(dir).map_err(|e| format!("create config directory: {e}"))?;
     }
     let temporary = file.with_extension("json.tmp");
-    std::fs::write(&temporary, serde_json::json!({ "automatic": automatic }).to_string())
-        .map_err(|e| format!("write update preference: {e}"))?;
+    std::fs::write(
+        &temporary,
+        serde_json::json!({ "automatic": automatic }).to_string(),
+    )
+    .map_err(|e| format!("write update preference: {e}"))?;
     std::fs::rename(&temporary, &file).map_err(|e| format!("write update preference: {e}"))?;
     updates.automatic.store(automatic, Ordering::SeqCst);
     if automatic {
@@ -399,7 +408,9 @@ mod tests {
     }
 
     fn state(pending: &Pending<&str>) -> Option<(String, UpdateState)> {
-        pending.answer(named).map(|answer| (answer.version, answer.state))
+        pending
+            .answer(named)
+            .map(|answer| (answer.version, answer.state))
     }
 
     #[test]
@@ -409,10 +420,19 @@ mod tests {
         assert_eq!(state(&pending), None);
 
         pending.record(Some("0.2.0"));
-        assert_eq!(state(&pending), Some(("0.2.0".into(), UpdateState::Available)));
+        assert_eq!(
+            state(&pending),
+            Some(("0.2.0".into(), UpdateState::Available))
+        );
         assert_eq!(pending.begin_install(named), Ok("0.2.0"));
-        assert_eq!(state(&pending), Some(("0.2.0".into(), UpdateState::Installing)));
-        assert!(pending.begin_install(named).is_err(), "a second install while one runs");
+        assert_eq!(
+            state(&pending),
+            Some(("0.2.0".into(), UpdateState::Installing))
+        );
+        assert!(
+            pending.begin_install(named).is_err(),
+            "a second install while one runs"
+        );
 
         // A check that lands mid-install does not hand the update out again.
         pending.record(Some("0.2.0"));
@@ -420,10 +440,19 @@ mod tests {
 
         pending.install_done();
         assert!(pending.is_installed());
-        assert_eq!(state(&pending), Some(("0.2.0".into(), UpdateState::Installed)));
+        assert_eq!(
+            state(&pending),
+            Some(("0.2.0".into(), UpdateState::Installed))
+        );
         pending.record(Some("0.3.0"));
-        assert!(pending.begin_install(named).is_err(), "nothing installs over an installed update");
-        assert_eq!(state(&pending), Some(("0.2.0".into(), UpdateState::Installed)));
+        assert!(
+            pending.begin_install(named).is_err(),
+            "nothing installs over an installed update"
+        );
+        assert_eq!(
+            state(&pending),
+            Some(("0.2.0".into(), UpdateState::Installed))
+        );
     }
 
     #[test]
@@ -432,7 +461,10 @@ mod tests {
         pending.record(Some("0.2.0"));
         let update = pending.begin_install(named).unwrap();
         pending.install_failed(update);
-        assert_eq!(state(&pending), Some(("0.2.0".into(), UpdateState::Available)));
+        assert_eq!(
+            state(&pending),
+            Some(("0.2.0".into(), UpdateState::Available))
+        );
         assert_eq!(pending.begin_install(named), Ok("0.2.0"));
     }
 

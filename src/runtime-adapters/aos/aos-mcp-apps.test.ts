@@ -37,7 +37,7 @@ describe("AOS MCP App adapter", () => {
         agentId: "researcher",
         sessionId: "session-1",
         toolCallId: "t1",
-        uri: "https://aos.example.test/api/v1/agents/researcher/sessions/session-1/tool-calls/t1/app/files/path?pass=one",
+        uri: "https://aos.example.test/api/v1/agents/researcher/sessions/session-1/tool-calls/t1/app/files/path?token=one",
       })
 
     const named = await read().catch((error: unknown) => error)

@@ -16,6 +16,8 @@ import {
   X,
 } from "lucide-react"
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -39,6 +41,7 @@ import { cn } from "@/lib/utils"
 import type {
   SessionActionCapabilities,
   SessionPlatform,
+  TailnetState,
 } from "@/runtime-adapters/contracts"
 
 import {
@@ -47,6 +50,7 @@ import {
   type AgentRowMenuHandlers,
 } from "./agent-row-menu"
 import { WorkspacePreferences } from "./workspace-preferences"
+import { TailnetNotice } from "./tailnet-notice"
 import styles from "./workspace-shell.module.css"
 import { currentHost } from "@/host"
 import {
@@ -92,8 +96,16 @@ import { useRestHint } from "./use-rest-hint"
 import { WorkspaceAgentTile } from "./workspace-agent-tile"
 import { AttentionBadge } from "./attention-badge"
 import { agentRowCopy, agentRowLabel } from "./agent-row-label"
+import { OpenAppSettingsContext } from "./workspace-status-notice"
 import { attentionLevel, type AttentionLevel } from "@/lib/attention-level"
 import { draftSessionId } from "@/runtime-adapters/draft-agents"
+
+/** The iOS app's Settings, loaded only inside the app. */
+const AppSettings = lazy(() =>
+  import("@/app/app-settings").then(({ AppSettings }) => ({
+    default: AppSettings,
+  }))
+)
 
 export type WorkspaceAgentStatus =
   | "idle"
@@ -170,6 +182,8 @@ export type WorkspaceShellProps = {
   agentBuilderAvailable?: boolean
   /** What AOS owes the operator about an Agent the creator just made. */
   creatorNotice?: string
+  /** The gateway's Tailscale node, on an operator surface that reports it. */
+  tailnet?: TailnetState
   /** The selected Agent is an unfinished interview, not a provider Agent. */
   selectedAgentIsDraft?: boolean
   onSelectAgent: (agentId: string) => WorkspaceActionResult
@@ -205,6 +219,11 @@ export type WorkspaceShellProps = {
   sessionActions?: SessionActionCapabilities | null
   onOpenAgentBuilder: () => WorkspaceActionResult
   onManageAgents?: () => void
+  /**
+   * The Agent list, for the iOS app's navigator to show as a page of its
+   * own instead of the Manage Agents dialog.
+   */
+  agentSettings?: ReactNode
   onConversationObscuredChange?: (obscured: boolean) => void
   agentFocusRequest?: { agentId: string; nonce: number } | null
   /**
@@ -1148,6 +1167,7 @@ export function WorkspaceShell({
   environmentLabel,
   agentBuilderAvailable = true,
   creatorNotice,
+  tailnet,
   selectedAgentIsDraft = false,
   onSelectAgent,
   onPrepareAgent,
@@ -1167,6 +1187,7 @@ export function WorkspaceShell({
   sessionActions,
   onOpenAgentBuilder,
   onManageAgents,
+  agentSettings,
   onConversationObscuredChange,
   agentFocusRequest,
   conversationRevealRequest,
@@ -1198,9 +1219,6 @@ export function WorkspaceShell({
     { view: "closed" }
   )
   const [activityOpen, setActivityOpen] = useState(false)
-  // The iOS app opens Activity straight on its settings from the navigator.
-  const [activityStartsInSettings, setActivityStartsInSettings] =
-    useState(false)
   const [sessionDialog, setSessionDialog] = useState<SessionDialog | null>(null)
   const [draftDiscard, setDraftDiscard] = useState<{
     agentId: string
@@ -1259,18 +1277,40 @@ export function WorkspaceShell({
   const openActivity = () => {
     dispatchMobileNavigator({ type: "DISMISS" })
     activity?.dismissNotice()
-    setActivityStartsInSettings(false)
     setActivityOpen(true)
   }
   const host = currentHost()
-  const openAppSettings =
-    host.kind === "app" && host.os === "ios"
-      ? () => {
-          dispatchMobileNavigator({ type: "DISMISS" })
-          setActivityStartsInSettings(true)
-          setActivityOpen(true)
-        }
-      : undefined
+  // The iOS app keeps its Settings in the navigator, as a destination.
+  const appSettings =
+    host.kind === "app" && host.os === "ios" ? (
+      <Suspense fallback={null}>
+        <AppSettings
+          locale={locale}
+          dictionary={dictionary}
+          settings={browserSettings}
+          host={host}
+          tailnet={tailnet}
+          onManageAgents={
+            agentSettings
+              ? () =>
+                  dispatchMobileNavigator({
+                    type: "OPEN_AGENT_SETTINGS",
+                    from: "settings",
+                  })
+              : onManageAgents
+                ? () => {
+                    dispatchMobileNavigator({ type: "DISMISS" })
+                    onManageAgents()
+                  }
+                : undefined
+          }
+        />
+      </Suspense>
+    ) : undefined
+  // The status notice's way to the server settings on iOS.
+  const openAppSettings = appSettings
+    ? () => dispatchMobileNavigator({ type: "OPEN_SETTINGS" })
+    : undefined
   // One bell per layout. Closing Activity returns focus to the one on screen,
   // since the notice that may have opened it is gone by then.
   const headerBellRef = useRef<HTMLButtonElement>(null)
@@ -1774,6 +1814,15 @@ export function WorkspaceShell({
               <SystemNotice tone="info" title={creatorNotice} locale={locale} />
             </div>
           ) : null}
+          {tailnet?.state === "needs_login" ? (
+            <div className={cn("px-4 pt-3", styles.conversationNotice)}>
+              <TailnetNotice
+                tailnet={tailnet}
+                locale={locale}
+                dictionary={dictionary}
+              />
+            </div>
+          ) : null}
           {/* The ask persists until answered, so it sits above the conversation
               instead of over the composer. */}
           {!navigationHidden && !modalDrawerOpen ? (
@@ -1796,7 +1845,9 @@ export function WorkspaceShell({
               }
               tabIndex={-1}
             >
-              {children}
+              <OpenAppSettingsContext.Provider value={openAppSettings}>
+                {children}
+              </OpenAppSettingsContext.Provider>
             </div>
           </main>
         </div>
@@ -1969,15 +2020,14 @@ export function WorkspaceShell({
                     }
                   : undefined
               }
-              onPreferences={openAppSettings}
+              settings={appSettings}
+              agentSettings={appSettings ? agentSettings : undefined}
               preferences={
-                openAppSettings ? undefined : (
-                  <WorkspacePreferences
-                    locale={locale}
-                    dictionary={dictionary}
-                    commandsHost
-                  />
-                )
+                <WorkspacePreferences
+                  locale={locale}
+                  dictionary={dictionary}
+                  commandsHost
+                />
               }
               renderAgentIcon={(agent) => (
                 <WorkspaceAgentTile agent={agent} size={32} />
@@ -2096,12 +2146,10 @@ export function WorkspaceShell({
             returnFocusRef={desktopLayout ? railBellRef : headerBellRef}
           >
             <ActivityPanel
-              key={activityStartsInSettings ? "settings" : "inbox"}
               activity={activity}
               locale={locale}
               dictionary={dictionary}
               settings={browserSettings}
-              startInSettings={activityStartsInSettings}
               onOpened={() => setActivityOpen(false)}
             />
           </FocusDrawer>

@@ -1,12 +1,47 @@
-/* Closed-app notification text (Hebrew), looked up by the APNs loc-key.
-   PLACEHOLDERS: the Notifications lane owns the final keys, argument order
-   and text shapes. One key pair per notification category
-   (PushCategory: input, failure, completion); the titles mirror
-   `activity.needsInput`, `activity.turnFailed` and `activity.turnFinished`
-   in src/lib/i18n/dictionaries/he.ts. */
-"push.input.title" = "נדרשת תשובה שלכם";
-"push.input.body" = "%1$@";
-"push.failure.title" = "התור נכשל";
-"push.failure.body" = "%1$@";
-"push.completion.title" = "התור הסתיים";
-"push.completion.body" = "%1$@";
+/* Closed-app notification text (Hebrew), looked up by the loc-keys of
+   the gateway's APNs notifications (harness-gw docs/protocol.md, "APNs
+   payload"): `push.<category>.title.<names>` and
+   `push.<category>.body.<names>[.request|.request-more]`, where <names> is
+   none, agent, session or agent-session, with the names present as
+   arguments, then the request preview and how many more questions follow.
+   The text matches the in-app alert (src/lib/notifications/format.ts): the
+   title is the Agent, else the Session, else the product; the body is the
+   category's phrase (`activity.needsInput`, `activity.turnFailed`,
+   `activity.turnFinished` in src/lib/i18n/dictionaries/he.ts), the Session
+   after it when the title names the Agent, and the request on its own line.
+   Each piece of someone else's text sits in a first-strong isolate. */
+
+"push.input.title.none" = "AOS";
+"push.input.title.agent" = "%1$@";
+"push.input.title.session" = "%1$@";
+"push.input.title.agent-session" = "%1$@";
+"push.input.body.none" = "נדרשת תשובה שלכם";
+"push.input.body.none.request" = "נדרשת תשובה שלכם\n\U2068%1$@\U2069";
+"push.input.body.none.request-more" = "נדרשת תשובה שלכם\n\U2068%1$@\U2069 ועוד %2$@";
+"push.input.body.agent" = "נדרשת תשובה שלכם";
+"push.input.body.agent.request" = "נדרשת תשובה שלכם\n\U2068%2$@\U2069";
+"push.input.body.agent.request-more" = "נדרשת תשובה שלכם\n\U2068%2$@\U2069 ועוד %3$@";
+"push.input.body.session" = "נדרשת תשובה שלכם";
+"push.input.body.session.request" = "נדרשת תשובה שלכם\n\U2068%2$@\U2069";
+"push.input.body.session.request-more" = "נדרשת תשובה שלכם\n\U2068%2$@\U2069 ועוד %3$@";
+"push.input.body.agent-session" = "נדרשת תשובה שלכם · \U2068%2$@\U2069";
+"push.input.body.agent-session.request" = "נדרשת תשובה שלכם · \U2068%2$@\U2069\n\U2068%3$@\U2069";
+"push.input.body.agent-session.request-more" = "נדרשת תשובה שלכם · \U2068%2$@\U2069\n\U2068%3$@\U2069 ועוד %4$@";
+
+"push.failure.title.none" = "AOS";
+"push.failure.title.agent" = "%1$@";
+"push.failure.title.session" = "%1$@";
+"push.failure.title.agent-session" = "%1$@";
+"push.failure.body.none" = "התור נכשל";
+"push.failure.body.agent" = "התור נכשל";
+"push.failure.body.session" = "התור נכשל";
+"push.failure.body.agent-session" = "התור נכשל · \U2068%2$@\U2069";
+
+"push.completion.title.none" = "AOS";
+"push.completion.title.agent" = "%1$@";
+"push.completion.title.session" = "%1$@";
+"push.completion.title.agent-session" = "%1$@";
+"push.completion.body.none" = "התור הסתיים";
+"push.completion.body.agent" = "התור הסתיים";
+"push.completion.body.session" = "התור הסתיים";
+"push.completion.body.agent-session" = "התור הסתיים · \U2068%2$@\U2069";

@@ -10,6 +10,7 @@ import {
   createBrowserPushPlatform,
   createPushSubscriptionManager,
   decodeApplicationServerKey,
+  type ApnsPushPlatform,
   type PushClient,
   type PushPlatform,
   type PushSubscriptionLike,
@@ -425,6 +426,98 @@ describe("keeping the gateway's copy of this device correct", () => {
 
     expect(h.putPushSubscription).not.toHaveBeenCalled()
     expect(h.manager.active()).toBe(false)
+  })
+})
+
+describe("the app's device token, through APNs", () => {
+  const TOKEN = "AB".repeat(32)
+
+  function setupApns(
+    info: Awaited<ReturnType<PushClient["pushInfo"]>> = {
+      status: "not-configured",
+      apns: true,
+    }
+  ) {
+    const putPushSubscription = vi.fn<
+      (body: PushRegistration) => Promise<void>
+    >(async () => {})
+    const deletePushSubscription = vi.fn<
+      (device: PushUnregistration) => Promise<void>
+    >(async () => {})
+    const deviceToken = vi.fn(async () => TOKEN)
+    const platform: ApnsPushPlatform = {
+      transport: "apns",
+      environment: "sandbox",
+      deviceToken,
+    }
+    const manager = createPushSubscriptionManager({
+      client: {
+        pushInfo: async () => info,
+        putPushSubscription,
+        deletePushSubscription,
+      },
+      platform,
+    })
+    return {
+      manager,
+      putPushSubscription,
+      deletePushSubscription,
+      deviceToken,
+    }
+  }
+
+  it("registers the device token with its environment, categories and locale", async () => {
+    const h = setupApns()
+    await h.manager.prepare("granted")
+
+    await h.manager.sync(sync({ locale: "he" }))
+
+    expect(h.manager.status()).toBe("available")
+    expect(h.putPushSubscription.mock.calls).toEqual([
+      [
+        {
+          transport: "apns",
+          token: "ab".repeat(32),
+          environment: "sandbox",
+          locale: "he",
+          categories: { input: true, failure: true, completion: true },
+        },
+      ],
+    ])
+    expect(h.manager.active()).toBe(true)
+  })
+
+  it("re-registers a category change, and retires the token when alerts go off", async () => {
+    const h = setupApns()
+    await h.manager.prepare("granted")
+
+    await h.manager.sync(sync())
+    await h.manager.sync(sync())
+    await h.manager.sync(sync({ completion: false }))
+    await h.manager.sync(sync({ enabled: false }))
+
+    expect(
+      h.putPushSubscription.mock.calls.map(
+        ([body]) => body.categories.completion
+      )
+    ).toEqual([true, false])
+    expect(h.deviceToken).toHaveBeenCalledTimes(1)
+    expect(h.deletePushSubscription.mock.calls).toEqual([
+      [{ transport: "apns", token: "ab".repeat(32) }],
+    ])
+    expect(h.manager.active()).toBe(false)
+  })
+
+  it("stays quiet where the deployment does not send through APNs", async () => {
+    const h = setupApns({ status: "available", publicKey: PUBLIC_KEY })
+    await h.manager.prepare("granted")
+
+    await h.manager.sync(sync())
+
+    expect(h.manager.status()).toBe("not-configured")
+    expect(h.deviceToken).not.toHaveBeenCalled()
+    expect(h.putPushSubscription).not.toHaveBeenCalled()
+    expect(h.deletePushSubscription).not.toHaveBeenCalled()
   })
 })
 

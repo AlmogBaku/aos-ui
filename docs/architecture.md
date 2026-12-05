@@ -61,7 +61,7 @@ the gateway. It offers `render_chart`, `render_map`, `render_stats`, and
 `present_artifact`; each tool's description carries its guidance, and there is
 no AOS system prompt. The operator registers the server in each harness as
 `aos-ui` (`http://127.0.0.1:4110/mcp`). It serves Streamable HTTP at `/mcp` and
-`/health` with no authentication, so it stays on loopback or a private Compose
+`/health` with no authentication, so it stays on loopback or a private
 network.
 
 The server never reads the filesystem. `render_chart`, `render_map`, and
@@ -109,7 +109,8 @@ The view runs in a double iframe: the outer frame loads a relay page,
 `AOS_UI_MCP_APP_SANDBOX_ORIGIN`) with `allow-scripts allow-same-origin`, so the
 view has real storage on that origin; the inner frame holds the App itself. The
 sandbox page carries a per-view CSP whose `frame-ancestors` names only the
-lanes' public origins, so no other page may frame it; both lanes share it. The
+public origins of both listeners' pages, so no other page may frame it; both
+listeners share it. The
 inner App frame inherits that policy header from the sandbox page; the document
 carries none of its own. Neither frame may navigate the top window, open
 popups, or submit forms. See [MCP Apps](mcp-apps.md) for the rules a view runs
@@ -121,20 +122,30 @@ runtime's own server list, and an unknown name stays raw.
 
 ## Network and authentication boundary
 
-Each lane is one origin. Caddy (`deploy/Caddyfile`) answers it, sends
-`/api/v1` to the gateway's listener for that lane, and sends everything else
-to the aos-ui web server, which serves the compiled application,
+Each listener, operator and guest, is one browser origin joining two
+upstreams: `/api/v1` goes to the gateway's listener and everything else to the
+aos-ui web server, which serves the compiled application,
 `/runtime-config.json`, and the guest page policy, and answers nothing under
-`/api`. The gateway is API-only: every path outside `/api/v1` is 404. Caddy
-answers only its configured Host names (421 otherwise), and the gateway
-refuses a socket upgrade or state-changing request whose `Origin` is not in
-that lane's `allowedOrigins`. The operator lane intentionally has no
-application authentication: network access grants operator access. It must
-therefore remain on loopback or a trusted private network, or sit behind an
-operator-managed authenticated ingress. An external TLS reverse proxy is
-optional infrastructure, not part of the runtime boundary.
+`/api`. The gateway is API-only: every path outside `/api/v1` is 404. AOS
+ships nothing that joins them: each listener has a **direct path**, its plain
+ports, and, when the gateway's `tailscale` block puts it on the tailnet, a
+**tailnet path**, where Tailscale Serve joins both on
+`https://<hostname>.<tailnet>.ts.net`. In front of the direct path sits the
+operator's own reverse proxy, if any. The gateway answers only its listed
+origins' hosts and loopback, and refuses a socket upgrade or state-changing
+request whose `Origin` is not in that listener's `allowedOrigins`.
 
-The optional guest lane uses a distinct port and scoped, expiring JWTs; the
+The operator listener's direct port has no application authentication:
+network access grants the shared `operator` principal, and it never reads the
+Tailscale identity headers. It must therefore remain on loopback or a trusted
+private network, or sit behind the operator's own authenticating reverse
+proxy. On the tailnet path, Serve vouches for the login: a login with the
+operator app capability is the principal `operator:<login>`, a login without
+it gets 403 (authorization), and a request with no login, which includes
+every Funnel request, gets 401 (authentication). TLS on the direct path is the
+reverse proxy's, not part of the runtime boundary.
+
+The optional guest listener uses a distinct port and scoped, expiring JWTs; the
 gateway's operator-only routes, such as invitation creation and push, answer
 404 there. Operator and guest listeners share the same configured runtime
 adapter, transport, and Session coordinator. Authorization and outbound

@@ -994,6 +994,36 @@ describe("a draft backed by the Session made as it opens", () => {
     expect(gateway.prompts[0]).toMatchObject({ sessionId: "created-1" })
   })
 
+  it("keeps a draft whose first message is refused an unsent draft, and sends its next try in the Session it opened on", async () => {
+    const { gateway, runtime } = mount()
+    await waitFor(() => expect(runtime()).toBeDefined())
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await waitFor(() => expect(gateway.created).toEqual([AGENT_ID]))
+    const main = () => runtime()!.assistantRuntime.threads.mainItem.getState()
+
+    await act(async () => sendFrom(runtime, "/redraw"))
+
+    expect(
+      await screen.findByText(en.runErrors.HGW_COMMAND_UNSUPPORTED)
+    ).toBeVisible()
+    // Nothing was stored, so the thread names no Session: no tab, row, or URL.
+    expect(main().status).toBe("new")
+    expect(main().remoteId).toBeUndefined()
+    expect(gateway.prompts).toEqual([])
+
+    // Opened again, it is still the unsent draft its Session backs.
+    await act(async () => {
+      await runtime()!.createSessionDraft?.(AGENT_ID)
+    })
+    await act(async () => sendFrom(runtime, "Ship it"))
+
+    await waitFor(() => expect(main().remoteId).toBe("created-1"))
+    expect(gateway.prompts).toMatchObject([{ sessionId: "created-1" }])
+    expect(gateway.created).toEqual([AGENT_ID])
+  })
+
   it("replaces the Session when the provider loses it before the first message", async () => {
     const { gateway, runtime } = mount()
     await waitFor(() => expect(runtime()).toBeDefined())

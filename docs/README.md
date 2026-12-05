@@ -12,12 +12,12 @@ Use this documentation to configure and operate AOS UI: a workspace for personal
 - [Hermes](runtimes/hermes.md) — operate Hermes behind the gateway.
 - [OpenClaw](runtimes/openclaw.md) — attach an independently operated OpenClaw Gateway behind harness-gw.
 - [OpenCode](runtimes/opencode.md) — operate an OpenCode server behind the gateway.
-- [Deployment](deployment.md) — run Caddy, the aos-ui web server, the gateway, and the tools MCP server, with optional external TLS termination.
+- [Deployment](deployment.md) — run the aos-ui web server, the gateway, and the tools MCP server on their own ports, reached through the tailnet or your own reverse proxy.
 
 ## Operate
 
 - [Use voice](chat-voice.md) — configure transcription, voice turns, and read-aloud.
-- [Invited chat](invite-chat.md) — issue scoped JWT links through the gateway's separate guest lane.
+- [Invited chat](invite-chat.md) — issue scoped JWT links through the gateway's separate guest listener.
 - [Troubleshooting](troubleshooting.md) — diagnose configuration, connectivity, authentication, browser, and container problems.
 
 ## Reference

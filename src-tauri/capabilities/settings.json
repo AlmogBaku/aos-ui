@@ -1,16 +1,35 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "description": "The settings window (macOS menu bar, Settings…): the bundled page, local content only. It reads the shell's status to show the stored address and can forget it, which restarts the app. It tells the workspace window the chosen theme through one event. It can check for a newer release and install it, through update_check and update_install, which take no arguments, and turn automatic updates on or off through update_set_automatic, which takes only that choice. No connect, no socket, no save, no http, no opener, and none of the updater plugin's own permissions.",
+  "description": "The settings window (macOS menu bar, Settings…): the bundled page, local content only. It reads the shell's status to show the stored address and its Tailscale login, can forget the address, which restarts the app, can sign the built-in Tailscale node out, and reads and sets the node's name on the tailnet through tailscale_node_name and tailscale_set_node_name, which takes only the name, a DNS label the shell checks. It opens its own connection to the stored deployment, for the Agents tab: a socket only through socket_open, which dials the stored host and port, and is the only window that can send on or close a socket it opened; requests only through the http grant the shell adds at run time for this window and exactly the stored origin. It tells the workspace window the chosen theme, language and notification preferences through events. Of the notifications plugin, only reading and asking for the OS permission; the opener opens only the OS's notification settings, where a refusal is undone. It can check for a newer release and install it, through update_check and update_install, which take no arguments, and turn automatic updates on or off through update_set_automatic, which takes only that choice. It closes itself through settings_close (Esc), and hears which tab the workspace window asked for through the shell's event. No connect, no save, no static http scope, no deep links, no APNs token, and none of the updater plugin's own permissions.",
   "local": true,
   "platforms": ["macOS"],
   "windows": ["settings"],
   "permissions": [
     "allow-shell-status",
     "allow-forget-address",
+    "allow-tailscale-sign-out",
+    "allow-tailscale-node-name",
+    "allow-tailscale-set-node-name",
+    "allow-socket-open",
+    "allow-socket-send",
+    "allow-socket-close",
     "allow-update-check",
     "allow-update-install",
     "allow-update-set-automatic",
-    "core:event:allow-emit-to"
+    "allow-settings-close",
+    "core:event:allow-emit-to",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "notifications:allow-is-permission-granted",
+    "notifications:allow-request-permission",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        }
+      ]
+    }
   ]
 }

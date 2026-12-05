@@ -256,22 +256,24 @@ describe("ACP remote thread-list adapter", () => {
     await expect(adapter.list()).rejects.toThrow()
   })
 
-  it("creates the drafted Agent's Session once when its local thread initializes", async () => {
+  it("creates the drafted Agent's Session once, and names the thread by it only once its first message is accepted", async () => {
     const drafts = new AosDraftRegistry()
     drafts.record("local-draft-1", "researcher")
     const { adapter, connection } = harness({}, { drafts })
 
-    const [first, second] = await Promise.all([
-      adapter.initialize("local-draft-1"),
-      adapter.initialize("local-draft-1"),
-    ])
+    const first = adapter.initialize("local-draft-1")
+    const second = adapter.initialize("local-draft-1")
+    await expect(adapter.draftSession("local-draft-1")).resolves.toBe(
+      "remote-session"
+    )
+    adapter.settleDraft("local-draft-1", true)
 
+    await expect(first).resolves.toEqual({ remoteId: "remote-session" })
+    await expect(second).resolves.toEqual({ remoteId: "remote-session" })
     expect(connection.newSession).toHaveBeenCalledTimes(1)
     expect(connection.newSession).toHaveBeenCalledWith({
       agentId: "researcher",
     })
-    expect(first).toEqual({ remoteId: "remote-session" })
-    expect(second).toEqual({ remoteId: "remote-session" })
     expect(adapter.agentFor("remote-session")).toBe("researcher")
   })
 

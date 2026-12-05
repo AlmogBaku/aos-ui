@@ -32,12 +32,11 @@ import {
   createAcpInteractions,
   createAcpWorkspaceClient,
   createAcpConnection,
-  acpSocketUrl,
 } from "@harness-gw/sdk"
-import { HGW_ACP_PATH } from "@harness-gw/sdk/protocol"
 import {
   currentHost,
   subscribeWireVersionMismatch,
+  type AppHost,
   type OlderSide,
 } from "@/host"
 import {
@@ -46,6 +45,7 @@ import {
   watchTabBuild,
 } from "@/runtime-adapters/aos/acp/tab"
 import { createAcpThreadListAdapter } from "./acp/acp-thread-list"
+import { gatewaySocket, OPERATOR_CLIENT_INFO } from "./gateway-socket"
 import { withAgentCreation } from "./aos-agent-creation"
 
 /** Shown only by the native app, so loaded only when it is. */
@@ -72,7 +72,7 @@ import {
 import {
   createBrowserPushPlatform,
   createPushSubscriptionManager,
-  type PushPlatform,
+  type ApnsPushPlatform,
 } from "@/lib/notifications/push-subscription"
 import { AosDraftRegistry, createAosSessionDraft } from "./aos-drafts"
 import {
@@ -83,6 +83,7 @@ import {
 import { createGatewayClient } from "./gateway-client"
 import { createSideQuestions } from "./side-question"
 import { useConnectionOutage, useSessionNotice } from "./use-connection-outage"
+import { onConnectionReady, useTailnetState } from "./tailnet-watch"
 
 /**
  * The operator surface over one ACP connection to the gateway. The connection
@@ -92,7 +93,7 @@ import { useConnectionOutage, useSessionNotice } from "./use-connection-outage"
 
 const SESSION_TITLE_REFRESH_DEBOUNCE_MS = 100
 
-const CLIENT_INFO = { name: "aos-ui", version: "1" }
+const CLIENT_INFO = OPERATOR_CLIENT_INFO
 
 /**
  * Both locales ship with the runtime, so a failure raised before the workspace
@@ -102,32 +103,14 @@ const CLIENT_INFO = { name: "aos-ui", version: "1" }
 const runtimeDictionaries = { en, he }
 
 /**
- * Web Push in the app: none. The app's page cannot register a service worker,
- * and its notifications arrive through APNs instead (the Notifications lane).
+ * Push in the app: its APNs device token. The app's page cannot register a
+ * service worker, so the app registers through APNs, never Web Push.
  */
-const APP_PUSH_PLATFORM: PushPlatform = {
-  secureContext: true,
-  supported: false,
-  register: async () => {},
-  getSubscription: async () => null,
-  subscribe: () => null,
-  subscribeMessages: () => () => {},
-}
-
-/**
- * Where this page's ACP socket goes: the page's own origin in a browser,
- * with the browser's `WebSocket`; the stored deployment in the app, through
- * the shell.
- */
-function gatewaySocket() {
-  const host = currentHost()
-  if (host.kind === "browser")
-    return { url: acpSocketUrl(HGW_ACP_PATH, globalThis.location.href) }
-  const origin = host.deploymentOrigin()
-  if (origin === null) throw new Error("No deployment address is stored")
+function appPushPlatform(host: AppHost): ApnsPushPlatform {
   return {
-    url: acpSocketUrl(HGW_ACP_PATH, origin),
-    socketConstructor: host.socketConstructor(),
+    transport: "apns",
+    environment: host.notifications.environment,
+    deviceToken: () => host.notifications.deviceToken(),
   }
 }
 
@@ -163,10 +146,12 @@ function ReadyAosRuntimeProvider({
     () =>
       createPushSubscriptionManager({
         client: rest,
-        platform:
-          currentHost().kind === "app"
-            ? APP_PUSH_PLATFORM
-            : createBrowserPushPlatform(),
+        platform: (() => {
+          const host = currentHost()
+          return host.kind === "app"
+            ? appPushPlatform(host)
+            : createBrowserPushPlatform()
+        })(),
       }),
     [rest]
   )
@@ -199,6 +184,16 @@ function ReadyAosRuntimeProvider({
     }
   }, [connection])
   const connectionStatus = useConnectionOutage(connection)
+  // The gateway's Tailscale node, read as the connection comes up and back.
+  const readTailnet = useCallback(
+    (signal: AbortSignal) => rest.tailscale(signal),
+    [rest]
+  )
+  const tailnetReady = useCallback(
+    (listener: () => void) => onConnectionReady(connection, listener),
+    [connection]
+  )
+  const tailnet = useTailnetState(readTailnet, tailnetReady)
   const [wireMismatch, setWireMismatch] = useState<OlderSide>()
   useEffect(
     () =>
@@ -315,7 +310,7 @@ function ReadyAosRuntimeProvider({
     [connection]
   )
   const media = useMemo(() => new VoiceMediaController(), [])
-  // The operator lane asks for no ACP sign-in, so an authentication refusal
+  // The operator listener asks for no ACP sign-in, so an authentication refusal
   // is the runtime refusing the gateway's credential.
   const describeRunError = useCallback(
     (code: string | undefined, fallback: string) =>
@@ -364,11 +359,21 @@ function ReadyAosRuntimeProvider({
             })
           : undefined
       }, [agentId, localId, remoteId])
-      // The thread list owns Session creation, so a draft's first turn resolves
-      // its Session through the same initialization the list already dedupes.
+      // The thread list owns Session creation. A draft's first turn resolves
+      // its Session there without naming the thread, which initializes on it
+      // only once the turn is accepted; a refused one leaves the draft a draft.
       const resolveSessionId = useCallback(
-        async () => (await aui.threadListItem.initialize()).remoteId,
-        [aui]
+        async () =>
+          localId && drafts.agentFor(localId)
+            ? threadList.draftSession(localId)
+            : (await aui.threadListItem.initialize()).remoteId,
+        [aui, localId]
+      )
+      const settleDraftTurn = useCallback(
+        (accepted: boolean) => {
+          if (localId) threadList.settleDraft(localId, accepted)
+        },
+        [localId]
       )
       const threadRuntime = useRef<AssistantRuntime | undefined>(undefined)
       const onComposerPrefill = useCallback((text: string) => {
@@ -388,6 +393,7 @@ function ReadyAosRuntimeProvider({
         // The workspace client folds what the bound Session reports.
         subscribeSession: client.subscribeSession,
         resolveSessionId,
+        settleDraftTurn,
         stageAttachments,
         messageRewind: rewindSource,
         onComposerPrefill,
@@ -720,6 +726,7 @@ function ReadyAosRuntimeProvider({
     push,
     connectionStatus,
     sessionStatus,
+    ...(tailnet ? { tailnet } : {}),
   })
 }
 

@@ -33,7 +33,20 @@ pub fn parse_strict_https_origin(input: &str) -> Result<String, String> {
     if let Some(c) = input.chars().find(|c| {
         matches!(
             c,
-            '*' | '?' | '(' | ')' | '{' | '}' | '[' | ']' | '+' | '\\' | '^' | '|' | '%' | '#' | '@'
+            '*' | '?'
+                | '('
+                | ')'
+                | '{'
+                | '}'
+                | '['
+                | ']'
+                | '+'
+                | '\\'
+                | '^'
+                | '|'
+                | '%'
+                | '#'
+                | '@'
         )
     }) {
         return Err(format!(
@@ -83,7 +96,9 @@ pub fn parse_strict_https_origin(input: &str) -> Result<String, String> {
         accepted.push(format!("{canonical}:443/"));
     }
     if !accepted.iter().any(|a| a == &input.to_ascii_lowercase()) {
-        return Err(format!("address must be written as the bare origin {canonical}"));
+        return Err(format!(
+            "address must be written as the bare origin {canonical}"
+        ));
     }
     Ok(canonical)
 }
@@ -125,7 +140,10 @@ mod tests {
         for (input, expected) in [
             ("https://gateway.example", "https://gateway.example"),
             ("https://gateway.example/", "https://gateway.example"),
-            ("https://gateway.example:8443", "https://gateway.example:8443"),
+            (
+                "https://gateway.example:8443",
+                "https://gateway.example:8443",
+            ),
             ("https://gateway.example:443", "https://gateway.example"),
             ("https://GATEWAY.example", "https://gateway.example"),
             ("https://192.0.2.7:8443", "https://192.0.2.7:8443"),
@@ -148,7 +166,10 @@ mod tests {
             "gateway.example",
             "//gateway.example",
         ] {
-            assert!(parse_strict_https_origin(input).is_err(), "accepted {input:?}");
+            assert!(
+                parse_strict_https_origin(input).is_err(),
+                "accepted {input:?}"
+            );
         }
     }
 
@@ -165,7 +186,10 @@ mod tests {
             "https://gateway+.example",
             "https://[::1]:8443",
         ] {
-            assert!(parse_strict_https_origin(input).is_err(), "accepted {input:?}");
+            assert!(
+                parse_strict_https_origin(input).is_err(),
+                "accepted {input:?}"
+            );
         }
     }
 
@@ -180,7 +204,10 @@ mod tests {
             "https://gateway.example/?",
             "https://gateway.example#x",
         ] {
-            assert!(parse_strict_https_origin(input).is_err(), "accepted {input:?}");
+            assert!(
+                parse_strict_https_origin(input).is_err(),
+                "accepted {input:?}"
+            );
         }
     }
 
@@ -191,7 +218,10 @@ mod tests {
             "https://user@gateway.example",
             "https://:pw@gateway.example",
         ] {
-            assert!(parse_strict_https_origin(input).is_err(), "accepted {input:?}");
+            assert!(
+                parse_strict_https_origin(input).is_err(),
+                "accepted {input:?}"
+            );
         }
     }
 
@@ -208,7 +238,10 @@ mod tests {
             "https://exämple.example",
             "https://0x7f.0.0.1",
         ] {
-            assert!(parse_strict_https_origin(input).is_err(), "accepted {input:?}");
+            assert!(
+                parse_strict_https_origin(input).is_err(),
+                "accepted {input:?}"
+            );
         }
     }
 
@@ -247,7 +280,10 @@ mod tests {
             "https://other.example/x",
             "https://sub.gateway.example/x",
         ] {
-            assert!(!same_origin(&origin, &Url::parse(other).unwrap()), "{other}");
+            assert!(
+                !same_origin(&origin, &Url::parse(other).unwrap()),
+                "{other}"
+            );
         }
     }
 }

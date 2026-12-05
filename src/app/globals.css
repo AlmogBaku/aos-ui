@@ -280,7 +280,10 @@ html[lang="he"] {
 
 /* The iOS app's settings rows: a switch and a pop-up menu drawn as the
    system draws them. */
-.app-switch {
+/* One switch look everywhere: the native checkbox (`.app-switch`) and Base UI's
+   Switch (`.app-switch-track` holding `.app-switch-thumb`). */
+.app-switch,
+.app-switch-track {
   appearance: none;
   position: relative;
   flex: none;
@@ -291,7 +294,8 @@ html[lang="he"] {
   transition: background-color 200ms ease-out;
 }
 
-.app-switch::after {
+.app-switch::after,
+.app-switch-thumb {
   position: absolute;
   inset-block-start: 0.125rem;
   inset-inline-start: 0.125rem;
@@ -304,16 +308,23 @@ html[lang="he"] {
   transition: translate 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.app-switch:checked {
+.app-switch:checked,
+[data-checked] > .app-switch-track {
   background: var(--primary);
 }
 
-.app-switch:checked::after {
+.app-switch:checked::after,
+.app-switch-thumb[data-checked] {
   translate: 1.25rem 0;
 }
 
-[dir="rtl"] .app-switch:checked::after {
+[dir="rtl"] .app-switch:checked::after,
+[dir="rtl"] .app-switch-thumb[data-checked] {
   translate: -1.25rem 0;
+}
+
+.app-switch:disabled {
+  opacity: 0.5;
 }
 
 .app-switch:focus-visible {
@@ -328,11 +339,22 @@ html[lang="he"] {
   font-size: 0.9375rem;
   text-align: end;
   text-align-last: end;
+  border-radius: calc(var(--radius) - 0.25rem);
+}
+
+/* On a touch screen a tap opens the system's own menu, which shows what is
+   chosen, so the select draws no ring of its own there. */
+@media (pointer: coarse) {
+  .app-select:focus {
+    outline: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .app-switch,
-  .app-switch::after {
+  .app-switch::after,
+  .app-switch-track,
+  .app-switch-thumb {
     transition: none;
   }
 }

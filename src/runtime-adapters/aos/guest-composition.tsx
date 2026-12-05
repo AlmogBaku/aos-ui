@@ -71,7 +71,7 @@ import {
   tabConnectionOptions,
   watchTabBuild,
 } from "@/runtime-adapters/aos/acp/tab"
-import type { DeploymentOrigins } from "@shared/lane-origins"
+import type { DeploymentOrigins } from "@shared/listener-origins"
 import { useAcpRuntime } from "./acp/use-acp-runtime"
 import {
   AosAttachmentAdapter,
@@ -196,7 +196,7 @@ function GuestArtifactShell({
   title?: string
   message?: string
   brandName: string
-  logoUrl: string
+  logoUrl?: string
   composerFeatures: ComposerFeatureViewModel
   composer: ThreadComponents["Composer"]
   messageRewind: MessageRewind
@@ -256,7 +256,7 @@ function GuestConversationShell({
   title?: string
   message?: string
   brandName: string
-  logoUrl: string
+  logoUrl?: string
   composerFeatures: ComposerFeatureViewModel
   composer: ThreadComponents["Composer"]
   messageRewind: MessageRewind
@@ -272,11 +272,13 @@ function GuestConversationShell({
       dictionary={dictionaries[locale]}
       header={
         <header className="flex min-h-16 items-center gap-3 border-b border-border/70 px-4 sm:px-6">
-          <img
-            src={logoUrl}
-            alt={brandName}
-            className="size-9 rounded-xl object-cover"
-          />
+          {logoUrl ? (
+            <img
+              src={logoUrl}
+              alt={brandName}
+              className="size-9 rounded-xl object-cover"
+            />
+          ) : null}
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold" dir="auto">
               {brandName}
@@ -407,7 +409,7 @@ function ReadyGuestAosSurface({
   )
   const sessionNotice = useSessionNotice(connection, sessionId, sessionState)
   const brandName = context.ui?.name ?? "AOS"
-  const logoUrl = context.ui?.logoUrl ?? "/logo-adaptive.svg"
+  const logoUrl = context.ui?.logoUrl
   const rest = useMemo(() => {
     const client = createGatewayClient({
       authorization: `Bearer ${inviteToken}`,

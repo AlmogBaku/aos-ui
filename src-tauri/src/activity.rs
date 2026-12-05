@@ -30,7 +30,9 @@ impl Default for Activity {
 
 impl Activity {
     fn seen(&self) -> std::sync::MutexGuard<'_, Seen> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// A socket frame went either way.
@@ -76,7 +78,10 @@ mod tests {
         let last = Instant::now();
         let later = last + QUIET;
         assert!(is_idle(true, last, QUIET, later));
-        assert!(!is_idle(false, last, QUIET, later), "a focused window keeps it awake");
+        assert!(
+            !is_idle(false, last, QUIET, later),
+            "a focused window keeps it awake"
+        );
         assert!(
             !is_idle(true, last, QUIET, later - Duration::from_secs(1)),
             "a recent frame keeps it awake"
@@ -90,7 +95,10 @@ mod tests {
         activity.focus("settings", true);
         activity.focus("main", false);
         let much_later = Instant::now() + QUIET * 2;
-        assert!(!activity.idle_for(QUIET, much_later), "settings still has focus");
+        assert!(
+            !activity.idle_for(QUIET, much_later),
+            "settings still has focus"
+        );
         activity.closed("settings");
         assert!(activity.idle_for(QUIET, much_later));
     }

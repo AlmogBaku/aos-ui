@@ -19,6 +19,8 @@ export type MenuPopupEntry = {
   disabled?: boolean
   /** Appended to the accessible name and shown as the title when disabled. */
   disabledReason?: string
+  /** Names the item where `label` alone leaves out what it acts on. */
+  accessibleName?: string
   destructive?: boolean
   onSelect?: () => void
   /** Renders the item as another element, e.g. an Assistant UI action primitive. */
@@ -38,7 +40,11 @@ function MenuPopupItem({ entry }: { entry: MenuPopupEntry }) {
     <Menu.Item
       className={cn(styles.item, entry.destructive && styles.itemDestructive)}
       disabled={entry.disabled}
-      aria-label={reason ? `${entry.label}, ${reason}` : undefined}
+      aria-label={
+        reason
+          ? `${entry.accessibleName ?? entry.label}, ${reason}`
+          : entry.accessibleName
+      }
       title={reason}
       onClick={entry.onSelect}
       render={entry.render}

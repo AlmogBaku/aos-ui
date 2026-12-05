@@ -52,6 +52,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+      # build.rs builds the vendored libtailscale, which needs Go.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src-tauri/libtailscale/go.mod
       - run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
@@ -117,6 +121,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+      # build.rs builds the vendored libtailscale, which needs Go.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src-tauri/libtailscale/go.mod
       - run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
@@ -294,6 +302,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+      # build.rs builds the vendored libtailscale, which needs Go.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src-tauri/libtailscale/go.mod
       - run: |
           rustup toolchain install stable --profile minimal
           rustup default stable

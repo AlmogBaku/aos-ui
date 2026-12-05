@@ -1,0 +1,63 @@
+# Host networking, used together with exactly one harness overlay
+# (compose.hermes.yaml, compose.openclaw.yaml, or compose.opencode.yaml) and
+# added after it, and after compose.push.yaml and compose.tailscale.yaml when
+# they are used. With compose.opencode.yaml, also add
+# compose.host.opencode.yaml after this file: Compose cannot amend a
+# service that only one overlay defines.
+#
+# Compose ignores published ports here, so every listener binds loopback
+# itself and the bind variables do not apply: the web server's operator
+# listener on 4200, which also answers the MCP App sandbox, and its guest
+# listener on 4201; the origins default to those two ports, the one sandbox
+# origin to a name below localhost on 4200. The gateway's direct ports come
+# from its own configuration file, which must list 127.0.0.1 too. A host whose
+# exit-node routes capture the Docker bridge subnets needs this shape, because
+# a bridged, published port is unreachable; so does a gateway that reaches a
+# Hermes on host loopback.
+#
+# With compose.tailscale.yaml, the gateway's operator tailnet endpoint, which
+# trusts the Tailscale identity headers, listens on host loopback in this
+# shape, so every local process on the host can reach it and claim any login:
+# an accepted risk, documented in the aos-deploy SKILL.md.
+services:
+  web:
+    network_mode: host
+    expose: !reset []
+    ports: !reset []
+    environment:
+      AOS_UI_WEB_HOST: 127.0.0.1
+      AOS_UI_GUEST_WEB_HOST: 127.0.0.1
+      # On the host network a wildcard bind reaches every host interface, so
+      # the bridged shape's acknowledgement does not carry over.
+      AOS_UI_WEB_EXPOSURE: ""
+      AOS_UI_GATEWAY_TARGET: ${AOS_UI_GATEWAY_TARGET-http://127.0.0.1:4100}
+      AOS_UI_PUBLIC_ORIGIN: &public-origins ${AOS_UI_PUBLIC_ORIGIN:-http://127.0.0.1:4200,http://localhost:4200,http://127.0.0.1:4201,http://localhost:4201}
+      AOS_UI_MCP_APP_SANDBOX_ORIGIN: ${AOS_UI_MCP_APP_SANDBOX_ORIGIN:-http://sandbox.localhost:4200}
+
+  gateway:
+    network_mode: host
+    expose: !reset []
+    ports: !reset []
+    extra_hosts: !reset []
+
+  tools-mcp:
+    network_mode: host
+    ports: !reset []
+    environment:
+      # The tools-mcp name does not resolve on the host network, so the gateway
+      # dials the loopback URL a harness on the host registers.
+      AOS_UI_TOOLS_MCP_URL: ${AOS_UI_TOOLS_MCP_URL:-http://127.0.0.1:4110/mcp}
+      # Each default origin at its gateway listener's direct port; any other
+      # origin is named in .env, such as
+      # https://agents.example.com=http://127.0.0.1:4100.
+      AOS_UI_PUBLIC_ORIGIN: *public-origins
+      AOS_UI_TOOLS_MCP_UPSTREAMS: ${AOS_UI_TOOLS_MCP_UPSTREAMS:-http://127.0.0.1:4200=http://127.0.0.1:4100,http://localhost:4200=http://127.0.0.1:4100,http://127.0.0.1:4201=http://127.0.0.1:4101,http://localhost:4201=http://127.0.0.1:4101}
+    command:
+      - bun
+      - run
+      - packages/tools-mcp/cli.ts
+      - --http
+      - --host
+      - 127.0.0.1
+      - --port
+      - "4110"

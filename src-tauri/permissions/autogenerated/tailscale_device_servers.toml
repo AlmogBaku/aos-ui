@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tailscale-device-servers"
+description = "Enables the tailscale_device_servers command without any pre-configured scope."
+commands.allow = ["tailscale_device_servers"]
+
+[[permission]]
+identifier = "deny-tailscale-device-servers"
+description = "Denies the tailscale_device_servers command without any pre-configured scope."
+commands.deny = ["tailscale_device_servers"]

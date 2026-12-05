@@ -30,7 +30,7 @@ import {
   type McpAppAdapter,
   type McpAppTarget,
 } from "@/runtime-adapters/contracts"
-import type { DeploymentOrigins } from "@shared/lane-origins"
+import type { DeploymentOrigins } from "@shared/listener-origins"
 import { sandboxPageUrl, sandboxPolicyOrigins } from "@shared/mcp-app-sandbox"
 
 import { AppUnavailable } from "./app-unavailable"
@@ -120,7 +120,7 @@ function styleVariables(): McpUiStyles {
 
 export type McpAppFrameProps = {
   view: McpAppView
-  /** When `view` arrived; its files' passes count from then. */
+  /** When `view` arrived; its files' tokens count from then. */
   openedAt: number
   /** The runtime connection's state; its recovery renews the view's files. */
   connectionStatus?: AppConnectionStatus
@@ -324,7 +324,7 @@ export default function McpAppFrame({
   useEffect(() => {
     latestHostContext.current = hostContext
   })
-  // Renewed addresses reach the view at once, before their old passes lapse,
+  // Renewed addresses reach the view at once, before their old tokens lapse,
   // as does a new revision of its file.
   useEffect(() => {
     if (initialized)
@@ -461,7 +461,7 @@ export default function McpAppFrame({
           : error
       })
     }
-    // The view's own files open and download by a fresh pass, never by the
+    // The view's own files open and download by a fresh token, never by the
     // address it names.
     bridge.onopenlink = async ({ url }) => {
       if (!admit()) return { isError: true }

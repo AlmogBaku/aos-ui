@@ -286,6 +286,15 @@ export class AosDraftRegistry {
   }
 
   /**
+   * Gives a refused first message's Session back to its draft: nothing was
+   * stored in it, so the draft is again an unsent one backed by it.
+   */
+  release(localId: string) {
+    const backing = this.#backings.get(localId)
+    if (backing) backing.claimed = false
+  }
+
+  /**
    * Keeps only the backing Session of the thread on screen. Leaving an unsent
    * draft makes its Session the Agent's spare, unless a model or effort was
    * chosen on it, which ends it, so that pick is lost on return; a sent

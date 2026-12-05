@@ -286,7 +286,7 @@ describe("artifact view", () => {
     body: string,
     context: McpUiHostContext = {}
   ) {
-    const address = `https://aos.test/files/${file.filename}?pass=one`
+    const address = `https://aos.test/files/${file.filename}?token=one`
     const view = props(file, "en", async (uri) =>
       uri === address ? fileRead(uri, body) : { contents: [] }
     )
@@ -362,7 +362,7 @@ describe("artifact view", () => {
       write(book, { type: "array", bookType: "xlsx" })
     )
     const shown = (filename: string, body: Uint8Array) => {
-      const address = `https://aos.test/files/${filename}?pass=one`
+      const address = `https://aos.test/files/${filename}?token=one`
       render(
         <ArtifactView
           {...props({ filename }, "en", async (uri) => fileRead(uri, body))}
@@ -414,7 +414,7 @@ describe("artifact view", () => {
 
   it("draws a Word document in a frame that runs only its own scripts, sends it the file once as it first loads, and shows no preview when it cannot", async () => {
     const docx = Uint8Array.of(0x50, 0x4b, 3, 4, 20, 0)
-    const address = "https://aos.test/files/proposal.docx?pass=one"
+    const address = "https://aos.test/files/proposal.docx?token=one"
     const renderer = "/* the Word renderer */"
     let refuse = true
     const view = props({ filename: "proposal.docx" }, "en", async (uri) => {
@@ -826,7 +826,7 @@ describe("artifact view", () => {
 
   it("reads media again on a new revision only once it was asked to play, in the side panel too", async () => {
     const user = userEvent.setup()
-    const address = "https://aos.test/files/tour.mp4?pass=one"
+    const address = "https://aos.test/files/tour.mp4?token=one"
     const view = props({ filename: "tour.mp4" }, "en", async (uri) =>
       fileRead(uri, "ftyp")
     )
@@ -850,7 +850,7 @@ describe("artifact view", () => {
   })
 
   it("says in its message why media does not play, offering Refresh only where the file could not be reached", async () => {
-    const address = "https://aos.test/files/brief.mp3?pass=one"
+    const address = "https://aos.test/files/brief.mp3?token=one"
     let reason = "unreachable"
     const view = props({ filename: "brief.mp3" }, "en", async (uri) => {
       if (reason) throw refusedRead(reason)
@@ -929,7 +929,7 @@ describe("artifact view", () => {
   ])(
     "says a text file %s is too large to preview, and offers Download",
     async (_case, readFile) => {
-      const address = "https://aos.test/files/notes.txt?pass=one"
+      const address = "https://aos.test/files/notes.txt?token=one"
       const view = props(notes, "en", readFile)
       render(
         <ArtifactView
@@ -977,7 +977,7 @@ describe("artifact view", () => {
             throw refusedRead(reason)
           })}
           context={{
-            ...files("https://aos.test/files/report.pdf?pass=one"),
+            ...files("https://aos.test/files/report.pdf?token=one"),
             ...PIP,
           }}
         />
@@ -1001,7 +1001,7 @@ describe("artifact view", () => {
     ["a type it is read as and has none for", { filename: "export" }, 1],
     ["a Word 97 file, unread", { filename: "report.doc" }, 0],
   ])("shows no preview for %s", async (_case, file, reads) => {
-    const address = `https://aos.test/files/${file.filename}?pass=one`
+    const address = `https://aos.test/files/${file.filename}?token=one`
     const view = props(file, "en", async (uri) => fileRead(uri, "PK"))
     render(<ArtifactView {...view} context={{ ...files(address), ...PIP }} />)
 
@@ -1013,7 +1013,7 @@ describe("artifact view", () => {
 
   it("reads again once a renewed address follows one that could not be reached, and downloads from the current address", async () => {
     const [first, second, third] = ["one", "two", "three"].map(
-      (pass) => `https://aos.test/files/notes.txt?pass=${pass}`
+      (token) => `https://aos.test/files/notes.txt?token=${token}`
     ) as [string, string, string]
     const view = props(notes, "en", async (address) => {
       if (address === first) throw refusedRead("unreachable")
@@ -1044,7 +1044,7 @@ describe("artifact view", () => {
       <ArtifactView
         {...view}
         context={{
-          ...files("https://aos.test/files/notes.txt?pass=one"),
+          ...files("https://aos.test/files/notes.txt?token=one"),
           ...PIP,
         }}
       />
@@ -1061,7 +1061,7 @@ describe("artifact view", () => {
 
   it("re-reads the file once the page reports a new revision of it, and not when only its address renews", async () => {
     const [first, second] = ["one", "two"].map(
-      (pass) => `https://aos.test/files/notes.txt?pass=${pass}`
+      (token) => `https://aos.test/files/notes.txt?token=${token}`
     ) as [string, string]
     const bodies = ["Draft notes", "Final notes"]
     let read = 0
@@ -1098,7 +1098,7 @@ describe("artifact view", () => {
           fileRead(uri, html)
         )}
         context={{
-          ...files("https://aos.test/files/plan.html?pass=one"),
+          ...files("https://aos.test/files/plan.html?token=one"),
           ...PIP,
         }}
         previewLimits={{ ...PREVIEW_LIMITS, text: 8 }}
@@ -1203,7 +1203,7 @@ describe("artifact view", () => {
   })
 
   it("asks to return to its message on Esc only from the side panel", async () => {
-    const address = "https://aos.test/files/notes.txt?pass=one"
+    const address = "https://aos.test/files/notes.txt?token=one"
     const view = props(notes, "en", async (uri) =>
       fileRead(uri, "Quarterly notes")
     )

@@ -11,8 +11,16 @@ import type {
   ShellUpdate,
   ShellUpdateStatus,
   ShellUpdateEvent,
+  ConnectionMode,
+  TailscaleNodeName,
+  TailscaleStatus,
 } from "./shell-contract"
-import { SHELL_COMMANDS } from "./shell-contract"
+import {
+  NOTIFICATION_COMMANDS,
+  NOTIFICATION_EVENTS,
+  NOTIFICATION_PLUGIN,
+  SHELL_COMMANDS,
+} from "./shell-contract"
 import type { ShellArgs, ShellBridge } from "./shell-bridge"
 
 export const DEPLOYMENT = "https://gateway.example"
@@ -35,6 +43,12 @@ export function shellStatus(status: Partial<ShellStatus> = {}): ShellStatus {
     launchError: null,
     os: "macos",
     appVersion: "0.0.1",
+    mode: "address",
+    signIn: "off",
+    login: null,
+    deviceTailscale: false,
+    proxyUrl: null,
+    apnsEnvironment: "sandbox",
     ...status,
   }
 }
@@ -57,10 +71,23 @@ export function fakeShell({
   update = null,
   automatic = true,
   checks = [],
+  signInSheet = true,
+  tailscale = {
+    signIn: "off",
+    signInUrl: null,
+    login: null,
+    servers: [],
+  },
+  notifications = {
+    granted: null,
+    requested: "granted",
+    token: "ab".repeat(32),
+  },
 }: {
-  status?: ShellStatus
+  /** What `shell_status` answers; a function answers each read afresh. */
+  status?: ShellStatus | (() => ShellStatus)
   agent?: () => AgentApp
-  connect?: (address: string) => Promise<ConnectResult>
+  connect?: (address: string, mode: ConnectionMode) => Promise<ConnectResult>
   forget?: () => Promise<"restarting" | "restart_required">
   saved?: boolean
   fetch?: (input: string, init?: RequestInit) => Promise<Response>
@@ -73,8 +100,32 @@ export function fakeShell({
   automatic?: boolean
   /** Releases later checks answer in turn, after `update`; the last repeats. */
   checks?: Array<ShellUpdate | null>
+  /** What `tailscale_sign_in_open` answers: whether the sheet showed. */
+  signInSheet?: boolean
+  /**
+   * What every `tailscale_*` command answers, or the answer to each command
+   * by name; a thrown error rejects it.
+   */
+  tailscale?:
+    | TailscaleStatus
+    | ((command: string) => TailscaleStatus | Promise<TailscaleStatus>)
+  /**
+   * The notifications plugin: what `is_permission_granted` answers (null
+   * while the OS has not asked), what `request_permission` answers, and the
+   * device token `register_for_push_notifications` answers.
+   */
+  notifications?: {
+    granted: boolean | null
+    requested: string
+    token: string
+  }
 } = {}) {
   let isAutomatic = automatic
+  let nodeName: TailscaleNodeName = {
+    name: "dana-mac-aos-app",
+    defaultName: "dana-mac-aos-app",
+    custom: false,
+  }
   const answers = [update, ...checks]
   const updateStatus = (): ShellUpdateStatus => ({
     automatic: isAutomatic,
@@ -89,6 +140,7 @@ export function fakeShell({
   const opened: string[] = []
   const openedUrls: string[] = []
   const sockets: FakeShellSocket[] = []
+  const pluginListeners = new Map<string, Set<(payload: unknown) => void>>()
   const pipes = new Map<
     number,
     { writer: WritableStreamDefaultWriter<AnyMessage>; channel: FakeChannel }
@@ -140,9 +192,12 @@ export function fakeShell({
       const named = (args ?? {}) as Record<string, unknown>
       switch (command) {
         case SHELL_COMMANDS.status:
-          return status as T
+          return (typeof status === "function" ? status() : status) as T
         case SHELL_COMMANDS.connect:
-          return (await connect(String(named.address))) as T
+          return (await connect(
+            String(named.address),
+            named.mode as ConnectionMode
+          )) as T
         case SHELL_COMMANDS.forget:
           return (await forget()) as T
         case SHELL_COMMANDS.socketOpen:
@@ -174,6 +229,40 @@ export function fakeShell({
         case SHELL_COMMANDS.updateSetAutomatic:
           isAutomatic = named.automatic as boolean
           return { automatic: isAutomatic, update: answers[0] ?? null } as T
+        case SHELL_COMMANDS.tailscaleStart:
+        case SHELL_COMMANDS.tailscaleStatus:
+        case SHELL_COMMANDS.tailscaleDeviceServers:
+        case SHELL_COMMANDS.tailscaleSignOut:
+          return (
+            typeof tailscale === "function"
+              ? await tailscale(command)
+              : tailscale
+          ) as T
+        case SHELL_COMMANDS.tailscaleSignInOpen:
+          return signInSheet as T
+        case SHELL_COMMANDS.tailscaleSignInClose:
+          return undefined as T
+        case SHELL_COMMANDS.tailscaleNodeName:
+          return nodeName as T
+        case SHELL_COMMANDS.tailscaleSetNodeName: {
+          const name = (named.name as string | null) || null
+          nodeName = {
+            name: name ?? nodeName.defaultName,
+            defaultName: nodeName.defaultName,
+            custom: name !== null,
+          }
+          return { ...nodeName, applied: "now" } as T
+        }
+        case NOTIFICATION_COMMANDS.permission:
+          return notifications.granted as T
+        case NOTIFICATION_COMMANDS.requestPermission:
+          return notifications.requested as T
+        case NOTIFICATION_COMMANDS.deviceToken:
+          return notifications.token as T
+        case NOTIFICATION_COMMANDS.tapListenerActive:
+        case SHELL_COMMANDS.settingsOpen:
+        case SHELL_COMMANDS.settingsClose:
+          return undefined as T
         case SHELL_COMMANDS.updateInstall: {
           const channel = named.onEvent as {
             deliver: (event: ShellUpdateEvent) => void
@@ -194,6 +283,13 @@ export function fakeShell({
     },
     openUrl: async (url) => {
       openedUrls.push(url)
+    },
+    async pluginListener(plugin, event, handler) {
+      const key = `${plugin}|${event}`
+      const set = pluginListeners.get(key) ?? new Set()
+      set.add(handler)
+      pluginListeners.set(key, set)
+      return () => set.delete(handler)
     },
     deepLinks: {
       current: () => {
@@ -225,6 +321,18 @@ export function fakeShell({
      */
     async launchLinksRead() {
       return (await Promise.all(links.reads)).length
+    },
+    /**
+     * The notifications plugin reports a tapped notification; returns how
+     * many listeners heard it.
+     */
+    tapNotification(payload: unknown) {
+      const set =
+        pluginListeners.get(
+          `${NOTIFICATION_PLUGIN}|${NOTIFICATION_EVENTS.tapped}`
+        ) ?? new Set()
+      for (const listener of set) listener(payload)
+      return set.size
     },
     /** A link opened while the app runs; returns how many listeners heard it. */
     openLink(...urls: string[]) {

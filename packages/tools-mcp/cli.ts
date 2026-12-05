@@ -20,7 +20,7 @@ import {
   type ToolsServerOptions,
   type ViewFiles,
 } from "./server"
-import { fileReadSettings } from "./file-reads"
+import { fileReadSettings, learnTailnetOrigin } from "./file-reads"
 import { artifactStableOrigin } from "./stable-origin"
 
 const USAGE =
@@ -132,7 +132,11 @@ if (import.meta.main) {
       values.stdio === true
     )
     const fileReads = fileReadSettings(process.env)
-    options = { artifactStableOrigin: origin, fileReads: fileReads.options }
+    const tailnet = learnTailnetOrigin(fileReads.options.upstreams ?? new Map())
+    options = {
+      artifactStableOrigin: origin,
+      fileReads: { ...fileReads.options, ...(tailnet ? { tailnet } : {}) },
+    }
     // On stderr, since stdout carries the protocol under --stdio.
     console.warn(note)
     console.warn(fileReads.note)

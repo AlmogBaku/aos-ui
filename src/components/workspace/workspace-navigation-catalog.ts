@@ -20,6 +20,7 @@ export function buildWorkspaceNavigationCatalog({
   now,
   untitledLabel,
   visibleThreadId,
+  unsentDraftIds,
 }: {
   agentIds: readonly string[]
   sessions: readonly SessionMetadata[]
@@ -30,6 +31,8 @@ export function buildWorkspaceNavigationCatalog({
   now: Date
   untitledLabel: string
   visibleThreadId: string | null
+  /** Sessions a draft bound before any message was stored; none is a row. */
+  unsentDraftIds?: ReadonlySet<string>
 }) {
   return new Map<string, AgentSessionNavigation>(
     agentIds.map((agentId) => {
@@ -53,6 +56,7 @@ export function buildWorkspaceNavigationCatalog({
         now,
         untitledLabel,
         visibleThreadId,
+        unsentDraftIds,
       })
       // Closing a pinned tab drops the tab, not the row: a pinned Session is
       // never in History, so this row is what keeps it reachable.
