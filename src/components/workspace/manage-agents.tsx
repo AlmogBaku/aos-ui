@@ -665,7 +665,7 @@ export function ManageAgentsList({
         {entries?.length && (visibilityColumn || muteColumn) ? (
           <div
             aria-hidden="true"
-            className="sticky top-0 z-10 hidden items-end gap-3 border-b border-border bg-inherit pt-1 pb-2 text-xs leading-4 font-medium text-muted-foreground @md:flex"
+            className="sticky top-0 z-10 hidden items-end gap-3 border-b border-border bg-inherit pt-1 pb-2 text-xs leading-4 font-medium text-muted-foreground @xs:flex"
           >
             <span className="flex-1" />
             {visibilityColumn ? (
@@ -744,7 +744,7 @@ export function ManageAgentsList({
                         avatar: icons.get(entry.summary.id)?.token,
                       }}
                     />
-                    <div className="flex min-w-0 flex-1 flex-col gap-1 @md:flex-row @md:items-center @md:gap-3">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1 @xs:flex-row @xs:items-center @xs:gap-3">
                       <div className="flex min-h-8 min-w-0 flex-1 flex-col items-start justify-center gap-0.5">
                         {writable && entry.displayNameEditable ? (
                           <InlineText
@@ -785,13 +785,13 @@ export function ManageAgentsList({
                             className="text-muted-foreground"
                           />
                         ) : description ? (
-                          <p className="text-sm leading-5 wrap-anywhere text-muted-foreground">
+                          <p className="line-clamp-2 text-sm leading-5 wrap-anywhere text-muted-foreground">
                             <bdi>{description}</bdi>
                           </p>
                         ) : null}
                       </div>
                       {controls ? (
-                        <div className="flex flex-col @md:flex-row">
+                        <div className="flex flex-col @xs:flex-row @xs:gap-3">
                           {entry.editable ? (
                             <ManageSwitch
                               label={copy.showInWorkspace}
@@ -815,7 +815,7 @@ export function ManageAgentsList({
                               }}
                             />
                           ) : visibilityColumn ? (
-                            <span className="hidden w-14 @md:block" />
+                            <span className="hidden w-14 @xs:block" />
                           ) : null}
                           {/* A hidden Agent keeps its mute for when it is shown. */}
                           {entry.muteEditable ? (
@@ -829,11 +829,11 @@ export function ManageAgentsList({
                               }
                             />
                           ) : muteColumn ? (
-                            <span className="hidden w-14 @md:block" />
+                            <span className="hidden w-14 @xs:block" />
                           ) : null}
                         </div>
                       ) : (
-                        <p className="text-xs leading-4 text-muted-foreground @md:text-end">
+                        <p className="text-xs leading-4 text-muted-foreground @xs:text-end">
                           <span className="block">
                             {hidden
                               ? copy.hiddenFromWorkspace
@@ -855,7 +855,7 @@ export function ManageAgentsList({
                         onArchive={() => setArchived(entry, true)}
                       />
                     ) : actionsColumn ? (
-                      <span className="hidden w-9 shrink-0 @md:block [@media(pointer:coarse)]:w-11" />
+                      <span className="hidden w-9 shrink-0 @xs:block [@media(pointer:coarse)]:w-11" />
                     ) : null}
                   </SortableAgentRow>
                 )
@@ -873,14 +873,14 @@ export function ManageAgentsList({
             {archivedRows.map((entry) => (
               <li
                 key={entry.summary.id}
-                className="flex items-start gap-3 py-2 @md:items-center"
+                className="flex items-start gap-3 py-2 @xs:items-center"
               >
                 <WorkspaceAgentTile
                   size={32}
                   agent={{ ...entry.summary, avatar: undefined }}
                 />
                 {/* Narrow, the button goes under the text, as the switches do. */}
-                <div className="flex min-w-0 flex-1 flex-col items-start gap-2 @md:flex-row @md:items-center @md:gap-3">
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-2 @xs:flex-row @xs:items-center @xs:gap-3">
                   <div className="flex min-h-8 w-full min-w-0 flex-1 flex-col justify-center gap-0.5">
                     <p className="text-sm leading-5 font-medium wrap-anywhere text-muted-foreground">
                       <bdi>{entry.summary.name}</bdi>
@@ -1003,7 +1003,7 @@ function SortableAgentRow({
           {groupLabel}
         </p>
       ) : null}
-      <div className="flex items-start gap-3 py-2 @md:items-center">
+      <div className="flex items-start gap-3 py-2 @xs:items-center">
         {handleLabel !== undefined ? (
           <button
             ref={(node) => {
@@ -1028,7 +1028,7 @@ function SortableAgentRow({
             }}
             title={handleLabel}
             className={cn(
-              "-ms-1 -me-2 flex min-h-8 w-8 shrink-0 cursor-grab touch-none items-center justify-center self-start rounded-md text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait aria-disabled:opacity-60 motion-reduce:transition-none @md:self-center [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:w-10",
+              "-ms-1 -me-2 flex min-h-8 w-8 shrink-0 cursor-grab touch-none items-center justify-center self-start rounded-md text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait aria-disabled:opacity-60 motion-reduce:transition-none @xs:self-center [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:w-10",
               raised && "cursor-grabbing bg-muted text-foreground"
             )}
           >
@@ -1083,7 +1083,7 @@ function AgentActionsMenu({
           <Button
             variant="ghost"
             size="icon"
-            className="-me-1.5 size-9 shrink-0 self-start text-muted-foreground hover:text-foreground @md:self-center [@media(pointer:coarse)]:-me-2 [@media(pointer:coarse)]:h-11"
+            className="-me-1.5 size-9 shrink-0 self-start text-muted-foreground hover:text-foreground @xs:self-center [@media(pointer:coarse)]:-me-2 [@media(pointer:coarse)]:h-11"
           />
         }
       >
@@ -1178,8 +1178,8 @@ function ManageSwitch({
   onCheckedChange: (checked: boolean) => void
 }) {
   return (
-    <div className="flex min-h-9 items-center justify-between gap-4 text-sm @md:w-14 @md:justify-center [@media(pointer:coarse)]:min-h-11">
-      <span className="@md:hidden">{label}</span>
+    <div className="flex min-h-9 items-center justify-between gap-4 text-sm @xs:w-14 @xs:justify-center [@media(pointer:coarse)]:min-h-11">
+      <span className="@xs:hidden">{label}</span>
       <Switch.Root
         checked={checked}
         disabled={disabled}
@@ -1375,7 +1375,9 @@ function InlineText({
       )}
     >
       {value ? (
-        <bdi className="min-w-0">{value}</bdi>
+        <bdi className={cn("min-w-0", multiline && "line-clamp-2")}>
+          {value}
+        </bdi>
       ) : (
         <span className="text-muted-foreground/80">{placeholder}</span>
       )}

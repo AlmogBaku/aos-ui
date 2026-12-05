@@ -6,16 +6,31 @@ import type { Dictionary } from "@/lib/i18n/dictionary"
 import { cn } from "@/lib/utils"
 import type { TailnetState } from "@/runtime-adapters/contracts"
 
-/** `template` with `{key}` replaced by `value`, kept in its own direction. */
+/**
+ * `template` with `{key}` replaced by `value`, kept left to right. The value
+ * alone shortens when the row is narrow, at its own end, so the words around
+ * it stay whole in either direction.
+ */
 function fill(template: string, key: string, value: string): ReactNode {
   const [before, after = ""] = template.split(`{${key}}`)
   return (
     <>
-      {before}
-      <bdi dir="ltr">{value}</bdi>
-      {after}
+      {before ? <span className="flex-none">{before}</span> : null}
+      <bdi dir="ltr" className="min-w-0 truncate">
+        {value}
+      </bdi>
+      {after ? <span className="flex-none">{after}</span> : null}
     </>
   )
+}
+
+/** The node's address without its scheme: the host is what a person reads. */
+function host(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
 }
 
 /** Whether the node runs at the very origin the app already connects to. */
@@ -50,7 +65,7 @@ export function GatewayTailnetRow({
   const status =
     tailnet.state === "running"
       ? tailnet.url
-        ? fill(copy.tailnetRunning, "url", tailnet.url)
+        ? fill(copy.tailnetRunning, "url", host(tailnet.url))
         : copy.tailnetRunningBare
       : tailnet.state === "starting"
         ? copy.tailnetStarting
@@ -68,13 +83,17 @@ export function GatewayTailnetRow({
         <span
           role="status"
           className={cn(
-            "min-w-0 truncate select-text",
+            "flex min-w-0 whitespace-pre select-text",
             tailnet.state === "failed"
               ? "text-destructive"
               : "text-muted-foreground"
           )}
         >
-          {status}
+          {typeof status === "string" ? (
+            <span className="min-w-0 truncate">{status}</span>
+          ) : (
+            status
+          )}
         </span>
         {tailnet.state === "needs_login" && tailnet.loginUrl ? (
           <TailnetSignInLink

@@ -219,6 +219,11 @@ export type WorkspaceShellProps = {
   sessionActions?: SessionActionCapabilities | null
   onOpenAgentBuilder: () => WorkspaceActionResult
   onManageAgents?: () => void
+  /**
+   * The Agent list, for the iOS app's navigator to show as a page of its
+   * own instead of the Manage Agents dialog.
+   */
+  agentSettings?: ReactNode
   onConversationObscuredChange?: (obscured: boolean) => void
   agentFocusRequest?: { agentId: string; nonce: number } | null
   /**
@@ -1182,6 +1187,7 @@ export function WorkspaceShell({
   sessionActions,
   onOpenAgentBuilder,
   onManageAgents,
+  agentSettings,
   onConversationObscuredChange,
   agentFocusRequest,
   conversationRevealRequest,
@@ -1285,12 +1291,18 @@ export function WorkspaceShell({
           host={host}
           tailnet={tailnet}
           onManageAgents={
-            onManageAgents
-              ? () => {
-                  dispatchMobileNavigator({ type: "DISMISS" })
-                  onManageAgents()
-                }
-              : undefined
+            agentSettings
+              ? () =>
+                  dispatchMobileNavigator({
+                    type: "OPEN_AGENT_SETTINGS",
+                    from: "settings",
+                  })
+              : onManageAgents
+                ? () => {
+                    dispatchMobileNavigator({ type: "DISMISS" })
+                    onManageAgents()
+                  }
+                : undefined
           }
         />
       </Suspense>
@@ -2009,6 +2021,7 @@ export function WorkspaceShell({
                   : undefined
               }
               settings={appSettings}
+              agentSettings={appSettings ? agentSettings : undefined}
               preferences={
                 <WorkspacePreferences
                   locale={locale}

@@ -51,7 +51,10 @@ import {
   createArtifactMessageStabilizer,
   useHasSessionOutputs,
 } from "@/components/artifacts"
-import { ManageAgents } from "@/components/workspace/manage-agents"
+import {
+  ManageAgents,
+  ManageAgentsList,
+} from "@/components/workspace/manage-agents"
 import { createSurfaceRequests } from "@/components/assistant-ui/surface-requests"
 import { useWorkspaceCommands } from "@/components/workspace/use-workspace-commands"
 import { toLocalCommands } from "@/components/workspace/workspace-commands"
@@ -698,6 +701,17 @@ function WorkspaceContent({
         .catch((reason: unknown) => setActionError(toError(reason)))
     else setManagementOpen(true)
   }
+  // The iOS app shows the list as a page of its navigator, beside Settings.
+  const pageHost = currentHost()
+  const agentSettings =
+    pageHost.kind === "app" && pageHost.os === "ios" ? (
+      <ManageAgentsList
+        className="bg-background"
+        workspace={workspace}
+        dictionary={dictionary}
+        onVisibilityChanged={refreshAfterVisibilityChange}
+      />
+    ) : undefined
 
   // In the app the switch asks the OS, whose alerts arrive through APNs, and
   // the settings window's changes arrive through the shell.
@@ -799,6 +813,7 @@ function WorkspaceContent({
         surface={surface}
         onOpenAgentBuilder={openAgentBuilder}
         onManageAgents={manageAgents}
+        agentSettings={agentSettings}
         onConversationObscuredChange={setConversationObscured}
         onActionError={(reason) => setActionError(toError(reason))}
       >

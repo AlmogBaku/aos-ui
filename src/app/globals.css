@@ -339,6 +339,15 @@ html[lang="he"] {
   font-size: 0.9375rem;
   text-align: end;
   text-align-last: end;
+  border-radius: calc(var(--radius) - 0.25rem);
+}
+
+/* On a touch screen a tap opens the system's own menu, which shows what is
+   chosen, so the select draws no ring of its own there. */
+@media (pointer: coarse) {
+  .app-select:focus {
+    outline: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

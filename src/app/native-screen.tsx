@@ -35,16 +35,7 @@ export function NativeScreen({
         aria-labelledby="native-screen-title"
         dir={locale === "he" ? "rtl" : "ltr"}
       >
-        <div className="mb-7 flex items-center gap-3">
-          <span className="flex size-11 items-center justify-center overflow-hidden rounded-2xl bg-secondary">
-            <img
-              src="/logo-adaptive.svg"
-              alt=""
-              width={40}
-              height={40}
-              className="size-10 object-contain"
-            />
-          </span>
+        <div className="mb-5">
           <span className="aos-wordmark text-base">AOS</span>
         </div>
         <h1

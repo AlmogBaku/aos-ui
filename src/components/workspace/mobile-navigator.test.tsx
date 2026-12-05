@@ -202,6 +202,23 @@ describe("mobileNavigatorReducer", () => {
       )
     ).toEqual({ view: "agents" })
   })
+
+  it.each([
+    ["settings", { view: "settings" }],
+    ["agents", { view: "agents" }],
+  ] as const)(
+    "leaves the Agent list opened from %s back where it was opened",
+    (from, back) => {
+      const opened = mobileNavigatorReducer(
+        { view: from },
+        { type: "OPEN_AGENT_SETTINGS", from }
+      )
+      expect(opened).toEqual({ view: "agentSettings", from })
+      expect(
+        mobileNavigatorReducer(opened, { type: "LEAVE_AGENT_SETTINGS" })
+      ).toEqual(back)
+    }
+  )
 })
 
 describe("MobileNavigator", () => {
