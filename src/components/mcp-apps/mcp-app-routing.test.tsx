@@ -272,7 +272,7 @@ describe("MCP App routing", () => {
     ],
   ])("hands %s", async (_label, withFiles, input) => {
     const files = {
-      addresses: { path: `${window.location.origin}/files/path?pass=p` },
+      addresses: { path: `${window.location.origin}/files/path?token=p` },
     }
     const apps = adapter(async () => ({
       html: "<p>app</p>",

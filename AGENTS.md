@@ -3,12 +3,14 @@
 ## Read first
 
 - `README.md` is the operator entry point. Keep its commands aligned with
-  `package.json`, the Compose files, and the environment examples; follow
+  `package.json`, the `Dockerfile`, and the environment examples; follow
   `docs/README.md` for the maintained operator documentation map.
 - Hermes, OpenClaw, and OpenCode are independently installed and operated
   runtimes. Hermes is the primary and first-supported harness. AOS attaches to
-  native servers; treat repository launchers and runtime overlays as optional
-  development conveniences.
+  native servers; treat repository launchers (such as `bun run opencode:serve`)
+  as optional development conveniences. The OpenCode image belongs to the
+  maintainer's deploy skill (`.agents/skills/aos-deploy/compose/`), not the
+  product.
 - `PRODUCT.md` defines product terminology, ownership, scope, and accessibility
   commitments.
 - `docs/design/agent-workspace-design-lock.md` is the visual design authority.
@@ -69,19 +71,18 @@ package on npm; bump its version and rerun `bun install` to pick it up.
 Open `http://localhost:3000`; compact Agent/Session URLs preserve local EN/HE preference.
 Copy `.env.example` to `.env.local` only for local overrides.
 
-Run the production containers:
-
-```bash
-cp .env.compose.example .env
-AOS_UI_RUNTIME_CONFIG_FILE=./deploy/runtime-config.fixture.json docker compose up --build
-```
-
-Compose is loopback-only by default. Treat any wider operator binding as a
-trusted-private-network deployment: this stack has no TLS or public multi-user
-authentication. Caddy (`deploy/Caddyfile`) is the only published lane port: it
-sends `/api/v1` to the gateway and everything else to the aos-ui web server
-(`bun run web:serve`, `server/cli.ts`). A harness overlay adds the gateway and
-the guest lane. An external TLS reverse proxy is optional.
+Production is two programs, each with its own image, listeners, and ports:
+the aos-ui web server (`bun run web:serve`, `server/cli.ts`, the `Dockerfile`'s
+`web` target) and the harness-gw gateway. AOS ships no Compose file, service
+unit, or reverse proxy; how the programs run is the operator's business, and
+`docs/deployment.md` says what each listens on and needs. The gateway's
+operator direct port has no authentication: treat any wider operator binding
+as a trusted-private-network deployment. One browser origin for `/api/v1` and
+the app comes from a listener on the tailnet (the gateway's Tailscale node,
+where Serve joins both and identifies each operator) or the operator's own
+reverse proxy. The maintainer's own deployment (Compose files, systemd unit)
+lives in the tracked `.agents/skills/aos-deploy/` skill and is not part of the
+product.
 
 ## Architecture and invariants
 
@@ -123,7 +124,10 @@ the guest lane. An external TLS reverse proxy is optional.
   `_hgw/session/focus` request (the gateway's acknowledgment is the liveness
   check); the runtime decides when that Session becomes read and delivers an
   `unread` update. One ACP WebSocket is opened per browser tab (in the app,
-  one for the workspace window, through the shell's `socket_open`); the gateway
+  one per window through the shell's `socket_open`: the workspace window's,
+  and the macOS settings window's own, opened for its Agents tab and
+  reporting no focus; a socket answers only the window that opened it); the
+  gateway
   closes a connection that does not complete `initialize` within 15 s, and a
   gateway whose `_meta.hgw` extension version differs ends the connection
   without reconnecting. The web server's `/runtime-config.json` carries the
@@ -192,15 +196,18 @@ the guest lane. An external TLS reverse proxy is optional.
   `src/runtime-adapters/client-contract.ts` proves at compile time that the
   client's types still match `contracts.ts`. Gateway coordination, native
   adapters, roles, guest rules, routes, voice providers, MCP App serving, and
-  file passes all belong to harness-gw; change them there.
+  file access tokens all belong to harness-gw; change them there.
 - `server/` owns the aos-ui web server: one listener per surface (operator,
   and guest when `AOS_UI_GUEST_WEB_PORT` is set), the built assets,
   `/runtime-config.json` with the served build id, the guest page policy, and
   `/healthz`. It answers nothing under `/api` and refuses non-GET requests.
-  `deploy/Caddyfile` and `deploy/caddy/guest.caddy` own lane routing and Host
-  checks; `deploy/compose.host.yaml` (plus `deploy/compose.host.opencode.yaml`
-  for OpenCode) is the host-networking shape, and
-  `deploy/compose.operator-only.yaml` drops the guest site.
+- `src/app/settings-window.tsx` is the macOS Settings window (toolbar tabs
+  General, Server, Agents, Notifications); `src/app/app-settings.tsx` is the
+  iOS Settings, a destination of `mobile-navigator.tsx`. Both reuse
+  `ManageAgentsList` (`manage-agents.tsx`) and
+  `app-notification-settings.tsx`; the settings window's own gateway
+  connection is `src/runtime-adapters/aos/settings-workspace.ts`, and its http
+  grant is built in `src-tauri/src/shell.rs` for that window alone.
 - `src/host` is the only UI code that knows it runs in the native app and the
   only importer of `@tauri-apps/*`; `test/architecture/host-boundary.test.ts`
   fails on any other file that imports Tauri or detects the app. `src-tauri`
@@ -279,8 +286,8 @@ a workspace database or provider registry, and aos-ui adds none either.
 - Load public runtime configuration from `/runtime-config.json`, separate from
   the frontend build. Never put credentials in it or `VITE_*`. The aos-ui web
   server serves it and the production assets; the gateway serves only
-  `/api/v1`; Caddy joins them on one origin per lane, and an external TLS
-  reverse proxy may sit in front. Feature flags `AOS_UI_COMPOSER_MODEL_SELECTOR_ENABLED` and
+  `/api/v1`; Tailscale Serve or the operator's own reverse proxy joins them on
+  one origin per listener. Feature flags `AOS_UI_COMPOSER_MODEL_SELECTOR_ENABLED` and
   `AOS_UI_COMPOSER_CONTEXT_ENABLED` gate composer model and context-window UI
   at runtime (`shared/runtime-config.ts`).
 - Use `@/` imports for project modules and logical CSS properties for RTL-safe
@@ -330,7 +337,7 @@ each step below leaves evidence a reviewer can check.
   stays under.
 - **Keep a test in its project.** A `.test.ts` that needs no DOM stays in
   `node`; add it to `domTests` in `vitest.config.ts` only when it touches a
-  browser global. Anything that builds, runs Compose, or runs Oxlint belongs
+  browser global. Anything that builds or runs Oxlint belongs
   in `gateTests`.
 - **Assert behavior, never styling.** Exact text is appropriate for
   accessible names, user-authored input, provider fidelity, protocols,
@@ -380,7 +387,7 @@ The everyday suite is two Vitest projects: `bunx vitest run --project node`
 runs the DOM-free web-server, browser-logic, and tooling tests, and
 `--project dom` the jsdom rest (`.tsx` files and the `domTests` list in
 `vitest.config.ts`). A third project, `gate`, holds the production-build,
-Compose, and Oxlint checks; `bun run test` skips it and
+docs-terms, and Oxlint checks; `bun run test` skips it and
 `bun run test:gate` runs it alone.
 
 When a worktree-isolated session's shell guard rejects a compound command, put
@@ -407,50 +414,8 @@ Additional checks by area:
 - Tools MCP server or shared presentation schemas: `bunx vitest run packages/tools-mcp`
   and `tsc -p tsconfig.tools-mcp.json --noEmit`; both also run inside the root
   test, test:gate, and typecheck gates.
-- Compose or Docker changes:
-
-  ```bash
-  bunx vitest run test/containers/compose.test.ts
-  docker compose -f compose.yaml config --quiet
-  HARNESS_GW_CONFIG_FILE=/absolute/private/path/harness-gw.yaml \
-    HARNESS_GW_HERMES_TOKEN_FILE=/absolute/private/path/hermes-token \
-    HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-signing-key \
-    docker compose -f compose.yaml -f compose.hermes.yaml config --quiet
-  HARNESS_GW_CONFIG_FILE=/absolute/private/path/harness-gw.yaml \
-    HARNESS_GW_HERMES_TOKEN_FILE=/absolute/private/path/hermes-token \
-    HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-signing-key \
-    docker compose -f compose.yaml -f compose.hermes.yaml -f deploy/compose.host.yaml config --quiet
-  HARNESS_GW_CONFIG_FILE=/absolute/private/path/harness-gw.yaml \
-    HARNESS_GW_HERMES_TOKEN_FILE=/absolute/private/path/hermes-token \
-    HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-signing-key \
-    HARNESS_GW_PUSH_STATE_DIR=/absolute/operator/dir \
-    HARNESS_GW_PUSH_VAPID_PRIVATE_KEY_FILE=/absolute/private/path/vapid-private-key \
-    HARNESS_GW_PUSH_VAPID_SUBJECT=mailto:ops@example.com \
-    docker compose -f compose.yaml -f compose.hermes.yaml -f compose.push.yaml config --quiet
-  HARNESS_GW_CONFIG_FILE=/absolute/private/path/harness-gw.openclaw.yaml \
-    HARNESS_GW_OPENCLAW_DEVICE_IDENTITY_FILE=/absolute/private/path/openclaw-device-identity \
-    HARNESS_GW_OPENCLAW_DEVICE_TOKEN_FILE=/absolute/private/path/openclaw-device-token \
-    HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-signing-key \
-    docker compose -f compose.yaml -f compose.openclaw.yaml config --quiet
-  AOS_UI_OPENCODE_WORKTREE=/absolute/external/worktree \
-    HARNESS_GW_CONFIG_FILE=/absolute/private/path/harness-gw.opencode.yaml \
-    HARNESS_GW_OPENCODE_PASSWORD_FILE=/absolute/private/path/opencode-password \
-    HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-signing-key \
-    docker compose -f compose.yaml -f compose.opencode.yaml config --quiet
-  AOS_UI_OPENCODE_WORKTREE=/absolute/external/worktree \
-    HARNESS_GW_CONFIG_FILE=/absolute/private/path/harness-gw.opencode.yaml \
-    HARNESS_GW_OPENCODE_PASSWORD_FILE=/absolute/private/path/opencode-password \
-    HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-signing-key \
-    docker compose -f compose.yaml -f compose.opencode.yaml \
-      -f deploy/compose.host.yaml -f deploy/compose.host.opencode.yaml config --quiet
-  ```
-
-  `deploy/compose.host.yaml` goes after the harness overlay (and after
-  `compose.push.yaml`), with exactly one harness overlay. `compose.dev.yaml`
-  runs the Vite dev server in `web` and the guest page in `web-guest`. Build affected
-  images and smoke Caddy's `/healthz`, the gateway's `/api/v1/healthz`, and a
-  streaming turn when runtime container behavior changes. The compose test
-  also checks the Caddyfile's lane routing and Host rules.
+- `Dockerfile` changes: build the affected target and smoke the web server's
+  `/healthz` (or the tools MCP server's `/health`).
 - A web server change: `bunx vitest run server`.
 - A gateway, protocol, or SDK client change: make it in harness-gw and run its
   own checks there; here, rerun `typecheck` and the affected tests after

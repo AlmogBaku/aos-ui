@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { MCP_APP_SANDBOX_PATH } from "@harness-gw/sdk/protocol"
 
-import type { DeploymentOrigins } from "../shared/lane-origins"
+import type { DeploymentOrigins } from "../shared/listener-origins"
 import {
   MCP_APP_SANDBOX_SCRIPT_PATH,
   sandboxPageUrl,
@@ -23,14 +23,14 @@ afterEach(async () => {
   )
 })
 
-/** The one sandbox both lanes' views load from. */
+/** The one sandbox both listeners' views load from. */
 const SANDBOX = "https://sandbox.example.test"
 const OPERATOR_PAGES = [
   "https://aos.example.test",
   "https://aos.tail.example.test",
 ]
 const GUEST_PAGES = ["https://guest.example.test"]
-/** Every lane's pages, which may frame the sandbox page, and the sandbox. */
+/** Every listener's pages, which may frame the sandbox page, and the sandbox. */
 const ORIGINS: DeploymentOrigins = {
   publicOrigins: [...OPERATOR_PAGES, ...GUEST_PAGES],
   mcpAppSandboxOrigin: SANDBOX,
@@ -47,7 +47,7 @@ const STABLE_ORIGIN = `https://${KEY}.mcp-apps.example.test:8443`
 /**
  * A built app with a shell, the installable files, the sandbox page and its
  * script, and a build id, whose operator file names origins of its own; its
- * lanes have `ORIGINS` with what `overrides` names, by default no stable
+ * listeners have `ORIGINS` with what `overrides` names, by default no stable
  * origins.
  */
 async function builtApp(overrides: Partial<DeploymentOrigins> = {}) {
@@ -91,7 +91,7 @@ async function builtApp(overrides: Partial<DeploymentOrigins> = {}) {
 
 type WebApp = (request: Request) => Promise<Response>
 
-/** A request to the app at `origin`, by default the operator lane's own. */
+/** A request to the app at `origin`, by default the operator listener's own. */
 const get = (app: WebApp, path: string, origin = OPERATOR_PAGES[0]) =>
   app(new Request(`${origin}${path}`))
 
@@ -103,7 +103,7 @@ const directives = (policy: string | null, name: string) =>
     .filter((directive) => directive.split(" ")[0] === name)
 
 describe("web server", () => {
-  it("serves each surface's runtime configuration with every lane's origins, the one sandbox origin, and the served build id", async () => {
+  it("serves each surface's runtime configuration with every listener's origins, the one sandbox origin, and the served build id", async () => {
     const { operator, guest } = await builtApp()
 
     const operatorConfig = await get(operator, "/runtime-config.json")
@@ -162,7 +162,7 @@ describe("web server", () => {
   )
 
   it.each(["operator", "guest"] as const)(
-    "serves the sandbox address from the %s listener: the page under the view's own policy, which every lane's pages may frame, its script, and nothing else",
+    "serves the sandbox address from the %s listener: the page under the view's own policy, which every listener's pages may frame, its script, and nothing else",
     async (surface) => {
       const app = (await builtApp())[surface]
       const sandbox = SANDBOX
@@ -171,7 +171,7 @@ describe("web server", () => {
         csp: { connectDomains: ["https://api.example.test"] },
       })
       // A view reads its files through its page, so a file a query names,
-      // even on a lane's origin, is no source of the policy, and cannot end
+      // even on a listener's origin, is no source of the policy, and cannot end
       // it and widen who may frame it.
       const file = new URLSearchParams({
         file: `${GUEST_PAGES[0]}/report; frame-ancestors *`,
@@ -270,7 +270,7 @@ describe("web server", () => {
     }
   )
 
-  it("serves neither sandbox file on a lane's own addresses, however its path is spelled, nor any path naming one, but serves a file named only like them", async () => {
+  it("serves neither sandbox file on a listener's own addresses, however its path is spelled, nor any path naming one, but serves a file named only like them", async () => {
     const { guest, operator, root } = await builtApp()
 
     for (const [app, pages] of [
@@ -296,7 +296,7 @@ describe("web server", () => {
         ])
           expect((await get(app, path, origin)).status).toBe(404)
 
-    // A chunk built from the sandbox's shared module is the lane's own.
+    // A chunk built from the sandbox's shared module is the listener's own.
     await mkdir(join(root, "assets"))
     await writeFile(join(root, "assets", "mcp-app-sandbox-abc123.js"), "chunk")
     const chunk = await get(operator, "/assets/mcp-app-sandbox-abc123.js")
@@ -328,21 +328,24 @@ describe("web server", () => {
 describe("web server settings", () => {
   const OPERATOR_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
   const GUEST_ORIGINS = ["http://localhost:3001", "http://127.0.0.1:3001"]
-  const LANES = [...OPERATOR_ORIGINS, ...GUEST_ORIGINS]
-  /** The operator's loopback origins and sandbox, as Compose defaults them. */
-  const OPERATOR_LANE = {
+  const PAGE_ORIGINS = [...OPERATOR_ORIGINS, ...GUEST_ORIGINS]
+  /** The operator's loopback origins and a loopback sandbox on its own port. */
+  const OPERATOR_LISTENER = {
     AOS_UI_PUBLIC_ORIGIN: OPERATOR_ORIGINS.join(","),
     AOS_UI_MCP_APP_SANDBOX_ORIGIN: "http://sandbox.localhost:3002",
   }
-  /** Both lanes' loopback origins, as a harness overlay defaults them. */
-  const BOTH_LANES = { ...OPERATOR_LANE, AOS_UI_PUBLIC_ORIGIN: LANES.join(",") }
+  /** Both listeners' loopback origins. */
+  const BOTH_LISTENERS = {
+    ...OPERATOR_LISTENER,
+    AOS_UI_PUBLIC_ORIGIN: PAGE_ORIGINS.join(","),
+  }
   const env =
     (values: Record<string, string | undefined>) =>
     (name: string): string | undefined =>
       values[name]
 
   it("listens on loopback, and adds the guest surface only when its port is set, both on every origin the one list names", () => {
-    const operator = readWebServerConfig(env(OPERATOR_LANE))
+    const operator = readWebServerConfig(env(OPERATOR_LISTENER))
     expect(operator.listeners).toEqual([
       { surface: "operator", host: "127.0.0.1", port: 3000 },
     ])
@@ -351,16 +354,16 @@ describe("web server settings", () => {
       mcpAppSandboxOrigin: "http://sandbox.localhost:3002",
     })
     const both = readWebServerConfig(
-      env({ ...BOTH_LANES, AOS_UI_GUEST_WEB_PORT: "3001" })
+      env({ ...BOTH_LISTENERS, AOS_UI_GUEST_WEB_PORT: "3001" })
     )
     expect(both.listeners).toEqual([
       { surface: "operator", host: "127.0.0.1", port: 3000 },
       { surface: "guest", host: "127.0.0.1", port: 3001 },
     ])
-    expect(both.origins.publicOrigins).toEqual(LANES)
+    expect(both.origins.publicOrigins).toEqual(PAGE_ORIGINS)
   })
 
-  it("leaves the guest surface off when its port is empty, as the operator-only overlay leaves it", () => {
+  it("leaves the guest surface off when its port is empty", () => {
     const config = readWebServerConfig(
       env({
         AOS_UI_PUBLIC_ORIGIN: "https://aos.example.test",
@@ -377,7 +380,7 @@ describe("web server settings", () => {
     startWebServer(
       readWebServerConfig(
         env({
-          ...BOTH_LANES,
+          ...BOTH_LISTENERS,
           AOS_UI_GUEST_WEB_PORT: "3001",
           AOS_UI_STATIC_ROOT: root,
           AOS_UI_RUNTIME_CONFIG_FILE: runtimeConfigFile,
@@ -395,7 +398,7 @@ describe("web server settings", () => {
       // surface's views report their policy for.
       const config = await get(app, "/runtime-config.json")
       expect(await config.json()).toMatchObject({
-        publicOrigins: LANES,
+        publicOrigins: PAGE_ORIGINS,
         mcpAppSandboxOrigin: "http://sandbox.localhost:3002",
       })
       const page = await get(
@@ -408,7 +411,7 @@ describe("web server settings", () => {
           page.headers.get("content-security-policy"),
           "frame-ancestors"
         )
-      ).toEqual([`frame-ancestors ${LANES.join(" ")}`])
+      ).toEqual([`frame-ancestors ${PAGE_ORIGINS.join(" ")}`])
     }
   })
 
@@ -546,11 +549,11 @@ describe("web server settings", () => {
     ],
   ])("refuses %o", (values, message) => {
     expect(() =>
-      readWebServerConfig(env({ ...OPERATOR_LANE, ...values }))
+      readWebServerConfig(env({ ...OPERATOR_LISTENER, ...values }))
     ).toThrow(message)
   })
 
-  it("reads an https lane whose sandbox is the lane's name on another port", () => {
+  it("reads an https page origin whose sandbox is its name on another port", () => {
     expect(
       readWebServerConfig(
         env({
@@ -584,9 +587,9 @@ describe("web server settings", () => {
       "https://*.mcp-apps.example.test",
     ],
     [
-      "below localhost beside loopback lanes",
+      "below localhost beside loopback page origins",
       {
-        ...OPERATOR_LANE,
+        ...OPERATOR_LISTENER,
         AOS_UI_MCP_APP_STABLE_ORIGINS: "http://*.mcp-apps.localhost:3000",
       },
       "http://*.mcp-apps.localhost:3000",
@@ -594,14 +597,14 @@ describe("web server settings", () => {
     [
       "at the sandbox's own name, on another port",
       {
-        ...OPERATOR_LANE,
+        ...OPERATOR_LISTENER,
         AOS_UI_MCP_APP_STABLE_ORIGINS: "http://*.sandbox.localhost:3005",
       },
       "http://*.sandbox.localhost:3005",
     ],
     [
-      "unset as empty, as Compose leaves it",
-      { ...OPERATOR_LANE, AOS_UI_MCP_APP_STABLE_ORIGINS: "" },
+      "unset as empty, as an environment file may leave it",
+      { ...OPERATOR_LISTENER, AOS_UI_MCP_APP_STABLE_ORIGINS: "" },
       undefined,
     ],
   ])("reads the stable origins %s", (_label, values, stable) => {
@@ -628,7 +631,7 @@ describe("web server settings", () => {
       200,
     ],
   ] as const)(
-    "with the stable origins %s, every listener reports them over any its file names, and serves a stable host as one or as a lane's",
+    "with the stable origins %s, every listener reports them over any its file names, and serves a stable host as one or as a listener's",
     async (_label, stable, reported, sandboxPage, shell) => {
       const { root, runtimeConfigFile } = await builtApp()
       await writeFile(
@@ -642,7 +645,7 @@ describe("web server settings", () => {
       startWebServer(
         readWebServerConfig(
           env({
-            ...BOTH_LANES,
+            ...BOTH_LISTENERS,
             AOS_UI_GUEST_WEB_PORT: "3001",
             AOS_UI_MCP_APP_STABLE_ORIGINS: stable,
             AOS_UI_STATIC_ROOT: root,
@@ -672,7 +675,7 @@ describe("web server settings", () => {
     expect(
       readWebServerConfig(
         env({
-          ...OPERATOR_LANE,
+          ...OPERATOR_LISTENER,
           AOS_UI_WEB_HOST: "0.0.0.0",
           AOS_UI_WEB_EXPOSURE: "private-container",
         })

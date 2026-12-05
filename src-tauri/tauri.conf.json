@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "AOS",
         "width": 1280,
         "height": 860,
@@ -48,12 +49,12 @@
       "lproj/he.lproj/InfoPlist.strings": "he.lproj/InfoPlist.strings"
     },
     "macOS": {
-      "minimumSystemVersion": "13.0",
+      "minimumSystemVersion": "14.0",
       "hardenedRuntime": true,
       "entitlements": "Entitlements.macos.plist"
     },
     "iOS": {
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "17.0"
     }
   },
   "plugins": {

@@ -6,9 +6,9 @@ Start with the symptom you see. AOS fails closed when runtime configuration or p
 
 1. Open `/runtime-config.json` in the same browser origin.
 2. Confirm it is valid JSON and uses exactly one shape from the [configuration reference](configuration.md).
-   The default `deploy/runtime-config.fixture.json` is `{"mode":"fixture"}`; the file `{}`
-   and the default Compose value both fail the strict schema and produce an unavailable state.
-   Every production recipe must set `AOS_UI_RUNTIME_CONFIG_FILE`.
+   Fixture mode is `{"mode":"fixture"}` and every other deployment `{"mode":"aos"}`;
+   the file `{}` fails the strict schema and produces an unavailable state.
+   Every production deployment must set `AOS_UI_RUNTIME_CONFIG_FILE`.
 3. Remove unknown fields and credentials.
 4. Provider-specific server adapters are not browser runtime modes; confirm the
    harness-gw gateway is configured and reachable on the same origin at
@@ -20,26 +20,26 @@ If Vite is using environment-derived configuration, restart it after changing va
 
 ## Check each service
 
-Under Compose, check the three layers from the outside in:
+Check the two programs from the outside in, on their default ports:
 
 ```bash
-docker compose ps                                   # every service healthy
-curl --fail --silent http://127.0.0.1:3000/healthz  # Caddy, then the web server
+curl --fail --silent http://127.0.0.1:3000/healthz  # the web server
 curl --fail --silent http://127.0.0.1:3000/runtime-config.json
-curl --fail --silent http://127.0.0.1:3000/api/v1/healthz  # the gateway
+curl --fail --silent http://127.0.0.1:4100/api/v1/healthz  # the gateway's direct port
 ```
 
-`/healthz` on the operator lane is answered by the AOS web server through
-Caddy; `/api/v1/healthz` and `/api/v1/readyz` are the gateway's, operator lane
-only. Read each service's log with `docker compose logs caddy`, `web`, or
-`gateway`. Caddy keeps no access log, because a file address carries its pass
-in the query.
+`/healthz` is the AOS web server's; `/api/v1/healthz` and `/api/v1/readyz` are
+the gateway's, on the operator listener only. Each answers on its own port;
+through your own reverse proxy or the tailnet path the same paths answer on
+one origin. Read each program's log wherever you run it. Keep any access log in your own
+reverse proxy free of query strings, because a file address carries its file
+access token in the query.
 
 | Response | Where it comes from |
 | --- | --- |
-| `421 Misdirected Request` | Caddy: the request's `Host` is not `127.0.0.1`, `localhost`, or the lane's `AOS_UI_PUBLIC_HOST` / `AOS_UI_GUEST_PUBLIC_HOST`. Set the name the browser uses. On the sandbox site, the `Host` is neither the sandbox address nor a stable host; a sandbox or stable host sent to a lane's port gets 421 too, so route it to the sandbox site. |
-| `502 Bad Gateway` | Caddy cannot reach the web server or gateway lane. Under `compose.dev.yaml`, the guest site reaches the `web-guest` service, so check that it is running. On the guest lane's `/api/v1` with no gateway guest listener, add `deploy/compose.operator-only.yaml`; see [Run without the guest lane](deployment.md#run-without-the-guest-lane). |
-| `404` on an `/api` path | The web server answers no `/api` path, and the gateway answers nothing outside `/api/v1`; operator-only gateway routes such as invitations and push answer 404 on the guest lane. |
+| `421 Misdirected Request` | The gateway: the request's `Host` is not one of the listener's origins or exactly `localhost`, `127.0.0.1`, or `[::1]`. List the origin the browser uses in the gateway configuration, and keep your reverse proxy from rewriting `Host`. |
+| `502 Bad Gateway` | Your reverse proxy cannot reach the web server or the gateway port it targets. On the guest `/api/v1` with no gateway guest listener, turn the web server's guest listener off too; see [Run without the guest listener](deployment.md#run-without-the-guest-listener). |
+| `404` on an `/api` path | The web server answers no `/api` path, and the gateway answers nothing outside `/api/v1`; operator-only gateway routes such as invitations and push answer 404 on the guest listener. A request for `/api/v1` sent to the web port, not the gateway's, gets 404 too: route `/api/v1` to the gateway. |
 | `405` | The web server accepts only GET and HEAD. |
 | `503` on `/runtime-config.json` | The web server cannot read its `AOS_UI_RUNTIME_CONFIG_FILE`, or the file is not a JSON object. |
 
@@ -73,7 +73,7 @@ regains focus. When the `buildId` there, which the web server reads from the
 served `dist/build-id`, differs from the build the tab runs, the tab reloads
 once; a `sessionStorage` entry prevents a reload loop. A tab that keeps the
 old build after a deploy means `/runtime-config.json` is cached by something in
-front of Caddy or still reports the old build.
+front of the web server or still reports the old build.
 
 ## A connection ends with a version error
 
@@ -92,16 +92,16 @@ Secret files must be regular non-symlinked files, owner-only (`chmod 600`), non-
 `healthz` is liveness only and always returns 200; its body reports
 `status: "degraded"` while the native link is lost, and the gateway keeps
 serving. Resolve the runtime connectivity problem first; `readyz` becomes 200
-once the runtime reports ready. Both are on the operator lane only.
+once the runtime reports ready. Both are on the operator listener only.
 
 ## Hermes authentication fails
 
 The gateway authenticates to Hermes with a server token from a private secret
-file (`HARNESS_GW_HERMES_TOKEN_FILE` under Compose). When Hermes refuses it,
+file (`runtime.tokenFile`). When Hermes refuses it,
 AOS reports that the workspace could not be loaded because the provider refused
 AOS's sign-in, and the gateway's `/api/v1/healthz` names the lost link's
 failure `runtime_authentication_required`. Verify the file exists, is
-owner-only, is readable by the gateway's user (`AOS_UI_HOST_UID`), and contains
+owner-only, is readable by the user the gateway runs as, and contains
 the current Hermes token, the same one provisioned to the Hermes gateway as
 `HERMES_DASHBOARD_SESSION_TOKEN`. The Hermes gateway accepts the token only
 while its sign-in gate is on, which needs a non-loopback `webapp.public_url`;
@@ -111,11 +111,11 @@ Hermes cookies or credentials.
 
 ## Hermes HTTP works but live updates fail
 
-- Confirm any reverse proxy in front of Caddy forwards WebSocket upgrades on
+- Confirm any reverse proxy in front of the gateway forwards WebSocket upgrades on
   `/api/v1/acp`, keeps buffering disabled for `/api/v1`, and passes the
   browser's `Origin` unchanged.
-- Verify the gateway config's Hermes base URL is reachable from the gateway
-  container; it is never a browser-facing URL.
+- Verify the gateway config's Hermes base URL is reachable from the gateway;
+  it is never a browser-facing URL.
 - Check that `runtime.baseUrl` names the Hermes gateway's Webapp listener
   (`hermes gateway run`). The gateway refuses a standalone dashboard
   (`hermes dashboard`, `hermes serve`), and the runtime then reports itself
@@ -123,20 +123,13 @@ Hermes cookies or credentials.
 
 AOS reconnects to the native Session without submitting a prompt, keeping the conversation on screen under a "Reconnecting to AOS…" notice until the Session rejoins. Recovery and auto-continue policy remain Hermes settings.
 
-## Caddy does not start
-
-`module name 'host': module value cannot be null` in Caddy's log means `AOS_UI_PUBLIC_HOST` or
-`AOS_UI_GUEST_PUBLIC_HOST` is set but empty in an environment that bypasses
-Compose, which maps an empty value to `localhost`. Unset the variable or give
-it a name.
-
 ## A published port hangs, or a container cannot reach the host
 
 On a host using a Tailscale exit node or a similar VPN client, a policy routing
 table (52 for Tailscale) sends Docker's bridge ranges, such as
 `172.16.0.0/12`, to the VPN interface. `ip route show table all | grep
-172.` lists such routes. Run the [host-networking shape](deployment.md#host-networking),
-or add an `ip rule` with a higher priority than the VPN's that looks up the
+172.` lists such routes. Run the containers on the host's network, or add an
+`ip rule` with a higher priority than the VPN's that looks up the
 `main` table for the Docker bridge subnets.
 
 If the host's default route is a VPN exit node, replies to connections arriving
@@ -146,7 +139,7 @@ source routing rule, such as
 
 ## The gateway container cannot reach Hermes
 
-A host service bound only to `127.0.0.1` is not reachable through Docker's host gateway, and Hermes' `Host` check rejects `host.docker.internal`, so a bridged gateway cannot use that name for a Hermes on the host. Run the host-networking shape, adding `-f deploy/compose.host.yaml` after the harness overlay, with the gateway's listeners and `runtime.baseUrl` on `127.0.0.1`; see [Deployment](deployment.md#host-networking). Otherwise bind Hermes to a trusted interface the bridge can reach under a `Host` name Hermes accepts, and update the private gateway config's `runtime.baseUrl`.
+A host service bound only to `127.0.0.1` is not reachable through Docker's host gateway, and Hermes' `Host` check rejects `host.docker.internal`, so a bridged gateway cannot use that name for a Hermes on the host. Run the gateway on the host's network, with its listeners and `runtime.baseUrl` on `127.0.0.1`. Otherwise bind Hermes to a trusted interface the bridge can reach under a `Host` name Hermes accepts, and update the private gateway config's `runtime.baseUrl`.
 
 From the gateway container, verify the configured host and port resolve and
 accept connections. The browser reaches only the same-origin `/api/v1` path.
@@ -157,9 +150,10 @@ accept connections. The browser reaches only the same-origin `/api/v1` path.
 - Verify the private `runtime.baseUrl` is a reachable WebSocket URL and its
   device identity/token files are present, owner-only, and readable by the
   gateway. Do not place either credential in browser configuration.
-- With `compose.openclaw.yaml`, `host.docker.internal` reaches Docker's host
-  gateway. A native Gateway bound only to host loopback may not be reachable;
-  use a trusted container-reachable address instead.
+- From a gateway container, `host.docker.internal` reaches Docker's host
+  gateway only when the container maps it. A native Gateway bound only to host
+  loopback may not be reachable; use a trusted container-reachable address
+  instead.
 - Pairing or policy-negotiation errors are OpenClaw or gateway configuration errors.
   A missing Todo, Activity, edit/regenerate, steering, voice, or read-state
   control is an explicit capability limit.
@@ -174,9 +168,8 @@ accept connections. The browser reaches only the same-origin `/api/v1` path.
 - Verify the private `runtime.baseUrl`, absolute `runtime.directory`,
   `runtime.username`, and owner-only `runtime.passwordFile` match the running
   OpenCode server.
-- From the gateway container, use the Compose service address (`opencode:4096`),
-  not a browser-facing URL. For an independently operated server, ensure its
-  address is reachable from the gateway process.
+- Use an address the gateway process can reach, such as a container name on a
+  shared network (`opencode:4096`), never a browser-facing URL.
 - A missing Activity, context meter, voice, edit/regenerate, or steering
   control is an explicit OpenCode capability limit, not a connection failure.
 
@@ -200,16 +193,14 @@ Voice requires either the relevant native runtime STT/TTS configuration or a `vo
 ## The tools MCP server is not connected
 
 - Check the server itself: `curl --fail http://127.0.0.1:4110/health` should
-  print `ok`. Under Compose, `docker compose ps tools-mcp` should report it
-  healthy; `AOS_UI_TOOLS_MCP_PORT` changes its host port.
+  print `ok`.
 - The server listens on loopback. A harness on the same host registers
-  `http://127.0.0.1:4110/mcp`; the Compose OpenCode service uses
-  `http://tools-mcp:4110/mcp`. A harness in another container or on another
-  host cannot reach host loopback.
+  `http://127.0.0.1:4110/mcp`. A harness in another container or on another
+  host cannot reach host loopback; it registers an address it can reach.
 - Tools run but charts, maps, and stats show as text on Hermes or OpenCode: the
-  gateway cannot reach the URL the harness registered. A gateway in a container
-  needs `mcpApps.fallback.servers.aos-ui.url: http://tools-mcp:4110/mcp` in its
-  configuration, as harness-gw's Hermes example sets.
+  gateway cannot reach the URL the harness registered. A gateway that does not
+  share the harness's loopback needs `mcpApps.fallback.servers.aos-ui.url` set
+  to an address it can reach, as harness-gw's Hermes example sets.
 - Hermes: `hermes -p PROFILE mcp test aos-ui` reports whether the profile's
   `mcp_servers.aos-ui` entry connects. Confirm the entry is in that profile's
   own `config.yaml`, not another profile's.
@@ -239,9 +230,10 @@ The workspace's own origin is not in the `publicOrigins` list, or it equals
 the sandbox origin. This happens when:
 
 - `AOS_UI_PUBLIC_ORIGIN` does not list the exact origin the browser used to
-  open the page, on the operator or the guest lane. Check that the value is a
-  comma-separated list of exact origins (`https://agents.example`, not
-  `https://agents.example/`) naming every lane's addresses, and that the
+  open the page, on the operator or the guest listener, a tailnet origin such
+  as `https://aos.tail1234.ts.net` included. Check that the value is a
+  comma-separated list of exact origins (`https://agents.example.com`, not
+  `https://agents.example.com/`) naming every listener's addresses, and that the
   browser's address bar shows one of them. The workspace opened at the sandbox
   origin itself shows the same message.
 - The `/runtime-config.json` response is missing `publicOrigins` or
@@ -252,20 +244,21 @@ the sandbox origin. This happens when:
 **The sandbox page does not load.** The sandbox address is unreachable, or the
 proxy is misrouting it. Verify:
 
-1. The sandbox address is routed to Caddy's sandbox site, or to the web server
-   itself, not to a lane's port or the gateway.
-   `curl -I https://mcp-apps.example.com/api/v1/healthz` must return 404, not
-   200, 421, or a gateway response.
-2. The reverse proxy keeps the original `Host` header. The web server and Caddy
-   both identify the sandbox by host and port; a proxy that rewrites `Host`
-   makes them treat the request as a lane request, which returns 404 for the
-   sandbox page.
+1. The sandbox address is routed to the web server's operator listener, not to
+   the gateway. `curl -I https://mcp-apps.example.com/api/v1/healthz` must
+   return 404, not 200, 421, or a gateway response.
+2. The reverse proxy keeps the original `Host` header. The web server
+   identifies the sandbox by host and port; a proxy that rewrites `Host` makes
+   it treat the request as a page request, which returns 404 for the sandbox
+   page.
 3. The sandbox name resolves to the right address and has a valid TLS
    certificate; see [DNS and certificate](deployment.md#dns-and-certificate).
-4. Guests can reach it. One sandbox serves both lanes, so when views fail for
-   guests alone, the sandbox address is missing from their route: a guest lane
-   behind a tunnel needs the sandbox name in that tunnel too, sent to the
-   sandbox site. When the sandbox is reachable only through that public route,
+4. Every path that loads pages can reach it. One sandbox serves both
+   listeners, so when views fail for guests alone, the sandbox address is
+   missing from their route: guests behind a tunnel need the sandbox name in
+   that tunnel too, sent to the web server's operator listener. A `ts.net:8443` sandbox serves
+   only clients on the tailnet; see
+   [Origins with a tailnet path](configuration.md#origins-with-a-tailnet-path). When the sandbox is reachable only through that public route,
    the operator's views stop showing while the route is down too.
 
 **421 from the gateway for a non-browser caller.** The gateway answers 421 for
@@ -277,12 +270,9 @@ only `https:` origins, or `http:` on an exact loopback host, so
 such as `aos-invite-link`, must either:
 
 - from a container, use an `https:` name the gateway's listener lists, such as
-  the lane's own `https://agents.example`; or
-- run under [host networking](deployment.md#host-networking) and use
-  `http://127.0.0.1:4100`.
-
-Under bridged Compose the gateway's port 4100 is not published to the host
-either, so `http://127.0.0.1:4100` reaches nothing there.
+  the operator listener's own `https://agents.example.com`; or
+- share the gateway's loopback (the same host network) and use
+  `http://127.0.0.1:4100`, the operator listener's direct port.
 
 ## A view loads from the shared sandbox instead of its stable origin
 
@@ -296,31 +286,30 @@ dialed. Check the gateway log for `mcp_app.domain.dropped`:
 | `malformed` | The declared value is not a valid lowercase host name                     | Confirm the tools server starts without error and declares a domain; check `AOS_UI_MCP_APP_STABLE_ORIGINS` |
 
 The log carries the server name but never the URL. The most common mismatch is
-`AOS_UI_TOOLS_MCP_URL` naming a different URL than `mcpApps.fallback.servers.aos-ui.url` in the gateway configuration. Under the Hermes overlay both default to `http://tools-mcp:4110/mcp`. The OpenCode overlay sets no override: the gateway dials the URL OpenCode registers, also `http://tools-mcp:4110/mcp`. Under host networking both default to `http://127.0.0.1:4110/mcp`.
+`AOS_UI_TOOLS_MCP_URL` naming a different URL than `mcpApps.fallback.servers.aos-ui.url` in the gateway configuration. With no override, the gateway dials the URL the harness registered, such as `http://127.0.0.1:4110/mcp`; set `AOS_UI_TOOLS_MCP_URL` to the same URL.
 
-## A stable host returns 421 or 404
+## A stable host returns 404
 
 A request for an exact stable host, such as `<32hexkey>.mcp-apps.example.com`,
-returns **421** through Caddy when `AOS_UI_MCP_APP_STABLE_ORIGINS` is not set:
-the sandbox site's `@stable` matcher never fires, so the host falls through to
-its closing 421. The web server returns **404** directly (past Caddy) for any
-host at or below the domain that is neither the sandbox address nor exactly a
-stable host on the wildcard's port; this is intentional.
+returns **404** for the sandbox page when `AOS_UI_MCP_APP_STABLE_ORIGINS` is
+not set, since the web server then takes the host for a page's. It also
+returns 404 for any host at or below the domain that is neither the sandbox
+address nor exactly a stable host on the wildcard's port; this is intentional.
 
 Other causes of a stable host not loading:
 
-- **Near-miss host through Caddy** (wrong label length, non-hex label, extra
-  label, wrong port): also gets the sandbox site's 421.
-- **Sent to a lane's port**: a lane site gives every stable host 421; route
-  them to the sandbox site.
+- **Near-miss host** (wrong label length, non-hex label, extra label, wrong
+  port): also gets 404.
+- **Sent to the gateway**: the gateway gives every stable host 421; route them
+  to the web server's operator listener.
 - **DNS not resolving**: the wildcard `*.mcp-apps.example.com` DNS record does
-  not point to the Caddy host.
+  not point to the host your reverse proxy runs on.
 - **TLS not valid**: the certificate does not cover `*.mcp-apps.example.com`;
   behind Cloudflare's proxy or tunnel, the free edge certificate does not. See
   [DNS and certificate](deployment.md#dns-and-certificate).
 
-Check that `AOS_UI_MCP_APP_STABLE_ORIGINS` is set in the environment Compose
-reads (`.env` or the system environment) and that DNS and TLS are in place for
+Check that `AOS_UI_MCP_APP_STABLE_ORIGINS` is set in the web server's
+environment and that DNS and TLS are in place for
 the wildcard domain.
 
 ## The web server refuses to start with `AOS_UI_MCP_APP_STABLE_ORIGINS`
@@ -328,9 +317,9 @@ the wildcard domain.
 The web server logs the setting name and the reason it refused it. Common causes:
 
 - **Not a wildcard origin.** The value must be `<scheme>://*.<domain>[:port]`; omitting `*.` is the most frequent mistake.
-- **A lane host is at or below `<domain>`, or the sandbox host is below it.** For example, if `AOS_UI_PUBLIC_ORIGIN` is `https://agents.example` and `AOS_UI_MCP_APP_STABLE_ORIGINS` is `https://*.agents.example`, the lane origin `agents.example` is at `<domain>`. Choose a domain that no lane host is at or below, such as `https://*.mcp-apps.example.com`. The sandbox may be that domain itself, `https://mcp-apps.example.com`, but not a name below it.
-- **`http:` wildcard under an `https:` lane.** The wildcard must be `https:` when any lane is.
-- **Loopback mismatch.** The wildcard must be loopback exactly when the lanes are, and a loopback value must be a name below `localhost`, such as `http://*.mcp-apps.localhost:3002` on the Compose sandbox site's port.
+- **A page host is at or below `<domain>`, or the sandbox host is below it.** For example, if `AOS_UI_PUBLIC_ORIGIN` is `https://agents.example.com` and `AOS_UI_MCP_APP_STABLE_ORIGINS` is `https://*.agents.example.com`, the page origin `agents.example.com` is at `<domain>`. Choose a domain that no page host is at or below, such as `https://*.mcp-apps.example.com`. The sandbox may be that domain itself, `https://mcp-apps.example.com`, but not a name below it.
+- **`http:` wildcard under an `https:` page.** The wildcard must be `https:` when any page is.
+- **Loopback mismatch.** The wildcard must be loopback exactly when the page origins are, and a loopback value must be a name below `localhost`, such as `http://*.mcp-apps.localhost:3000` on the sandbox's port.
 
 ## A published Artifact cannot load
 
@@ -362,7 +351,7 @@ harness-gw's `src/routes/app-files.ts`:
 | `runtime_status` | The runtime answered a status other than 200, 206, or 416 |
 | `failed`         | The read failed for another reason                        |
 
-A 401 response means a bad or expired pass, or a guest without a valid login.
+A 401 response means a bad or expired token, or a guest without a valid login.
 A 429 response means the file route's own rate limit was hit.
 
 Once the gateway has returned addresses, the `aos-ui` tools server reads the file
@@ -371,7 +360,7 @@ own stderr as `aos-ui: the file read at <path> failed: <reason>`. The card shows
 
 | Card message              | `reason` | Meaning                                                                             |
 | ------------------------- | -------- | ----------------------------------------------------------------------------------- |
-| "Can't reach this file."  | `unreachable` | The file route answered neither 2xx nor 403 (an expired pass's 401, a missing file's 404, 429, 5xx), gave no answer within 30 s, or the server already had 32 reads waiting for its 4 at a time, or one waited 30 s |
+| "Can't reach this file."  | `unreachable` | The file route answered neither 2xx nor 403 (an expired token's 401, a missing file's 404, 429, 5xx), gave no answer within 30 s, or the server already had 32 reads waiting for its 4 at a time, or one waited 30 s |
 | "Showing this file isn't allowed." | `denied` | The file route answered 403                                             |
 | "This file is too large to preview." | `tooLarge` | The file exceeds 64 MiB, or its kind's own preview limit (25 MiB for HTML or a Word document, 10 MiB for a spreadsheet, 2 MiB for text) |
 | "Preview isn't available here." | `unavailable` | The gateway could not forward the read (OpenClaw, no server or viewer, no answer) |
@@ -424,7 +413,7 @@ AOS validates Agent and Session ownership before selecting a route. Refresh the 
 
 To trace a live ACP connection in any build, add `?debug=acp` to the page URL once for the tab. The tab then logs one line per owner state change and one per wire frame to the browser console. The flag is stored in `sessionStorage` for the rest of the tab session; opening a new tab clears it.
 
-Match browser log lines to gateway log lines by the `sessionId`, `turnId`, and `requestId` fields that appear in both. Raise the gateway log level to `debug` with `HARNESS_GW_LOG_LEVEL=debug` or `log.level: debug` in the private gateway configuration to see owner state changes on the server side. `debug` is never the production default.
+Match browser log lines to gateway log lines by the `sessionId`, `turnId`, and `requestId` fields that appear in both. Raise the gateway log level to `debug` with `log.level: debug` in the private gateway configuration, or its environment override (see harness-gw's [configuration reference](https://github.com/AlmogBaku/harness-gw/blob/main/docs/configuration.md#environment-variable-overrides)), to see owner state changes on the server side. `debug` is never the production default.
 
 ### Gateway log entries
 
@@ -439,7 +428,7 @@ Match browser log lines to gateway log lines by the `sessionId`, `turnId`, and `
 A refused `Origin` is answered 403 without a log line; see
 [A request returns 403 Forbidden](#a-request-returns-403-forbidden).
 
-**Folder refusal on `session/new` or `session/resume`:** the gateway returns
+**`session/new` or `session/resume` rejects the folder:** the gateway returns
 invalid params when `cwd` does not match the Agent's folder exactly, or
 unsupported when the Agent has no folder. Send an empty `cwd` or the folder the
 Session list row reports, or confirm the Agent's folder is configured in the

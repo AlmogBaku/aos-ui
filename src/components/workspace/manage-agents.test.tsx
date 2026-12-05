@@ -11,7 +11,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { en } from "@/lib/i18n/dictionaries/en"
 import { he } from "@/lib/i18n/dictionaries/he"
 import { FixtureWorkspace } from "@/runtime-adapters/fixture/fixture-workspace"
-import { ManageAgents } from "./manage-agents"
+import { ManageAgents, ManageAgentsList } from "./manage-agents"
 
 afterEach(cleanup)
 
@@ -31,7 +31,7 @@ it.each([
         muteEditable: false,
       }))
     )
-    renderCatalog(workspace, locale, { creatorAvailable: false })
+    renderDialog(workspace, locale, { creatorAvailable: false })
     await screen.findByText("Aster")
     for (const entry of catalog) {
       if (entry.summary.role === "creator") continue
@@ -165,7 +165,21 @@ it("hiding sends {visibility: hidden, avatar: null}; showing sends visible with 
   expect(shown).not.toContain(patch.avatar)
 })
 
-function renderCatalog(
+/** The Agent list on its own, as the dialog and the app's Settings mount it. */
+function renderCatalog(workspace = new FixtureWorkspace()) {
+  const onVisibilityChanged = vi.fn(async () => {})
+  const view = render(
+    <ManageAgentsList
+      workspace={workspace}
+      dictionary={en}
+      onVisibilityChanged={onVisibilityChanged}
+    />
+  )
+  return { onVisibilityChanged, unmount: view.unmount }
+}
+
+/** The Manage Agents dialog, open, with its creation hand-off. */
+function renderDialog(
   workspace = new FixtureWorkspace(),
   locale: "en" | "he" = "en",
   { creatorAvailable = true } = {}
@@ -173,7 +187,7 @@ function renderCatalog(
   const onVisibilityChanged = vi.fn(async () => {})
   const onNewAgent = vi.fn(async () => {})
   const onOpenChange = vi.fn()
-  const view = render(
+  render(
     <ManageAgents
       open
       onOpenChange={onOpenChange}
@@ -186,12 +200,7 @@ function renderCatalog(
       onActionError={vi.fn()}
     />
   )
-  return {
-    onVisibilityChanged,
-    onNewAgent,
-    onOpenChange,
-    unmount: view.unmount,
-  }
+  return { onVisibilityChanged, onNewAgent, onOpenChange }
 }
 
 it("does not reconcile a completed mutation after the workspace unmounts", async () => {
@@ -314,7 +323,7 @@ it("recovers catalog loading errors", async () => {
 
 it("supports Hebrew switch labels and keyboard toggling, then hands off creation", async () => {
   const user = userEvent.setup()
-  const { onVisibilityChanged, onNewAgent, onOpenChange } = renderCatalog(
+  const { onVisibilityChanged, onNewAgent, onOpenChange } = renderDialog(
     undefined,
     "he"
   )

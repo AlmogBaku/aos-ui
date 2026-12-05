@@ -1,3 +1,7 @@
+import {
+  announceNotificationPreferences,
+  onNotificationPreferencesAnnounced,
+} from "@/host"
 import { createBrowserId } from "@/lib/browser-id"
 
 import type { BrowserNotificationPort } from "./browser-port"
@@ -149,5 +153,38 @@ export function createActivityBrowserPlatform(): ActivityBrowserPlatform {
       return () => window.clearTimeout(timer)
     },
     focus: () => window.focus(),
+  }
+}
+
+/**
+ * The native app's windows are separate web views: neither hears the other's
+ * channel or storage writes, so the settings window also announces each
+ * message through the shell, and the workspace window listens for it. The
+ * settings window never leads delivery; it raises no alert of its own.
+ */
+export function createAppActivityPlatform(
+  role: "workspace" | "settings"
+): ActivityBrowserPlatform {
+  const base = createActivityBrowserPlatform()
+  if (role === "workspace")
+    return {
+      ...base,
+      subscribe(listener) {
+        const stopPeers = base.subscribe(listener)
+        const stopSettings = onNotificationPreferencesAnnounced(listener)
+        return () => {
+          stopPeers()
+          stopSettings()
+        }
+      },
+    }
+  return {
+    ...base,
+    send(value) {
+      base.send(value)
+      announceNotificationPreferences(value)
+    },
+    startLeadership: () => () => {},
+    isLeader: () => false,
   }
 }

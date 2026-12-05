@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tailscale-sign-out"
+description = "Enables the tailscale_sign_out command without any pre-configured scope."
+commands.allow = ["tailscale_sign_out"]
+
+[[permission]]
+identifier = "deny-tailscale-sign-out"
+description = "Denies the tailscale_sign_out command without any pre-configured scope."
+commands.deny = ["tailscale_sign_out"]

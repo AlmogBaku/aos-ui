@@ -1,0 +1,41 @@
+[Unit]
+Description=AOS private operator UI
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=@AOS_CHECKOUT@/.agents/skills/aos-deploy/compose
+EnvironmentFile=/etc/aos-ui/aos-ui.env
+# The Compose files live in the aos-deploy skill's compose/ directory, which
+# is also the project directory: every relative path inside them resolves
+# against it.
+# To enable Web Push (closed-app delivery), run setup-push.sh from that
+# directory first, then add -f @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose/compose.push.yaml
+# after the runtime overlay in all three Exec lines below.
+# Replace @AOS_HOST_NETWORK@ (before @AOS_CHECKOUT@) with nothing for the
+# bridged shape, or with -f @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose/compose.host.yaml
+# for host networking; OpenCode then also needs
+# -f @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose/compose.host.opencode.yaml after it.
+ExecStart=/usr/bin/docker compose --project-directory @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose \
+  -f @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose/compose.yaml \
+  -f @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose/compose.@AOS_RUNTIME@.yaml \
+  @AOS_HOST_NETWORK@ \
+  up --detach --build --remove-orphans --wait
+ExecStop=/usr/bin/docker compose --project-directory @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose \
+  -f @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose/compose.yaml \
+  -f @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose/compose.@AOS_RUNTIME@.yaml \
+  @AOS_HOST_NETWORK@ \
+  down
+ExecReload=/usr/bin/docker compose --project-directory @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose \
+  -f @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose/compose.yaml \
+  -f @AOS_CHECKOUT@/.agents/skills/aos-deploy/compose/compose.@AOS_RUNTIME@.yaml \
+  @AOS_HOST_NETWORK@ \
+  up --detach --build --remove-orphans --wait
+TimeoutStartSec=10min
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

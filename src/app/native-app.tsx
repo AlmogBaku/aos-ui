@@ -10,6 +10,7 @@ import {
   onThemeAnnounced,
   startAppHost,
   type AppHost,
+  type ConnectionMode,
   type ConnectError,
   type ConnectResult,
 } from "@/host"
@@ -20,10 +21,10 @@ import type { Dictionary } from "@/lib/i18n/dictionary"
 import type { ApplicationConfiguration } from "@shared/runtime-config"
 
 import { NativeScreen } from "./native-screen"
+import { Onboarding } from "./onboarding"
 import {
   LaunchFailureScreen,
   LaunchWaitingScreen,
-  ServerAddressScreen,
 } from "./server-address-screen"
 
 /**
@@ -38,7 +39,7 @@ const invalidConfig: ApplicationConfiguration = {
 
 /**
  * The runtime configuration the shell fetched from the deployment, as JSON
- * text. The app never shows the guest lane, so a guest configuration is no
+ * text. The app never shows the guest listener, so a guest configuration is no
  * configuration it can use.
  */
 async function appRuntimeConfiguration(
@@ -75,8 +76,8 @@ function launchStage(host: AppHost): AppStage | undefined {
 }
 
 /**
- * The app's start: the shell's status, then the server address screen while
- * no address is stored, the launch failure while the stored one did not
+ * The app's start: the shell's status, then onboarding while no address is
+ * stored, the launch failure while the stored one did not
  * answer, and `onReady` with the deployment's configuration once it did. No
  * request leaves for a relative URL: the shell fetched the configuration.
  */
@@ -121,9 +122,10 @@ export function NativeAppStart({
   const connected = (result: ConnectResult) => {
     void appRuntimeConfiguration(result.runtimeConfig).then(onReady)
   }
-  const connect = (address: string) =>
+  // A retry keeps the stored address's mode.
+  const connectIn = (mode: ConnectionMode) => (address: string) =>
     host
-      ? host.connect(address)
+      ? host.connect(address, mode)
       : Promise.reject(new Error("The app has not started"))
   const changeAddress = () => {
     if (!host) return
@@ -141,13 +143,13 @@ export function NativeAppStart({
   return (
     <ThemeProvider>
       <DocumentLocale locale={locale} />
-      {stage.stage === "starting" ? (
+      {stage.stage === "starting" || (stage.stage === "address" && !host) ? (
         <LaunchWaitingScreen locale={locale} dictionary={dictionary} />
-      ) : stage.stage === "address" ? (
-        <ServerAddressScreen
+      ) : stage.stage === "address" && host ? (
+        <Onboarding
           locale={locale}
           dictionary={dictionary}
-          connect={connect}
+          host={host}
           onConnected={connected}
         />
       ) : stage.stage === "launch-failed" ? (
@@ -156,7 +158,7 @@ export function NativeAppStart({
           dictionary={dictionary}
           origin={stage.origin}
           error={stage.error}
-          connect={connect}
+          connect={connectIn(host?.mode() ?? "address")}
           onConnected={connected}
           onChangeAddress={changeAddress}
         />

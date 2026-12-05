@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useReducer } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -157,7 +158,6 @@ const defaultProps = (): MobileNavigatorProps => ({
   onRemoveOpenSession: vi.fn(),
   onNewAgent: vi.fn(),
   onManageAgents: vi.fn(),
-  onPreferences: vi.fn(),
   onAgentDetails: vi.fn(),
   renderAgentIcon: (agent) => <span aria-hidden="true">{agent.name[0]}</span>,
 })
@@ -479,6 +479,44 @@ describe("MobileNavigator", () => {
     fireEvent.click(screen.getByRole("button", { name: "New Session" }))
     expect(props.onCreateSession).toHaveBeenCalledWith("agent-a")
     expect(props.onStateChange).toHaveBeenCalledWith({ type: "DISMISS" })
+  })
+
+  it("opens the app's Settings as its own destination, and goes back to Agents", async () => {
+    const user = userEvent.setup()
+    function Navigator() {
+      const [state, dispatch] = useReducer(mobileNavigatorReducer, {
+        view: "agents",
+      })
+      return (
+        <MobileNavigator
+          {...defaultProps()}
+          state={state}
+          onStateChange={dispatch}
+          settings={<p>App settings</p>}
+        />
+      )
+    }
+    render(<Navigator />)
+
+    await user.click(screen.getByRole("button", { name: "Settings" }))
+    expect(screen.getByRole("heading", { name: "Settings" })).toHaveFocus()
+    expect(screen.getByText("App settings")).toBeVisible()
+    expect(screen.queryByRole("navigation", { name: "Agents" })).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Back to Agents" }))
+    expect(screen.getByRole("navigation", { name: "Agents" })).toBeVisible()
+    expect(screen.queryByText("App settings")).toBeNull()
+  })
+
+  it("keeps the browser's preferences in the footer where there is no app Settings", () => {
+    render(
+      <MobileNavigator
+        {...defaultProps()}
+        preferences={<button type="button">Theme</button>}
+      />
+    )
+    expect(screen.getByRole("button", { name: "Theme" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
   })
 
   it("uses RTL direction and exposes the navigation actions", () => {

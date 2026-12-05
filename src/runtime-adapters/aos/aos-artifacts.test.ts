@@ -76,7 +76,7 @@ describe("AOS artifact resolver", () => {
     ).rejects.toBeInstanceOf(HgwClientError)
   })
 
-  describe("reading a linked artifact through the lane's own client", () => {
+  describe("reading a linked artifact through the listener's own client", () => {
     /** What the Session projector makes of an `artifact://art-1` link. */
     const linked = {
       id: "art-1",

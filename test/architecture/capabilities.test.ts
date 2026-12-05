@@ -27,10 +27,26 @@ const GRANTED: Record<string, { windows: string[]; permissions: unknown[] }> = {
       "allow-save-file",
       "allow-update-check",
       "allow-update-install",
+      "allow-tailscale-start",
+      "allow-tailscale-status",
+      "allow-tailscale-device-servers",
+      "allow-tailscale-sign-out",
       "deep-link:allow-get-current",
+      "notifications:allow-is-permission-granted",
+      "notifications:allow-request-permission",
+      "notifications:allow-register-for-push-notifications",
+      "notifications:allow-set-click-listener-active",
+      "notifications:allow-register-listener",
+      "notifications:allow-remove-listener",
       {
         identifier: "opener:allow-open-url",
-        allow: [{ url: "https://*" }],
+        allow: [
+          { url: "https://*" },
+          {
+            url: "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+          },
+          { url: "app-settings:" },
+        ],
       },
     ],
   },
@@ -39,10 +55,24 @@ const GRANTED: Record<string, { windows: string[]; permissions: unknown[] }> = {
     permissions: [
       "allow-shell-status",
       "allow-forget-address",
+      "allow-tailscale-sign-out",
+      "allow-socket-open",
+      "allow-socket-send",
+      "allow-socket-close",
       "allow-update-check",
       "allow-update-install",
       "allow-update-set-automatic",
       "core:event:allow-emit-to",
+      "notifications:allow-is-permission-granted",
+      "notifications:allow-request-permission",
+      {
+        identifier: "opener:allow-open-url",
+        allow: [
+          {
+            url: "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+          },
+        ],
+      },
     ],
   },
 }

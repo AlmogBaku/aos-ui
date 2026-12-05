@@ -49,9 +49,9 @@ describe("Vite development server", () => {
       `${"ab".repeat(15)}.mcp-apps.localhost:3000`,
       false,
     ],
-    ["a lane's own host", "localhost:3000", undefined],
+    ["a page origin's own host", "localhost:3000", undefined],
   ] as const)(
-    "lets %s reach the gateway only when it is a lane's own host",
+    "lets %s reach the gateway only when it is a page origin's own host",
     async (_label, host, bypass) => {
       vi.stubEnv("AOS_UI_GATEWAY_TARGET", "http://127.0.0.1:4310")
       vi.stubEnv("AOS_UI_PUBLIC_ORIGIN", "http://localhost:3000")

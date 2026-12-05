@@ -12,9 +12,11 @@ import { OPEN_ACK_MESSAGE_TYPE, OPEN_MESSAGE_TYPE } from "@/sw/open-messages"
 import type { BrowserPermission, BrowserPreferences } from "./policy"
 
 /**
- * This device's Web Push subscription: what the deployment offers, what the
- * browser granted, and what the gateway currently holds. While the gateway holds a
- * working subscription, push owns the OS alerts and no tab raises its own.
+ * This device's push subscription: what the deployment offers, what the
+ * operator granted, and what the gateway currently holds. A browser registers
+ * through Web Push; the native app registers its APNs device token. While the
+ * gateway holds a working registration, push owns the OS alerts and no tab
+ * raises its own.
  */
 
 export type PushStatus =
@@ -54,6 +56,22 @@ export type PushPlatform = {
 }
 
 export type PushOpenTarget = { agentId: string; sessionId: string }
+
+/**
+ * The native app's push: its APNs device token and the APNs environment that
+ * issued it. Injected by the app's composition, which reads it from the host
+ * module; the manager never touches the shell. A tapped notification opens
+ * its Session through the host's link handling, not through the manager.
+ */
+export type ApnsPushPlatform = {
+  transport: "apns"
+  environment: "sandbox" | "production"
+  /**
+   * The device token, once the OS granted notifications; rejects when it did
+   * not or when no token arrives.
+   */
+  deviceToken(): Promise<string>
+}
 
 export type PushSyncInput = {
   permission: BrowserPermission
@@ -104,8 +122,165 @@ export function createPushSubscriptionManager({
   now = () => Date.now(),
 }: {
   client: PushClient
-  platform: PushPlatform
+  platform: PushPlatform | ApnsPushPlatform
   now?: () => number
+}): PushSubscriptionManager {
+  return "transport" in platform
+    ? createApnsSubscriptionManager({ client, platform, now })
+    : createWebPushSubscriptionManager({ client, platform, now })
+}
+
+/** Runs each observer; a failing one never stops the subscription. */
+function notify(
+  listeners: ReadonlySet<PushListeners>,
+  call: (listener: PushListeners) => void
+) {
+  for (const listener of [...listeners]) {
+    try {
+      call(listener)
+    } catch {
+      /* A failing observer never stops the subscription. */
+    }
+  }
+}
+
+/**
+ * The app's APNs registration. A deployment that does not send through APNs
+ * leaves it quiet: no token is asked for and nothing is registered. The token
+ * is asked for once per launch, as Apple recommends, and only once the OS has
+ * granted notifications, so asking never raises the prompt itself.
+ */
+function createApnsSubscriptionManager({
+  client,
+  platform,
+  now,
+}: {
+  client: PushClient
+  platform: ApnsPushPlatform
+  now: () => number
+}): PushSubscriptionManager {
+  let info: PushInfo | undefined
+  let described: Promise<void> | undefined
+  let token: string | undefined
+  /** Token and body the gateway accepted; holding them is what makes push active. */
+  let heldToken: string | undefined
+  let heldBody: string | undefined
+  let heldAt: number | undefined
+  /** When asking for a token last failed, so a sync per arrival cannot become a storm. */
+  let refusedAt: number | undefined
+  const listeners = new Set<PushListeners>()
+  const changed = () => notify(listeners, (listener) => listener.onChange?.())
+  const status = (): PushStatus =>
+    info?.apns === true ? "available" : "not-configured"
+  const release = () => {
+    heldToken = undefined
+    heldBody = undefined
+    heldAt = undefined
+  }
+  const retire = async (stale: string | undefined) => {
+    if (stale)
+      await client.deletePushSubscription({ transport: "apns", token: stale })
+  }
+  const deviceToken = async () => {
+    if (token) return token
+    if (refusedAt !== undefined && now() - refusedAt < SUBSCRIBE_RETRY_MS)
+      return undefined
+    try {
+      token = await platform.deviceToken()
+      refusedAt = undefined
+      return token
+    } catch {
+      refusedAt = now()
+      return undefined
+    }
+  }
+  return {
+    status,
+    active: () => heldToken !== undefined,
+    async prepare() {
+      described ??= (async () => {
+        try {
+          info = await client.pushInfo()
+        } catch {
+          info = { status: "not-configured" }
+        }
+        changed()
+      })()
+      await described
+    },
+    // The OS prompt is the notification port's to raise, from the switch.
+    subscribeFromGesture: () => Promise.resolve("default"),
+    async sync({ permission, preferences, locale }) {
+      if (status() !== "available") return
+      try {
+        if (!preferences.enabled || permission !== "granted") {
+          const stale = heldToken
+          release()
+          await retire(stale)
+          changed()
+          return
+        }
+        const current = await deviceToken()
+        if (!current) {
+          changed()
+          return
+        }
+        const registration = PushRegistrationSchema.safeParse({
+          transport: "apns",
+          token: current,
+          environment: platform.environment,
+          locale,
+          categories: {
+            input: preferences.input,
+            failure: preferences.failure,
+            completion: preferences.completion,
+          },
+        })
+        if (!registration.success || registration.data.transport !== "apns")
+          throw new Error("Invalid push subscription")
+        const body = JSON.stringify(registration.data)
+        // APNs may issue a new token; the old one is then a device the gateway
+        // would keep pushing to.
+        const rotated =
+          heldToken && heldToken !== registration.data.token
+            ? heldToken
+            : undefined
+        if (
+          body !== heldBody ||
+          heldAt === undefined ||
+          now() - heldAt > REGISTRATION_REFRESH_MS
+        ) {
+          await client.putPushSubscription(registration.data)
+          heldToken = registration.data.token
+          heldBody = body
+          heldAt = now()
+        }
+        await retire(rotated)
+        changed()
+      } catch {
+        // The gateway does not hold this device.
+        release()
+        changed()
+      }
+    },
+    listen(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    stop() {
+      listeners.clear()
+    },
+  }
+}
+
+function createWebPushSubscriptionManager({
+  client,
+  platform,
+  now,
+}: {
+  client: PushClient
+  platform: PushPlatform
+  now: () => number
 }): PushSubscriptionManager {
   let info: PushInfo | undefined
   let described: Promise<void> | undefined
@@ -120,15 +295,7 @@ export function createPushSubscriptionManager({
   const listeners = new Set<PushListeners>()
   let bridge: (() => void) | undefined
 
-  const changed = () => {
-    for (const listener of [...listeners]) {
-      try {
-        listener.onChange?.()
-      } catch {
-        /* A failing observer never stops the subscription. */
-      }
-    }
-  }
+  const changed = () => notify(listeners, (listener) => listener.onChange?.())
   const status = (): PushStatus =>
     !platform.supported
       ? "unsupported"
@@ -159,7 +326,7 @@ export function createPushSubscriptionManager({
     try {
       // One attempt per sync; a browser that refuses is left alone for a while.
       const next = await platform.subscribe(key)
-      if (!next) throw new Error("No push registration is ready")
+      if (!next) throw new Error("No push subscription is ready")
       refusedAt = undefined
       subscription = next
       return next
@@ -247,7 +414,7 @@ export function createPushSubscriptionManager({
             completion: preferences.completion,
           },
         })
-        if (!registration.success) throw new Error("Invalid push registration")
+        if (!registration.success) throw new Error("Invalid push subscription")
         const body = JSON.stringify(registration.data)
         // The browser may replace an endpoint at any time; the old one is then
         // a subscription the gateway would keep pushing to.
@@ -284,13 +451,7 @@ export function createPushSubscriptionManager({
         reply?.({ type: OPEN_ACK_MESSAGE_TYPE })
         const { agentId, sessionId } = message.data
         const target = agentId && sessionId ? { agentId, sessionId } : undefined
-        for (const observer of [...listeners]) {
-          try {
-            observer.onOpen?.(target)
-          } catch {
-            /* A failing observer never stops the subscription. */
-          }
-        }
+        notify(listeners, (observer) => observer.onOpen?.(target))
       })
       return () => {
         listeners.delete(listener)

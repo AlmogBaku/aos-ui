@@ -31,14 +31,14 @@ const domTests = [
 
 /**
  * Checks that run a production build or an external tool. They take most of a
- * sweep's time and change only with the build, the bundle, Compose, or the lint
- * rules, so `bun run test` skips them and `bun run test:gate` runs them.
+ * sweep's time and change only with the build, the bundle, the docs, or the
+ * lint rules, so `bun run test` skips them and `bun run test:gate` runs them.
  */
 const gateTests = [
   "packages/tools-mcp/views/build.test.ts",
   "test/architecture/runtime-import-boundaries.test.ts",
   "test/architecture/startup-bundle.test.ts",
-  "test/containers/compose.test.ts",
+  "test/docs/deployment-terms.test.ts",
 ]
 
 export default defineConfig({

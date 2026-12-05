@@ -142,7 +142,7 @@ export type UseAcpRuntimeOptions = {
   enableMessageQueue?: boolean
   /**
    * Whether the thread's subagent cards may answer and stop the child Sessions
-   * behind them. A surface that must never act for a child, as the guest lane
+   * behind them. A surface that must never act for a child, as the guest surface
    * is, passes `false`.
    */
   childSessionControls?: boolean
@@ -178,7 +178,7 @@ export type UseAcpRuntimeOptions = {
   /**
    * Localizes a normalized failure code, keeping the gateway's own description
    * for a code this build does not know. ACP's authentication refusal comes as
-   * `AUTHENTICATION_REFUSAL`, which only the caller's lane can word.
+   * `AUTHENTICATION_REFUSAL`, which only the caller's listener can word.
    */
   describeRunError?: (code: string | undefined, fallback: string) => string
 }
@@ -232,7 +232,7 @@ const NOTHING_TO_RESEND = "This turn has no text to send again."
 
 /**
  * ACP's authentication refusal, by the public name the gateway gives it. What
- * it refuses depends on the lane: an operator's runtime credential, or a
+ * it refuses depends on the listener: an operator's runtime credential, or a
  * guest's invitation.
  */
 export const AUTHENTICATION_REFUSAL = "authentication_required"

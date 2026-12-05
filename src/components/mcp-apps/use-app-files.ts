@@ -13,12 +13,12 @@ import {
 
 export type AppConnectionStatus = HarnessRuntime["connectionStatus"]
 
-/** The soonest a renewal follows the passes it replaces. */
+/** The soonest a renewal follows the tokens it replaces. */
 const MIN_RENEWAL_MS = 30_000
 const RENEWAL_BACKOFF = { baseMs: 1_000, capMs: 60_000 }
 
 /**
- * A view's file addresses, renewed while it is mounted so their passes do not
+ * A view's file addresses, renewed while it is mounted so their tokens do not
  * lapse under it: at half their life, counted from when they arrived; when the
  * page wakes or comes online past that point, since a sleeping page's timers
  * stall; and when the connection comes back. A failed renewal retries with

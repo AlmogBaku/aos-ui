@@ -51,7 +51,7 @@ export function openAppLink(
 /**
  * Where a file address points, for comparing addresses: its origin and path,
  * every path segment percent-encoded, without the query that carries its
- * pass; `undefined` for anything but an absolute http(s) URL.
+ * token; `undefined` for anything but an absolute http(s) URL.
  */
 function fileLocation(address: string): string | undefined {
   try {
@@ -67,7 +67,7 @@ function fileLocation(address: string): string | undefined {
   }
 }
 
-/** The argument whose file `url` addresses, whatever pass `url` carries. */
+/** The argument whose file `url` addresses, whatever token `url` carries. */
 export function fileArgument(
   url: string,
   files: McpAppFiles | undefined
@@ -120,7 +120,7 @@ export async function saveAppFile(
 }
 
 /**
- * Saves the one file `target`'s view shows, by a fresh pass, as the view's
+ * Saves the one file `target`'s view shows, by a fresh token, as the view's
  * own Download would; a view with no file, or with several, has none to save.
  */
 export async function saveShownFile(

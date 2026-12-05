@@ -1,5 +1,5 @@
 # Host networking for the bundled OpenCode server, added after
-# deploy/compose.host.yaml with compose.opencode.yaml. OpenCode then listens on
+# compose.host.yaml with compose.opencode.yaml. OpenCode then listens on
 # host loopback, so the gateway configuration's OpenCode base URL is
 # http://127.0.0.1:4096 instead of the opencode:4096 service address, and
 # OpenCode registers the tools MCP server on loopback because the tools-mcp

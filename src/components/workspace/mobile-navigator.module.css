@@ -100,6 +100,23 @@ nav.list {
   padding-inline: 0.5rem;
 }
 
+/* The app's Settings: a large title, then grouped rows that scroll. */
+.settingsHeading {
+  margin: 0;
+  padding: 0.75rem 1rem 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  outline: none;
+}
+
+.settings {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: 1rem;
+}
+
 .navigationRow {
   display: flex;
   inline-size: 100%;

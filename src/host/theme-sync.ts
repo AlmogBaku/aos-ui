@@ -1,7 +1,8 @@
 /**
  * The operator's preferences between the app's windows. Each window is its
  * own web view, and a change in one does not reach the other, so the settings
- * window tells the workspace window through the shell's events.
+ * window tells the workspace window through the shell's events: the theme,
+ * the language and the notification preferences.
  */
 
 const WORKSPACE_WINDOW = "main"
@@ -14,7 +15,7 @@ const isAppTheme = (value: unknown): value is AppTheme =>
 const isAppLocale = (value: unknown): value is AppLocale =>
   value === "en" || value === "he"
 
-function announce(event: string, value: string) {
+function announce(event: string, value: unknown) {
   void import("@tauri-apps/api/event")
     .then(({ emitTo }) => emitTo(WORKSPACE_WINDOW, event, value))
     .catch(() => undefined)
@@ -58,3 +59,21 @@ export const announceLocale = (locale: AppLocale) =>
 /** In the workspace window: each language the settings window announces. */
 export const onLocaleAnnounced = (handler: (locale: AppLocale) => void) =>
   onAnnounced("aos-locale", isAppLocale, handler)
+
+/**
+ * From the settings window: a change to the notification preferences, as the
+ * activity message every window's coordinator reads. The workspace window
+ * owns this device's push subscription, so it is the one that must hear it.
+ */
+export const announceNotificationPreferences = (message: unknown) =>
+  announce("aos-notification-preferences", message)
+
+/** In the workspace window: each notification change the settings window announces. */
+export const onNotificationPreferencesAnnounced = (
+  handler: (message: unknown) => void
+) =>
+  onAnnounced(
+    "aos-notification-preferences",
+    (value): value is unknown => typeof value === "object" && value !== null,
+    handler
+  )

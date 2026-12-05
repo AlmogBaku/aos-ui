@@ -74,7 +74,7 @@ Go gateway paths.
   are rejected before coordinator/runtime execution.
 - Voice transcription and speech are Agent-scoped and never resolve or create
   a Session.
-- Guest SSE observation is bounded per invitation and across the guest lane;
+- Guest SSE observation is bounded per invitation and across the guest listener;
   slow or expired guest subscribers cannot block operator delivery.
 - Deferred attachment stages expire after five minutes and have explicit
   aggregate-byte and per-invitation bounds.

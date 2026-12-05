@@ -34,8 +34,8 @@ guides document the fallback.
 The view runs inside a double iframe. The outer frame (`sandbox="allow-scripts
 allow-same-origin"`) loads a static relay page, `/mcp-app-sandbox.html`, from
 the deployment's one sandbox origin, `AOS_UI_MCP_APP_SANDBOX_ORIGIN`, such as
-`https://mcp-apps.example.com`, which both lanes' views load from and which
-differs from every lane's origin, as the spec requires; see
+`https://mcp-apps.example.com`, which both listeners' views load from and
+which differs from every page's origin, as the spec requires; see
 [MCP App sandbox origins](deployment.md#mcp-app-sandbox-origins). The inner
 frame holds the view itself. Because the outer frame has `allow-same-origin`,
 the view runs on the sandbox origin and can use cookies and web storage.
@@ -44,42 +44,42 @@ the view runs on the sandbox origin and can use cookies and web storage.
 a Content Security Policy built for the particular view the query names:
 
 - `frame-ancestors` lists every origin in `AOS_UI_PUBLIC_ORIGIN`, the origins
-  people open AOS UI at, operator and guest alike, so only the lanes' own
+  people open AOS UI at, operator and guest alike, so only AOS UI's own
   pages may frame the sandbox page. Any other page that tries to embed it is
   refused by the browser.
 - The view's declared domains (`_meta.ui.csp`) travel in the sandbox page's
   query; the server rebuilds the policy from them and sends it with `no-store`.
   Every value is validated before it is written.
 
-Caddy, and any reverse proxy in front of it, must pass the page's headers
+Any reverse proxy in front of the web server, and Tailscale Serve, must pass the page's headers
 through unchanged and must not add a CSP or `X-Frame-Options` of its own.
 
 **Requests** the view makes carry the sandbox origin; that identifies the
-deployment, not the lane, the App, or its server. An App server that checks the
+deployment, not the listener, the App, or its server. An App server that checks the
 request origin sees the sandbox address, not the calling Agent or tool.
 
 **Shared storage.** All views share the one sandbox origin — the spec's
 default. In one browser profile their stored data persists across Agents,
-Sessions, App servers, and lanes: one view can read another's storage, and,
+Sessions, App servers, and listeners: one view can read another's storage, and,
 on the same workspace page, read its page and act as it — call its server's
 tools and use its delegated permissions such as clipboard write. With a second
 view on the page, a hostile App can reload a neighbouring sandbox page with a
 query it chose and run code there under the policy it picked; the per-view
 policy binds a view acting alone. Per-App origins (a non-goal) would close
-these paths. Across lanes, sharing is the storage within one browser profile —
+these paths. Across listeners, sharing is the storage within one browser profile —
 an operator and a guest each use their own browser, and views on different
-pages cannot script each other — plus the lanes' origins the sandbox page
+pages cannot script each other — plus the page origins the sandbox page
 publishes.
 
-**Published origins.** The sandbox page's header lists every lane's origins in
+**Published origins.** The sandbox page's header lists every page origin in
 its `frame-ancestors` to whoever requests the page, so keep the operator
-lane's origins to names you are fine publishing. Each surface's
+listener's origins to names you are fine publishing. Each surface's
 `/runtime-config.json` carries the same list as `publicOrigins`, from which
 the workspace reports the domains a view's policy applies. With the
 sandbox reachable only through a public route, the operator's own views load
 it over that route too, and stop showing while it is down.
 
-**Lane restriction.** The workspace loads views only when its own origin is in
+**Origin restriction.** The workspace loads views only when its own origin is in
 the `publicOrigins` list and differs from the sandbox origin. A workspace
 opened at an address not in that list, or opened at the sandbox origin itself,
 shows views as unavailable and names `AOS_UI_PUBLIC_ORIGIN`.
@@ -122,7 +122,7 @@ carry no domain.
 **Browser.** A view whose `domain` is exactly one 32-hex-digit label directly
 below the configured wildcard's domain loads from that host, with the
 wildcard's scheme and port. Every other view loads from the shared sandbox.
-Lane pages' `frame-src` adds the wildcard when it is set.
+Every page's `frame-src` adds the wildcard when it is set.
 
 **Artifact view storage.** The `present_artifact` view keeps each Agent HTML
 file's `localStorage` per file across preview sessions when it runs on its
@@ -144,7 +144,7 @@ artifact origin, which holds every saved file. Turning stable origins on moves
 the artifact view to the new origin; nothing stored before carries over.
 
 See [Stable origins](deployment.md#stable-origins-optional) for DNS,
-certificate, Compose settings, and proxy rules.
+certificate, settings, and proxy rules.
 
 ### Security policy and Agent HTML {#security-policy}
 
@@ -158,7 +158,7 @@ AOS builds the view's CSP from its declared `_meta.ui.csp`:
 | `baseUriDomains`  | `https://host` or `https://*.host`                                                    |
 
 Anything else is dropped, and an empty list means none. Declared domains whose
-host and port match any lane's origin or the sandbox origin are also dropped
+host and port match any page origin or the sandbox origin are also dropped
 from the built policy (a wildcard that covers them is kept). Inline scripts and
 styles are allowed, and scripts may compile WebAssembly (`'wasm-unsafe-eval'`),
 as a document renderer's decoders do; `object-src` and `form-action` are
@@ -237,12 +237,12 @@ A view given [files](#files) finds their addresses in its host context under
 ```json
 {
   "aos/files": {
-    "path": "https://aos.example.test/api/v1/agents/…/tool-calls/call-1/app/files/path?pass=…"
+    "path": "https://aos.example.test/api/v1/agents/…/tool-calls/call-1/app/files/path?token=…"
   }
 }
 ```
 
-The host renews the passes while the view is mounted: at half their life,
+The host renews the tokens while the view is mounted: at half their life,
 when the page wakes or comes back online past that point, and when the
 workspace's connection recovers. A failed renewal retries with backoff until
 the gateway refuses it. The fresh addresses arrive as a host-context change, so
@@ -256,7 +256,7 @@ re-reads the file on the change, in its message, in the side panel, and in
 full screen alike. The inspector's Outputs list names such a file once, at its
 latest call. `ui/open-link` and
 `ui/download-file` recognize the view's own file by its address, whatever
-pass it carries, and use a fresh one. An own file opens over `http` too when
+token it carries, and use a fresh one. An own file opens over `http` too when
 the workspace itself is served over `http`. A download names the file by a
 `resource_link` and saves it under the link's `name`, without any directory or
 reserved character; another address, or content the view embeds, is refused.
@@ -282,7 +282,7 @@ the gateway's [`mcpApps.files.servers`](configuration.md#mcp-app-files), the vie
 ```json
 {
   "addresses": {
-    "path": "/api/v1/agents/…/tool-calls/call-1/app/files/path?pass=…"
+    "path": "/api/v1/agents/…/tool-calls/call-1/app/files/path?token=…"
   },
   "expiresAt": "2026-01-01T12:10:00.000Z"
 }
@@ -293,10 +293,11 @@ the gateway's [`mcpApps.files.servers`](configuration.md#mcp-app-files), the vie
   never the path, decides whose request it is. The gateway takes the path from the runtime's own record of the
   call, never from the request, and judges it by the configured folders on
   every request.
-- An address carries a pass for that one call and listener, valid for at most
-  ten minutes and never past a guest's invitation. A request with a pass is
-  judged by the pass alone; one without a pass needs the listener's own
-  login, which for a guest is the invitation.
+- An address carries a file access token, a short-lived signed JWT, for that
+  one call and listener, valid for at most ten minutes and never past a
+  guest's invitation. A request with a token is judged by the token alone; one
+  without a token needs the listener's own login, which for a guest is the
+  invitation.
 - `POST …/tool-calls/:toolCallId/app/files` answers fresh addresses in the
   same shape. It checks `Origin` against the listener's `allowedOrigins`, and
   the listener's login, as a view's other requests do.
@@ -307,11 +308,11 @@ the gateway's [`mcpApps.files.servers`](configuration.md#mcp-app-files), the vie
 
 A file answer:
 
-- A bad pass or login answers 401. A path the folders refuse as written
+- A bad token or login answers 401. A path the folders refuse as written
   answers an empty 403, which the artifact view shows as not allowed. Every
-  other refusal, a missing file, and a Session that is gone answer the same
+  other rejection, a missing file, and a Session that is gone answer the same
   empty 404, so nothing the file system decides tells them apart. The log
-  records only a reason code, never a path or a pass. A runtime that does not
+  records only a reason code, never a path or a token. A runtime that does not
   answer, or fails, answers 503.
 - One byte range answers 206 with `Content-Range`, and a range past the end
   answers 416. Of the runtime's headers, only `Content-Length`,
@@ -324,7 +325,7 @@ A file answer:
   `Cache-Control: no-store`. Every answer but a PDF's also carries this
   policy, so no file runs as a page:
   `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`.
-- An admitted pass's answer carries `Access-Control-Allow-Origin: *`; no
+- An admitted token's answer carries `Access-Control-Allow-Origin: *`; no
   answer allows credentials.
 - File reads and renewals have their own limit of about 50 requests per second
   per call, apart from the view's 10; excess requests answer 429.
@@ -348,7 +349,7 @@ routes sit beside a call's, under the same roots, at
   or one of the view's own file addresses through that server; any other URI
   answers 403. There is no `tools/call`; it answers 404.
 - `POST …/app/files` renews the address, and `GET …/app/files/path` reads the
-  bytes under a pass that names the attachment, so a call's pass never opens
+  bytes under a token that names the attachment, so a call's token never opens
   an attachment, nor the other way round. Reads follow the rules above, but
   no folder applies and a range is ignored.
 - An attachment the Session lacks, or that the provider has pruned, answers

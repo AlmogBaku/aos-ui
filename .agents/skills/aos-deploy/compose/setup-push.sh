@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # One-time setup for Web Push on a production AOS deployment.
 #
-# Run as root (or with sudo) from the AOS checkout directory:
+# Run as root (or with sudo) from the aos-deploy skill's compose/ directory:
 #
-#   sudo bash deploy/setup-push.sh \
+#   sudo bash setup-push.sh \
 #     --key-file  /etc/aos-ui/secrets/vapid-private-key \
 #     --state-dir /var/lib/harness-gw/push \
 #     --env-file  /etc/aos-ui/aos-ui.env \

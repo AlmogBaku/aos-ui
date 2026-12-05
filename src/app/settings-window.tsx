@@ -1,9 +1,23 @@
-import { ChevronsUpDown } from "lucide-react"
+import {
+  Bell,
+  ChevronsUpDown,
+  Server,
+  SlidersHorizontal,
+  Users,
+} from "lucide-react"
 import { useTheme } from "next-themes"
-import { useEffect, useId, useState, type ReactNode } from "react"
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react"
 
 import { DocumentLocale } from "@/components/document-locale"
 import { ThemeProvider } from "@/components/theme-provider"
+import { ManageAgentsList } from "@/components/workspace/manage-agents"
 import {
   announceLocale,
   announceTheme,
@@ -12,33 +26,71 @@ import {
   type AppTheme,
 } from "@/host"
 import { setPreferredLocale } from "@/lib/i18n/client"
-import type { Locale } from "@/lib/i18n/config"
+import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
+import {
+  useSettingsWorkspace,
+  type SettingsConnection,
+} from "@/runtime-adapters/aos"
 
+import {
+  AppNotificationSettings,
+  useAppNotificationSettings,
+  type SettingsGroup,
+} from "./app-notification-settings"
 import { AppUpdateSettings } from "./app-update"
 import { ServerAddressSettings } from "./server-address-settings"
 
+const TABS = ["general", "server", "agents", "notifications"] as const
+type Tab = (typeof TABS)[number]
+
+const TAB_ICONS = {
+  general: SlidersHorizontal,
+  server: Server,
+  agents: Users,
+  notifications: Bell,
+} satisfies Record<Tab, unknown>
+
 /**
- * The app's settings window on macOS (menu bar, Settings…): the deployment
- * address with the way to change it, the appearance and the language, the
- * app's updates, laid
- * out as a Mac settings pane is: grouped rows, the name at the start and its
- * control at the end. A choice made here is applied to this window and
- * announced to the workspace window, which is another web view.
+ * The app's settings window on macOS (menu bar, Settings…), laid out as a
+ * Mac settings window is: toolbar tabs over grouped rows, the name at the
+ * start and its control at the end. **General**: appearance, language, the
+ * app's updates and its version. **Server**: the deployment, how the app
+ * reaches it, and the ways to leave it. **Agents**: the Agent list, through
+ * this window's own connection to the gateway, opened the first time the tab
+ * is shown. **Notifications**: this Mac's switch and what AOS notifies about.
+ * A choice made here is applied to this window and announced to the
+ * workspace window, which is another web view.
  */
 export function SettingsWindow({
   locale,
   dictionary,
+  startHost = startAppHost,
+  connectWorkspace,
 }: {
   locale: Locale
   dictionary: Dictionary
+  /** The app host; tests hand in one over a fake shell. */
+  startHost?: () => Promise<AppHost>
+  /** Opens this window's own gateway connection; tests hand in a fake. */
+  connectWorkspace?: () => SettingsConnection
 }) {
   const copy = dictionary.nativeApp.settings
   const [host, setHost] = useState<AppHost>()
+  const [tab, setTab] = useState<Tab>("general")
+  const [agentsShown, setAgentsShown] = useState(false)
+  const origin = host?.deploymentOrigin() ?? null
+  const workspace = useSettingsWorkspace(
+    agentsShown && origin !== null,
+    connectWorkspace
+  )
+  const notifications = useAppNotificationSettings(host?.notifications)
+  const prefix = useId()
+  const tabRefs = useRef(new Map<Tab, HTMLButtonElement>())
 
   useEffect(() => {
     let active = true
-    void startAppHost().then(
+    void startHost().then(
       (appHost) => {
         if (active) setHost(appHost)
       },
@@ -47,64 +99,178 @@ export function SettingsWindow({
     return () => {
       active = false
     }
-  }, [])
+  }, [startHost])
 
   useEffect(() => {
     document.title = copy.title
   }, [copy.title])
 
+  const labels: Record<Tab, string> = {
+    general: copy.general,
+    server: copy.address,
+    agents: copy.agents,
+    notifications: copy.notifications,
+  }
+
+  const select = (next: Tab, focus = false) => {
+    setTab(next)
+    if (next === "agents") setAgentsShown(true)
+    if (focus) tabRefs.current.get(next)?.focus()
+  }
+
+  /** Arrow keys move along the toolbar in reading order; Home and End jump. */
+  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const index = TABS.indexOf(tab)
+    const forward = getLocaleDirection(locale) === "rtl" ? -1 : 1
+    const step =
+      event.key === "ArrowRight"
+        ? forward
+        : event.key === "ArrowLeft"
+          ? -forward
+          : 0
+    const next =
+      event.key === "Home"
+        ? TABS[0]
+        : event.key === "End"
+          ? TABS[TABS.length - 1]
+          : step
+            ? TABS[(index + step + TABS.length) % TABS.length]
+            : undefined
+    if (!next) return
+    event.preventDefault()
+    select(next, true)
+  }
+
   return (
     <ThemeProvider>
       <DocumentLocale locale={locale} />
-      <main className="flex h-dvh flex-col gap-5 overflow-y-auto overscroll-contain bg-(--canvas) px-5 pt-4 pb-3 text-[0.8125rem] text-foreground select-none">
+      <main className="flex h-dvh flex-col bg-(--canvas) text-[0.8125rem] text-foreground select-none">
         <h1 className="sr-only">{copy.title}</h1>
-        <Group heading={copy.heading}>
-          {host && host.deploymentOrigin() !== null ? (
-            <ServerAddressSettings
+        <div
+          role="tablist"
+          aria-label={copy.sections}
+          className="flex flex-none justify-center gap-1 border-b border-border px-3 pt-2 pb-1.5"
+        >
+          {TABS.map((name) => {
+            const Icon = TAB_ICONS[name]
+            const selected = tab === name
+            return (
+              <button
+                key={name}
+                ref={(element) => {
+                  if (element) tabRefs.current.set(name, element)
+                  else tabRefs.current.delete(name)
+                }}
+                type="button"
+                role="tab"
+                id={`${prefix}-tab-${name}`}
+                aria-selected={selected}
+                aria-controls={`${prefix}-panel-${name}`}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => select(name)}
+                onKeyDown={onTabKey}
+                className="flex min-w-16 cursor-default flex-col items-center gap-0.5 rounded-md px-2.5 py-1 text-[0.6875rem] text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30 aria-selected:bg-muted aria-selected:text-foreground"
+              >
+                <Icon aria-hidden="true" className="size-5" />
+                {labels[name]}
+              </button>
+            )
+          })}
+        </div>
+        <div
+          role="tabpanel"
+          id={`${prefix}-panel-${tab}`}
+          aria-labelledby={`${prefix}-tab-${tab}`}
+          className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-5 pt-4 pb-3"
+        >
+          {tab === "general" ? (
+            <>
+              <Group heading={copy.general}>
+                <ThemeRow dictionary={dictionary} />
+                <LocaleRow locale={locale} label={copy.language} />
+              </Group>
+              {host?.updates ? (
+                <Group heading={dictionary.nativeApp.update.heading}>
+                  <AppUpdateSettings
+                    updates={host.updates}
+                    dictionary={dictionary}
+                    rowClassName={rowClass}
+                  />
+                </Group>
+              ) : null}
+              {host ? (
+                <p className="mt-auto text-center text-[0.6875rem] text-muted-foreground">
+                  {dictionary.nativeApp.update.version.replace(
+                    "{version}",
+                    host.appVersion
+                  )}
+                </p>
+              ) : null}
+            </>
+          ) : tab === "server" ? (
+            <Group
+              heading={copy.heading}
+              footnote={
+                host?.mode() === "tailscale" ? copy.signInAgain : undefined
+              }
+            >
+              {host && origin !== null ? (
+                <ServerAddressSettings
+                  dictionary={dictionary}
+                  origin={origin}
+                  forget={host.forget}
+                  mode={host.mode()}
+                  login={host.tailscaleAtLaunch.login}
+                  signOut={host.tailscale.signOut}
+                />
+              ) : (
+                <p className="px-3 py-3 text-muted-foreground">
+                  {host ? copy.noAddress : " "}
+                </p>
+              )}
+            </Group>
+          ) : tab === "agents" ? (
+            <section aria-label={copy.agents}>
+              <p className="mb-3 px-1 leading-5 text-pretty text-muted-foreground">
+                {copy.agentsDescription}
+              </p>
+              {workspace ? (
+                <div className="rounded-xl border border-border bg-card px-3 pt-3">
+                  <ManageAgentsList
+                    workspace={workspace}
+                    dictionary={dictionary}
+                    onVisibilityChanged={async () => undefined}
+                  />
+                </div>
+              ) : host && origin === null ? (
+                <p className="px-1 text-muted-foreground">
+                  {copy.agentsUnavailable}
+                </p>
+              ) : null}
+            </section>
+          ) : host ? (
+            <AppNotificationSettings
               dictionary={dictionary}
-              origin={host.deploymentOrigin() ?? ""}
-              forget={host.forget}
-            />
-          ) : (
-            <p className="px-3 py-3 text-muted-foreground">
-              {host ? copy.noAddress : "\u00a0"}
-            </p>
-          )}
-        </Group>
-        <Group heading={copy.general}>
-          <ThemeRow dictionary={dictionary} />
-          <LocaleRow locale={locale} label={copy.language} />
-        </Group>
-        {host?.updates ? (
-          <Group heading={dictionary.nativeApp.update.heading}>
-            <AppUpdateSettings
-              updates={host.updates}
-              dictionary={dictionary}
+              os={host.os}
+              settings={notifications}
+              openSystemSettings={() =>
+                void host.notifications
+                  .openSystemSettings()
+                  .catch(() => undefined)
+              }
+              group={Group}
               rowClassName={rowClass}
+              switchClassName={switchClass}
             />
-          </Group>
-        ) : null}
-        {host ? (
-          <p className="mt-auto text-center text-[0.6875rem] text-muted-foreground">
-            {dictionary.nativeApp.update.version.replace(
-              "{version}",
-              host.appVersion
-            )}
-          </p>
-        ) : null}
+          ) : null}
+        </div>
       </main>
     </ThemeProvider>
   )
 }
 
 /** One titled group of rows on a single raised surface. */
-function Group({
-  heading,
-  children,
-}: {
-  heading: string
-  children: ReactNode
-}) {
+function Group({ heading, footnote, children }: Parameters<SettingsGroup>[0]) {
   const id = useId()
   return (
     <section aria-labelledby={id}>
@@ -117,11 +283,20 @@ function Group({
       <div className="divide-y divide-border rounded-xl border border-border bg-card">
         {children}
       </div>
+      {footnote ? (
+        <p className="mt-1.5 px-3 text-[0.6875rem] leading-4 text-pretty text-muted-foreground">
+          {footnote}
+        </p>
+      ) : null}
     </section>
   )
 }
 
 const rowClass = "flex min-h-11 items-center justify-between gap-4 px-3 py-2"
+
+/** A Mac switch, drawn from a checkbox so it stays a native control. */
+const switchClass =
+  "relative h-5.5 w-9 flex-none cursor-default appearance-none rounded-full bg-input transition-colors outline-none before:absolute before:start-0.5 before:top-0.5 before:size-4.5 before:rounded-full before:bg-background before:shadow-sm before:transition-transform checked:bg-primary checked:before:translate-x-3.5 focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50 motion-reduce:transition-none motion-reduce:before:transition-none rtl:checked:before:-translate-x-3.5"
 
 const isTheme = (value: string | undefined): value is AppTheme =>
   value === "light" || value === "system" || value === "dark"

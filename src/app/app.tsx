@@ -278,7 +278,7 @@ function Application() {
   const arrivalHandled = useRef(false)
   useEffect(() => {
     // Only the operator's browser workspace hands a fresh Session link to the
-    // app; the app itself and the guest lane never do.
+    // app; the app itself and the guest listener never do.
     if (inApp || config?.status !== "ready" || "surface" in config) return
     if (arrivalHandled.current) return
     arrivalHandled.current = true

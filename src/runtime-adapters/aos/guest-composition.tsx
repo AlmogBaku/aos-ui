@@ -71,7 +71,7 @@ import {
   tabConnectionOptions,
   watchTabBuild,
 } from "@/runtime-adapters/aos/acp/tab"
-import type { DeploymentOrigins } from "@shared/lane-origins"
+import type { DeploymentOrigins } from "@shared/listener-origins"
 import { useAcpRuntime } from "./acp/use-acp-runtime"
 import {
   AosAttachmentAdapter,

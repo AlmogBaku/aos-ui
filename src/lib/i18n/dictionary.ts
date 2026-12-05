@@ -382,6 +382,8 @@ export type Dictionary = {
       gateway_error: string
       restart_required: string
       shell_error: string
+      no_identity: string
+      not_operator: string
     }
     launch: {
       title: string
@@ -389,16 +391,94 @@ export type Dictionary = {
       retry: string
       change: string
     }
+    /** Onboarding: how the app reaches the deployment, before an address is stored. */
+    onboarding: {
+      body: string
+      continue: string
+      back: string
+      /** The ways in, each with a hint line. */
+      choices: {
+        tailscale: string
+        tailscaleHint: string
+        device: string
+        deviceHint: string
+        otherTailnet: string
+        otherTailnetHint: string
+        address: string
+        addressHint: string
+      }
+      /** Signing the built-in Tailscale node in. */
+      signIn: {
+        startingTitle: string
+        starting: string
+        title: string
+        body: string
+        copyLink: string
+        copied: string
+        reopen: string
+        waiting: string
+        approvalTitle: string
+        approvalBody: string
+        approvalWaiting: string
+        failedTitle: string
+        failedBody: string
+        retry: string
+      }
+      /** Choosing a gateway on the tailnet. */
+      servers: {
+        title: string
+        /** Followed by the login. */
+        signedInAs: string
+        signOut: string
+        gateways: string
+        refresh: string
+        online: string
+        others: string
+        typeAddress: string
+        checking: string
+        connect: string
+        noneTitle: string
+        /** Followed by the tag. */
+        noneBody: string
+        /** iOS, the device's own Tailscale connection: the name is typed. */
+        nameTitle: string
+        nameBody: string
+        nameLabel: string
+      }
+    }
     /** The names put above each turn when several are copied. */
     copiedTurns: { user: string; assistant: string }
     settings: {
       /** The settings window: its title, and what it says with no address stored. */
       title: string
       noAddress: string
-      notificationsLater: string
       general: string
       address: string
       language: string
+      /** The settings window's tabs, and the name of the row of them. */
+      sections: string
+      agents: string
+      notifications: string
+      /** How the app reaches the deployment. `{login}` is substituted. */
+      connectsThrough: string
+      tailscaleAs: string
+      deviceTailscale: string
+      /** Signing the built-in Tailscale node out, in two steps. */
+      signOut: string
+      signOutConfirm: string
+      signOutAction: string
+      signOutFailed: string
+      signInAgain: string
+      /** The Agents tab and row, where no deployment answers. */
+      agentsDescription: string
+      agentsUnavailable: string
+      /** The Notifications tab and group. */
+      thisDevice: { macos: string; ios: string }
+      notificationsOn: string
+      notificationsBlocked: { macos: string; ios: string }
+      openSystemSettings: { macos: string; ios: string }
+      notifyAbout: string
+      muteHint: string
       heading: string
       /** `{origin}` is substituted. */
       current: string

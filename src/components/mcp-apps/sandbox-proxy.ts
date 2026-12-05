@@ -1,10 +1,10 @@
-import type { DeploymentOrigins } from "@shared/lane-origins"
+import type { DeploymentOrigins } from "@shared/listener-origins"
 
 /**
  * MCP Apps render behind a double iframe, as the spec's sandbox proxy does.
  * The outer frame is a static page (`public/mcp-app-sandbox.html`) on the
  * deployment's one sandbox origin, or on the view's own stable origin when its
- * `domain` names one, apart from every lane's origins, under the view's own
+ * `domain` names one, apart from every listener's origins, under the view's own
  * policy as its header; it holds only a relay, which creates the
  * inner App frame once the host hands it the view's HTML
  * (`ui/notifications/sandbox-resource-ready`) and then forwards messages

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The bundled page in the main window only (local content; no remote entry, so no frame and no navigated-to page gets IPC). No http permission here: connect grants exactly the validated origin at run time. No websocket permission: the page opens sockets only through socket_open, which dials the stored host and port. No fs, dialog, shell, process or notification permission: save_file and the restart run in Rust, and notifications belong to a later lane. On macOS the app updates itself through update_check and update_install, which take no arguments; the page gets none of the updater plugin's own permissions.",
+  "description": "The bundled page in the main window only (local content; no remote entry, so no frame and no navigated-to page gets IPC). No http permission here: connect grants exactly the validated origin at run time. No websocket permission: the page opens sockets only through socket_open, which dials the stored host and port. No fs, dialog, shell or process permission: save_file and the restart run in Rust. Of the notifications plugin, only reading and asking for the OS permission, the APNs device token, and taps on notifications; the page shows no notification itself. The opener also opens the OS's notification settings, where a refusal is undone. On macOS the app updates itself through update_check and update_install, which take no arguments; the page gets none of the updater plugin's own permissions. The built-in Tailscale node is run only through tailscale_start, tailscale_status, tailscale_device_servers and tailscale_sign_out, which take no arguments; the page never sees the node's state, keys or LocalAPI credential.",
   "local": true,
   "windows": ["main"],
   "permissions": [
@@ -17,10 +17,26 @@
     "allow-save-file",
     "allow-update-check",
     "allow-update-install",
+    "allow-tailscale-start",
+    "allow-tailscale-status",
+    "allow-tailscale-device-servers",
+    "allow-tailscale-sign-out",
     "deep-link:allow-get-current",
+    "notifications:allow-is-permission-granted",
+    "notifications:allow-request-permission",
+    "notifications:allow-register-for-push-notifications",
+    "notifications:allow-set-click-listener-active",
+    "notifications:allow-register-listener",
+    "notifications:allow-remove-listener",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://*" }]
+      "allow": [
+        { "url": "https://*" },
+        {
+          "url": "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        },
+        { "url": "app-settings:" }
+      ]
     }
   ]
 }

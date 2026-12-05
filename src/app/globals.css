@@ -316,6 +316,10 @@ html[lang="he"] {
   translate: -1.25rem 0;
 }
 
+.app-switch:disabled {
+  opacity: 0.5;
+}
+
 .app-switch:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;

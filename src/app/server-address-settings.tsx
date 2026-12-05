@@ -1,32 +1,59 @@
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import type { ForgetResult } from "@/host"
+import type { ConnectionMode, ForgetResult } from "@/host"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 
 /**
- * The deployment address as rows of a settings group, and the way to change
- * it: after a confirmation the shell forgets the address and restarts the
- * app, which drops the old grant; the next launch asks for an address. Where
- * the app cannot restart itself, it says to close and reopen it. Text takes
- * the size of the group it sits in.
+ * The deployment address as rows of a settings group, how the app reaches
+ * it, and the ways to leave it: **Change address**, and, through the built-in
+ * Tailscale node, **Sign out of Tailscale**. Each asks first; then the shell
+ * forgets the address (signing the node out before) and restarts the app,
+ * which drops the old grant; the next launch asks how to connect. Where the
+ * app cannot restart itself, it says to close and reopen it. Text takes the
+ * size of the group it sits in.
  */
 export function ServerAddressSettings({
   dictionary,
   origin,
   forget,
+  mode = null,
+  login = null,
+  signOut,
 }: {
   dictionary: Dictionary
   origin: string
   forget: () => Promise<ForgetResult>
+  /** How the app reaches the deployment. */
+  mode?: ConnectionMode | null
+  /** The built-in Tailscale node's login. */
+  login?: string | null
+  /** Signs the built-in Tailscale node out. */
+  signOut?: () => Promise<unknown>
 }) {
   const copy = dictionary.nativeApp.settings
   const [step, setStep] = useState<
-    "idle" | "confirm" | "forgetting" | "restart-required" | "failed"
+    | "idle"
+    | "confirm-change"
+    | "confirm-sign-out"
+    | "working"
+    | "restart-required"
+    | "failed"
+    | "sign-out-failed"
   >("idle")
+  const [asked, setAsked] = useState<"change" | "sign-out">("change")
+  const canSignOut = mode === "tailscale" && signOut !== undefined
 
-  async function forgetAddress() {
-    setStep("forgetting")
+  async function leave() {
+    setStep("working")
+    if (asked === "sign-out") {
+      try {
+        await signOut?.()
+      } catch {
+        setStep("sign-out-failed")
+        return
+      }
+    }
     let result: ForgetResult
     try {
       result = await forget()
@@ -45,8 +72,19 @@ export function ServerAddressSettings({
       </p>
     )
 
-  const asking = step === "confirm" || step === "forgetting"
+  const asking =
+    step === "confirm-change" ||
+    step === "confirm-sign-out" ||
+    step === "working"
   const button = "h-7 flex-none text-[length:inherit]"
+  const via =
+    mode === "tailscale"
+      ? login
+        ? copy.tailscaleAs.replace("{login}", login)
+        : null
+      : mode === "device"
+        ? copy.deviceTailscale
+        : null
   return (
     <>
       <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-1.5">
@@ -58,15 +96,25 @@ export function ServerAddressSettings({
           {origin}
         </bdi>
       </div>
+      {via ? (
+        <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-1.5">
+          <span className="flex-none">{copy.connectsThrough}</span>
+          <span className="min-w-0 truncate text-muted-foreground select-text">
+            {via}
+          </span>
+        </div>
+      ) : null}
       {asking ? (
         <div className="px-3 py-3">
-          <p className="leading-5 text-pretty">{copy.confirm}</p>
+          <p className="leading-5 text-pretty">
+            {asked === "sign-out" ? copy.signOutConfirm : copy.confirm}
+          </p>
           <div className="mt-2.5 flex justify-end gap-2">
             <Button
               size="sm"
               variant="ghost"
               className={button}
-              disabled={step === "forgetting"}
+              disabled={step === "working"}
               onClick={() => setStep("idle")}
             >
               {copy.cancel}
@@ -75,28 +123,44 @@ export function ServerAddressSettings({
               size="sm"
               variant="destructive"
               className={button}
-              disabled={step === "forgetting"}
-              onClick={() => void forgetAddress()}
+              disabled={step === "working"}
+              onClick={() => void leave()}
             >
-              {copy.confirmAction}
+              {asked === "sign-out" ? copy.signOutAction : copy.confirmAction}
             </Button>
           </div>
         </div>
       ) : (
-        <div className="flex min-h-11 items-center px-0.5">
+        <div className="flex min-h-11 flex-wrap items-center gap-1 px-0.5">
           <Button
             size="sm"
             variant="ghost"
             className={`${button} text-primary`}
-            onClick={() => setStep("confirm")}
+            onClick={() => {
+              setAsked("change")
+              setStep("confirm-change")
+            }}
           >
             {copy.change}
           </Button>
+          {canSignOut ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={`${button} text-destructive`}
+              onClick={() => {
+                setAsked("sign-out")
+                setStep("confirm-sign-out")
+              }}
+            >
+              {copy.signOut}
+            </Button>
+          ) : null}
         </div>
       )}
-      {step === "failed" ? (
+      {step === "failed" || step === "sign-out-failed" ? (
         <p role="alert" className="px-3 py-2.5 text-destructive">
-          {copy.forgetFailed}
+          {step === "failed" ? copy.forgetFailed : copy.signOutFailed}
         </p>
       ) : null}
     </>
