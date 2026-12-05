@@ -16,6 +16,7 @@ import { listedPublicOrigins } from "../../shared/listener-origins"
 import {
   watchTailnetOrigin,
   type LearnedTailnetOrigin,
+  type TailnetWatchOptions,
   type TailnetWatchPlatform,
 } from "../../shared/tailnet-origin"
 import {
@@ -266,7 +267,8 @@ export function fileReadSettings(
 /** Seams for reading the gateway's tailnet address; production uses defaults. */
 export type TailnetReadOptions = Partial<
   Pick<TailnetWatchPlatform, "readJson" | "log">
-> & { intervalMs?: number }
+> &
+  Pick<TailnetWatchOptions, "intervalMs" | "retryIntervalMs">
 
 /** How long one read of the gateway's Tailscale state may take. */
 const TAILNET_READ_TIMEOUT_MS = 5_000
@@ -320,6 +322,7 @@ export function learnTailnetOrigin(
   watchTailnetOrigin({
     ...platform,
     ...(read.intervalMs ? { intervalMs: read.intervalMs } : {}),
+    ...(read.retryIntervalMs ? { retryIntervalMs: read.retryIntervalMs } : {}),
     bases,
     onChange(learned) {
       current = undefined

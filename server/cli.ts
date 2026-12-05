@@ -9,6 +9,7 @@ import {
 } from "../shared/listener-origins"
 import {
   watchTailnetOrigin,
+  type TailnetWatchOptions,
   type TailnetWatchPlatform,
 } from "../shared/tailnet-origin"
 import { createWebApp } from "./web"
@@ -116,7 +117,8 @@ export function readWebServerConfig(getenv: Getenv): WebServerConfig {
 /** Seams for reading the gateway's tailnet address; production uses defaults. */
 export type TailnetReadOptions = Partial<
   Pick<TailnetWatchPlatform, "readJson" | "log">
-> & { intervalMs?: number }
+> &
+  Pick<TailnetWatchOptions, "intervalMs" | "retryIntervalMs">
 
 /** How long one read of the gateway's Tailscale state may take. */
 const TAILNET_READ_TIMEOUT_MS = 5_000
@@ -168,6 +170,7 @@ function operatorOrigins(
   watchTailnetOrigin({
     ...platform,
     ...(read.intervalMs ? { intervalMs: read.intervalMs } : {}),
+    ...(read.retryIntervalMs ? { retryIntervalMs: read.retryIntervalMs } : {}),
     bases: [tailnet.gateway],
     onChange(learned) {
       origins = config.origins

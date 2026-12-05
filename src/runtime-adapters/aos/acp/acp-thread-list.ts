@@ -34,10 +34,11 @@ export type AcpThreadListConnection = Pick<
 export type AcpThreadListOptions = {
   connection: AcpThreadListConnection
   /**
-   * Associates Assistant UI's optimistic local id with the chosen Agent, and
-   * hands over the Session made as the draft opened.
+   * Associates Assistant UI's optimistic local id with the chosen Agent, hands
+   * over the Session made as the draft opened, and takes it back when the
+   * draft's first message is refused.
    */
-  drafts: Pick<AosDraftRegistry, "agentFor" | "claim">
+  drafts: Pick<AosDraftRegistry, "agentFor" | "claim" | "release">
   /** The title tracked from `session_info_update`, for `generateTitle`. */
   titleFor: (remoteId: string) => string | undefined
   /** Resolves Agents for Sessions this adapter has not listed itself. */
@@ -48,6 +49,19 @@ export type AcpThreadListOptions = {
 
 export type AcpThreadListAdapter = RemoteThreadListAdapter & {
   agentFor(remoteId: string): string | undefined
+  /**
+   * The Session a draft's first message runs in, resolved without naming the
+   * thread: the thread takes it only once `settleDraft` reports the message
+   * accepted.
+   */
+  draftSession(localId: string): Promise<string>
+  /**
+   * Ends a draft's first message. Accepted, the thread initializes on its
+   * Session; refused, the initialization fails, so Assistant UI keeps the
+   * thread a draft that names no Session, row, or URL, and the draft keeps
+   * the Session it was backed by for its next try.
+   */
+  settleDraft(localId: string, accepted: boolean): void
   historyFor?: never
 }
 
@@ -94,7 +108,15 @@ export function createAcpThreadListAdapter({
 }: AcpThreadListOptions): AcpThreadListAdapter {
   const listed = new Map<string, RemoteThreadMetadata>()
   const agents = new Map<string, string>()
-  const initializations = new Map<string, Promise<{ remoteId: string }>>()
+  /** Each draft's first message in flight: its Session, then its outcome. */
+  const firstTurns = new Map<
+    string,
+    {
+      readonly session: Promise<string>
+      readonly accepted: Promise<boolean>
+      settle(accepted: boolean): void
+    }
+  >()
 
   function remember({
     metadata,
@@ -128,12 +150,17 @@ export function createAcpThreadListAdapter({
 
   /**
    * The Session a draft's first message runs in: the one made as the draft
-   * opened, or, where that create failed, a new one.
+   * opened, or, where that create failed, a new one. A create that fails here
+   * is forgotten, so the next try creates again.
    */
-  async function create(localId: string, agentId: string) {
-    const existing = initializations.get(localId)
+  function firstTurn(localId: string, agentId: string) {
+    const existing = firstTurns.get(localId)
     if (existing) return existing
-    const initialization = drafts
+    let settle: (accepted: boolean) => void = () => undefined
+    const accepted = new Promise<boolean>((resolve) => {
+      settle = resolve
+    })
+    const session = drafts
       .claim(localId)
       .then(
         async (backing) =>
@@ -141,11 +168,21 @@ export function createAcpThreadListAdapter({
       )
       .then((sessionId) => {
         agents.set(sessionId, agentId)
-        return { remoteId: sessionId }
+        return sessionId
       })
-      .finally(() => initializations.delete(localId))
-    initializations.set(localId, initialization)
-    return initialization
+    const turn = { session, accepted, settle }
+    firstTurns.set(localId, turn)
+    session.catch(() => {
+      if (firstTurns.get(localId) === turn) firstTurns.delete(localId)
+    })
+    return turn
+  }
+
+  /** The draft's first message, which needs the Agent the draft was opened for. */
+  function draftTurn(localId: string) {
+    const agentId = drafts.agentFor(localId)
+    if (!agentId) throw new Error("An AOS Session needs an owning Agent")
+    return firstTurn(localId, agentId)
   }
 
   return {
@@ -218,11 +255,31 @@ export function createAcpThreadListAdapter({
       }
     },
 
+    /**
+     * A draft initializes only once its first message is accepted, so a
+     * refused one leaves the thread a draft rather than a Session the catalog
+     * never lists.
+     */
     async initialize(sessionId: string) {
-      const draftAgentId = drafts.agentFor(sessionId)
-      if (draftAgentId) return create(sessionId, draftAgentId)
+      if (drafts.agentFor(sessionId)) {
+        const turn = draftTurn(sessionId)
+        const remoteId = await turn.session
+        if (!(await turn.accepted))
+          throw new Error("The draft's first message was refused")
+        return { remoteId }
+      }
       if (listed.has(sessionId)) return { remoteId: sessionId }
       throw new Error("An AOS Session needs an owning Agent")
+    },
+
+    draftSession: async (localId: string) => draftTurn(localId).session,
+
+    settleDraft(localId: string, accepted: boolean) {
+      const turn = firstTurns.get(localId)
+      if (!turn) return
+      firstTurns.delete(localId)
+      if (!accepted) drafts.release(localId)
+      turn.settle(accepted)
     },
 
     agentFor(remoteId: string) {

@@ -359,11 +359,21 @@ function ReadyAosRuntimeProvider({
             })
           : undefined
       }, [agentId, localId, remoteId])
-      // The thread list owns Session creation, so a draft's first turn resolves
-      // its Session through the same initialization the list already dedupes.
+      // The thread list owns Session creation. A draft's first turn resolves
+      // its Session there without naming the thread, which initializes on it
+      // only once the turn is accepted; a refused one leaves the draft a draft.
       const resolveSessionId = useCallback(
-        async () => (await aui.threadListItem.initialize()).remoteId,
-        [aui]
+        async () =>
+          localId && drafts.agentFor(localId)
+            ? threadList.draftSession(localId)
+            : (await aui.threadListItem.initialize()).remoteId,
+        [aui, localId]
+      )
+      const settleDraftTurn = useCallback(
+        (accepted: boolean) => {
+          if (localId) threadList.settleDraft(localId, accepted)
+        },
+        [localId]
       )
       const threadRuntime = useRef<AssistantRuntime | undefined>(undefined)
       const onComposerPrefill = useCallback((text: string) => {
@@ -383,6 +393,7 @@ function ReadyAosRuntimeProvider({
         // The workspace client folds what the bound Session reports.
         subscribeSession: client.subscribeSession,
         resolveSessionId,
+        settleDraftTurn,
         stageAttachments,
         messageRewind: rewindSource,
         onComposerPrefill,

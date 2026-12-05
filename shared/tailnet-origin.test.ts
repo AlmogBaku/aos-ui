@@ -13,15 +13,12 @@ const GUEST_GATEWAY = "http://gateway:4101"
 const running = (url: string) => ({ state: "running", url })
 
 /**
- * A watch over `bases` on the fake clock, every read answered by the body
- * `answers` holds for its URL at that moment (a thrown value is a failed
- * read), and every change and log line recorded.
+ * A watch over `bases` on the fake clock, rereading after 100 ms while it
+ * knows an origin and after 10 ms while it does not, every read answered by
+ * the body `answers` holds for its URL at that moment (a thrown value is a
+ * failed read), and every change and log line recorded.
  */
-function watch(
-  bases: string[],
-  answers: Map<string, unknown>,
-  intervalMs = 100
-) {
+function watch(bases: string[], answers: Map<string, unknown>) {
   const changes: Array<LearnedTailnetOrigin | undefined> = []
   const log = vi.fn<TailnetWatchPlatform["log"]>()
   const readJson = vi.fn(async (url: string) => {
@@ -31,7 +28,8 @@ function watch(
   })
   const watching = watchTailnetOrigin({
     bases,
-    intervalMs,
+    intervalMs: 100,
+    retryIntervalMs: 10,
     readJson,
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
@@ -71,6 +69,41 @@ describe("the gateway's tailnet address", () => {
       "https://agents.tail1234.ts.net",
       undefined,
     ])
+    watching.stop()
+  })
+
+  it("asks again soon while it knows no origin, and only at the slow interval once it does", async () => {
+    const clock = useFakeClock()
+    const answers = new Map<string, unknown>([
+      [stateAt(GATEWAY), new Error("connection refused")],
+    ])
+    const watching = watch([GATEWAY], answers)
+    await watching.ready
+    const reads = () => watching.readJson.mock.calls.length
+    expect(reads()).toBe(1)
+
+    // Unreachable, then answering without a URL: the retry interval.
+    answers.set(stateAt(GATEWAY), { state: "running" })
+    await clock.advance(9)
+    expect(reads()).toBe(1)
+    await clock.advance(1)
+    expect(reads()).toBe(2)
+
+    // Known: nothing at the retry interval, the next read at the slow one.
+    answers.set(stateAt(GATEWAY), running("https://aos.tail1234.ts.net"))
+    await clock.advance(10)
+    expect(reads()).toBe(3)
+    expect(watching.current()?.origin).toBe("https://aos.tail1234.ts.net")
+    await clock.advance(99)
+    expect(reads()).toBe(3)
+
+    // Lost while the gateway restarts: kept, and back to the retry interval.
+    answers.set(stateAt(GATEWAY), new Error("connection refused"))
+    await clock.advance(1)
+    expect(reads()).toBe(4)
+    expect(watching.current()?.origin).toBe("https://aos.tail1234.ts.net")
+    await clock.advance(10)
+    expect(reads()).toBe(5)
     watching.stop()
   })
 

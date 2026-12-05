@@ -45,16 +45,24 @@ type FakeItem = {
  * test releases them, so what the hook does *before* a mutation settles is
  * observable.
  */
-function createFakeThreadList(threadIds: readonly string[]) {
+function createFakeThreadList(
+  threadIds: readonly string[],
+  /** Drafts that kept their local id once bound to a Session. */
+  boundDrafts: readonly FakeItem[] = []
+) {
   const log: string[] = []
   const pending = new Map<string, () => void>()
   const listeners = new Set<() => void>()
-  const items = new Map<string, FakeItem>(
-    threadIds.map((id) => [
+  const items = new Map<string, FakeItem>([
+    ...threadIds.map((id): [string, FakeItem] => [
       id,
       { id, remoteId: id, title: id, status: "regular" },
-    ])
-  )
+    ]),
+    ...boundDrafts.map((item): [string, FakeItem] => [item.id, item]),
+  ])
+  /** How many messages the thread on screen shows. */
+  let shownMessages = 0
+  const threadListeners = new Set<() => void>()
   let mainThreadId = "draft-0"
   let drafts = 0
   items.set(mainThreadId, { id: mainThreadId, status: "new" })
@@ -97,7 +105,9 @@ function createFakeThreadList(threadIds: readonly string[]) {
     },
     switchToThread: async (sessionId: string) => {
       log.push(`switch:${sessionId}`)
-      mainThreadId = sessionId
+      mainThreadId =
+        [...items.values()].find(({ remoteId }) => remoteId === sessionId)
+          ?.id ?? sessionId
       notify()
     },
     switchToNewThread: async () => {
@@ -139,7 +149,25 @@ function createFakeThreadList(threadIds: readonly string[]) {
       pending.delete(action)
       resolve?.()
     },
-    runtime: { threads } as unknown as AssistantRuntime,
+    showMessages: (count: number) => {
+      shownMessages = count
+      for (const listener of threadListeners) listener()
+    },
+    runtime: {
+      threads,
+      thread: {
+        getState: () => ({
+          isLoading: false,
+          messages: Array.from({ length: shownMessages }, (_, at) => ({
+            id: `m-${at}`,
+          })),
+        }),
+        subscribe: (listener: () => void) => {
+          threadListeners.add(listener)
+          return () => threadListeners.delete(listener)
+        },
+      },
+    } as unknown as AssistantRuntime,
   }
 }
 
@@ -184,6 +212,56 @@ async function mountNavigation(
   await waitFor(() => expect(result.current.visibleThreadId).toBe("s-recent"))
   return { ...threadList, result, workspace }
 }
+
+it("lists no row for the Session a draft on screen is bound to until one of its messages is stored", async () => {
+  const drafted: SessionMetadata = {
+    sessionId: "s-drafted",
+    agentId: "agent-a",
+    updatedAt: "2026-09-08T09:50:00.000Z",
+    status: "idle",
+  }
+  const threadList = createFakeThreadList(
+    ["s-recent"],
+    [{ id: "draft-local", remoteId: "s-drafted", status: "regular" }]
+  )
+  window.history.replaceState({}, "", "/agent-a/s-drafted")
+  const { result } = renderHook(() =>
+    useWorkspaceNavigation({
+      bundle: {
+        assistantRuntime: threadList.runtime,
+        workspace: createWorkspace([recent, drafted]),
+      },
+      locale: "en",
+      dictionary: en,
+      now: NOW,
+      readNow: () => NOW,
+    })
+  )
+  const rows = () => {
+    const catalog = result.current.navigationCatalog.get("agent-a")
+    return {
+      tabs: result.current.sessionView.openSessions.map((s) => s.sessionId),
+      history: result.current.sessionView.allSessions.map((s) => s.sessionId),
+      open: catalog?.openSessions.map((s) => s.sessionId),
+      catalogHistory: catalog?.historySessions.map((s) => s.sessionId),
+    }
+  }
+
+  // Still the conversation on screen, but no list names it.
+  await waitFor(() => expect(result.current.visibleThreadId).toBe("s-drafted"))
+  expect(rows()).toEqual({
+    tabs: ["s-recent"],
+    history: ["s-recent"],
+    open: ["s-recent"],
+    catalogHistory: [],
+  })
+
+  act(() => threadList.showMessages(1))
+
+  expect(rows().tabs).toContain("s-drafted")
+  expect(rows().history).toContain("s-drafted")
+  expect(rows().open).toContain("s-drafted")
+})
 
 it("leaves an archived Session behind before the provider confirms", async () => {
   const { result, log, release } = await mountNavigation(

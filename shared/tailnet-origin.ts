@@ -5,10 +5,17 @@ import {
 } from "@harness-gw/sdk/protocol"
 
 /**
- * How often a program re-reads the gateway's tailnet address, so a renamed
- * node is picked up without a restart.
+ * How often a program re-reads the gateway's tailnet address while its last
+ * read named one, so a renamed node is picked up without a restart.
  */
 export const TAILNET_READ_INTERVAL_MS = 30_000
+
+/**
+ * How often a program re-reads the gateway's tailnet address while its last
+ * read named none (the gateway unreachable, still starting, or its node not
+ * `running` with a URL), so the address is learned soon after a restart.
+ */
+export const TAILNET_RETRY_INTERVAL_MS = 2_000
 
 /**
  * The origin a valid Tailscale state body names: its `url`'s origin while the
@@ -48,20 +55,26 @@ export type TailnetWatchOptions = TailnetWatchPlatform & {
   bases: readonly string[]
   /** Called with each learned value that differs from the last. */
   onChange: (learned: LearnedTailnetOrigin | undefined) => void
+  /** The wait after a read that named an origin. */
   intervalMs?: number
+  /** The wait after a read that named none, or that no base answered. */
+  retryIntervalMs?: number
 }
 
 /**
- * Reads the gateway's tailnet address now and every `intervalMs` after, and
+ * Reads the gateway's tailnet address now and again after each read, and
  * hands each change to `onChange`: the node's origin while it is `running`,
- * and nothing once a gateway answers it is not. A read no base answers with a
- * valid state keeps the last value and is logged once, until a read succeeds
- * again. `ready` settles after the first read; `stop` ends the reads.
+ * and nothing once a gateway answers it is not. The next read comes after
+ * `intervalMs` when this one named an origin, and after `retryIntervalMs`
+ * otherwise. A read no base answers with a valid state keeps the last value
+ * and is logged once, until a read succeeds again. `ready` settles after the
+ * first read; `stop` ends the reads.
  */
 export function watchTailnetOrigin({
   bases,
   onChange,
   intervalMs = TAILNET_READ_INTERVAL_MS,
+  retryIntervalMs = TAILNET_RETRY_INTERVAL_MS,
   readJson,
   setTimer,
   clearTimer,
@@ -78,7 +91,8 @@ export function watchTailnetOrigin({
       () => "invalid" as const
     )
 
-  async function read() {
+  /** Reads the address once; true when a base answered one. */
+  async function read(): Promise<boolean> {
     for (const base of bases) {
       const origin = await readAt(base)
       if (origin === "invalid") continue
@@ -91,18 +105,20 @@ export function watchTailnetOrigin({
         current = learned
         onChange(learned)
       }
-      return
+      return learned !== undefined
     }
     if (!failing)
       log(
         `aos-ui: the gateway's tailnet address could not be read at ${bases.join(", ")}; keeping ${current?.origin ?? "none"}`
       )
     failing = true
+    return false
   }
 
   async function loop() {
-    await read()
-    if (!stopped) timer = setTimer(() => void loop(), intervalMs)
+    const named = await read()
+    if (!stopped)
+      timer = setTimer(() => void loop(), named ? intervalMs : retryIntervalMs)
   }
 
   const ready = loop()

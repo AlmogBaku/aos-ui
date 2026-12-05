@@ -150,6 +150,36 @@ describe("buildAgentSessionView", () => {
     ])
   })
 
+  it("lists no row for a Session a draft bound before any message was stored", () => {
+    const unsent: SessionMetadata = {
+      sessionId: "drafted",
+      agentId: "aster",
+      updatedAt: "2026-09-03T11:59:00.000Z",
+      status: "idle",
+    }
+
+    const result = buildAgentSessionView({
+      agentId: "aster",
+      sessions: [...sessions, unsent],
+      // Even opened by hand and on screen, the draft is the conversation, not a row.
+      manuallyOpenedThreadIds: new Set(["drafted", "boundary"]),
+      titles: new Map(),
+      now,
+      visibleThreadId: "drafted",
+      unsentDraftIds: new Set(["drafted"]),
+    })
+
+    // A Session with stored messages, sent or manually opened, keeps its row.
+    expect(result.openSessions.map(({ sessionId }) => sessionId)).toEqual([
+      "recent",
+      "boundary",
+    ])
+    expect(result.allSessions.map(({ sessionId }) => sessionId)).toEqual([
+      "recent",
+      "boundary",
+    ])
+  })
+
   it("uses a readable fallback without changing provider metadata", () => {
     const result = buildAgentSessionView({
       agentId: "aster",

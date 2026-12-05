@@ -102,6 +102,23 @@ function useThreadListState(runtime: AssistantRuntime) {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
 
+/**
+ * Whether the thread on screen holds no message once loaded: a draft bound to
+ * a Session that stores none of its turns is still a draft, not a Session row.
+ */
+function useMainThreadEmpty(runtime: AssistantRuntime) {
+  const subscribe = useCallback(
+    (listener: () => void) => runtime.thread.subscribe(listener),
+    [runtime]
+  )
+  const getSnapshot = useCallback(() => {
+    const { isLoading, messages } = runtime.thread.getState()
+    return !isLoading && messages.length === 0
+  }, [runtime])
+
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
 function toError(error: unknown) {
   return error instanceof Error ? error : new Error(String(error))
 }
@@ -168,6 +185,7 @@ export function useWorkspaceNavigation({
   const navigate = useNavigate()
   const pathname = location.pathname || "/"
   const threadState = useThreadListState(runtime)
+  const mainThreadEmpty = useMainThreadEmpty(runtime)
   const [sessionSnapshot, setSessionSnapshot] = useState<SessionSnapshot>({
     key: "",
     sessions: [],
@@ -399,6 +417,20 @@ export function useWorkspaceNavigation({
   const mainItem = threadState.threadItems[threadState.mainThreadId]
   const mainItemId = mainItem?.id
   const openSessionId = mainItem?.remoteId ?? mainItem?.externalId
+  // A draft keeps its local id once bound, so one bound to a Session that holds
+  // none of its messages renders as the conversation but lists no row.
+  const mainRemoteId = mainItem?.remoteId
+  const unsentDraftIds = useMemo(
+    () =>
+      new Set(
+        mainRemoteId !== undefined &&
+          mainItemId !== mainRemoteId &&
+          mainThreadEmpty
+          ? [mainRemoteId]
+          : []
+      ),
+    [mainItemId, mainRemoteId, mainThreadEmpty]
+  )
   // A reload lists page one only, so a shown Session can drop out of the
   // thread list; its metadata is still read, so the conversation stays up.
   // One not shown yet waits for the list: mounting it sooner races its replay.
@@ -1133,6 +1165,7 @@ export function useWorkspaceNavigation({
         now: eligibilityNow,
         untitledLabel: dictionary.actions.newSession,
         visibleThreadId,
+        unsentDraftIds,
       })
     : { openSessions: [], allSessions: [], archivedSessions: [] }
   const sessionView = {
@@ -1155,6 +1188,7 @@ export function useWorkspaceNavigation({
     now: eligibilityNow,
     untitledLabel: dictionary.actions.newSession,
     visibleThreadId,
+    unsentDraftIds,
   })
 
   async function selectAgent(agentId: string) {
