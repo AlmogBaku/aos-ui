@@ -8,9 +8,13 @@
 //! whenever it moves. Scrolling inside the page (the conversation, a list) is
 //! a different scroll view and is untouched.
 
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject};
-use objc2::{define_class, msg_send, ClassType};
+use std::cell::RefCell;
+use std::ffi::CString;
+
+use block2::RcBlock;
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::{AnyClass, AnyObject, AnyProtocol, NSObject};
+use objc2::{class, define_class, msg_send, ClassType};
 use objc2_core_foundation::CGPoint;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -86,7 +90,132 @@ pub(crate) fn remember_device_name() {
             return None;
         }
         let text: *const std::ffi::c_char = msg_send![name, UTF8String];
-        (!text.is_null()).then(|| std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned())
+        (!text.is_null()).then(|| {
+            std::ffi::CStr::from_ptr(text)
+                .to_string_lossy()
+                .into_owned()
+        })
     });
     crate::tailscale::remember_device_name(name);
+}
+
+// The in-app sign-in sheet: the built-in node's own sign-in page in an
+// `ASWebAuthenticationSession`, which shares Safari's cookies, so a sign-in
+// the person already has there (Google, say) carries over. Tailscale's page
+// never calls an app back, so the sheet has no callback scheme: the page
+// closes it once the node is signed in (`close_sign_in`), or the person does.
+#[link(name = "AuthenticationServices", kind = "framework")]
+unsafe extern "C" {}
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements, and the class does
+    // not implement Drop.
+    #[unsafe(super(NSObject))]
+    #[name = "AosUiSignInAnchor"]
+    struct SignInAnchor;
+
+    impl SignInAnchor {
+        /// The window the sheet is presented over: the web view's.
+        #[unsafe(method(presentationAnchorForWebAuthenticationSession:))]
+        fn anchor(&self, _session: &AnyObject) -> *mut AnyObject {
+            ANCHOR.with(|anchor| {
+                anchor
+                    .borrow()
+                    .as_ref()
+                    .map_or(std::ptr::null_mut(), |window| Retained::as_ptr(window).cast_mut())
+            })
+        }
+    }
+);
+
+thread_local! {
+    // All three live on the main thread, where UIKit runs the sheet.
+    static ANCHOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    static PROVIDER: RefCell<Option<Retained<SignInAnchor>>> = const { RefCell::new(None) };
+    static SESSION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+}
+
+/// Shows `url` (checked by the caller) in the sheet, closing one already
+/// open first.
+pub(crate) fn open_sign_in<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<(), String> {
+    let window = app
+        .get_webview_window(crate::MAIN_WINDOW)
+        .ok_or("the main window is gone")?;
+    let url = CString::new(url).map_err(|e| e.to_string())?;
+    window
+        .with_webview(move |webview| {
+            let web_view = webview.inner() as *mut AnyObject;
+            if web_view.is_null() {
+                return;
+            }
+            close_session();
+            // SAFETY: this closure runs on the main thread; every selector is
+            // the documented one of its class, and each object passed lives
+            // for the call.
+            unsafe {
+                let ui_window: *mut AnyObject = msg_send![web_view, window];
+                ANCHOR.with(|anchor| *anchor.borrow_mut() = Retained::retain(ui_window));
+                let text: *mut AnyObject =
+                    msg_send![class!(NSString), stringWithUTF8String: url.as_ptr()];
+                let page: *mut AnyObject = msg_send![class!(NSURL), URLWithString: text];
+                if page.is_null() {
+                    return;
+                }
+                // Called once the sheet closes, whoever closed it.
+                let done = RcBlock::new(|_url: *mut AnyObject, _error: *mut AnyObject| {
+                    SESSION.with(|session| session.borrow_mut().take());
+                });
+                let allocated: Allocated<AnyObject> =
+                    msg_send![class!(ASWebAuthenticationSession), alloc];
+                let session: Option<Retained<AnyObject>> = msg_send![
+                    allocated,
+                    initWithURL: page,
+                    callbackURLScheme: std::ptr::null_mut::<AnyObject>(),
+                    completionHandler: &*done
+                ];
+                let Some(session) = session else { return };
+                let provider = PROVIDER.with(|slot| {
+                    slot.borrow_mut()
+                        .get_or_insert_with(|| {
+                            conform_to_presentation_protocol();
+                            msg_send![SignInAnchor::class(), new]
+                        })
+                        .clone()
+                });
+                let _: () = msg_send![&*session, setPresentationContextProvider: &*provider];
+                let started: bool = msg_send![&*session, start];
+                if started {
+                    SESSION.with(|slot| *slot.borrow_mut() = Some(session));
+                }
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// Closes the sheet, if one is open.
+pub(crate) fn close_sign_in<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.run_on_main_thread(close_session);
+}
+
+fn close_session() {
+    if let Some(session) = SESSION.with(|slot| slot.borrow_mut().take()) {
+        // SAFETY: on the main thread; `cancel` is the session's own.
+        let _: () = unsafe { msg_send![&*session, cancel] };
+    }
+}
+
+/// Declares that the anchor class provides the sheet's window, as the
+/// session expects of its presentation context provider.
+fn conform_to_presentation_protocol() {
+    if let Some(protocol) = AnyProtocol::get(c"ASWebAuthenticationPresentationContextProviding") {
+        let class: &AnyClass = SignInAnchor::class();
+        // SAFETY: the class implements the protocol's one required method,
+        // and adding a protocol to a registered class is allowed.
+        unsafe {
+            objc2::ffi::class_addProtocol(
+                class as *const AnyClass as *mut AnyClass,
+                protocol as *const AnyProtocol,
+            );
+        }
+    }
 }

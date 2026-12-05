@@ -259,7 +259,12 @@ The built-in node keeps its state (its keys) in `tailscale/` under the app
 data directory, a directory only this user can enter, its files `0600`. On
 first start it asks for a sign-in; the shell reports the sign-in URL, the
 state, the login once signed in, and the online nodes of the tailnet,
-Harness Gateways first. Sign out logs the node out through its local API
+Harness Gateways first. On macOS the sign-in page opens in the browser. On
+iOS it opens in an in-app sheet (`ASWebAuthenticationSession`, through
+`tailscale_sign_in_open`, which takes no address and shows only the node's
+own `https` sign-in page); the sheet shares Safari's cookies, so a sign-in
+the person already has there carries over, and the app closes it once the
+node is past the sign-in page. Sign out logs the node out through its local API
 (as `tailscale logout` does), which expires its key at the coordination
 server, then stops it and deletes its state; the stored address stays. The
 logout is waited for about 5 seconds, so a sign-out without a network still

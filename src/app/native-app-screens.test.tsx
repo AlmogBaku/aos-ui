@@ -216,6 +216,42 @@ describe("onboarding", () => {
     expect(commands(), "no reading once it runs").toHaveLength(reads)
   })
 
+  it.each([
+    { sheet: true, browser: [] },
+    { sheet: false, browser: ["https://login.tailscale.example/a/synthetic"] },
+  ])(
+    "on iOS shows the sign-in page in the in-app sheet (shown: $sheet), and closes it once past it",
+    async ({ sheet, browser }) => {
+      const clock = useFakeClock()
+      let answer: TailscaleStatus = {
+        signIn: "needs_login",
+        signInUrl: "https://login.tailscale.example/a/synthetic",
+        login: null,
+        servers: [],
+      }
+      const { shell, commands } = onboarding(
+        { os: "ios" },
+        { tailscale: () => answer, signInSheet: sheet }
+      )
+      const sheetCommands = () =>
+        commands().filter((command) => command.startsWith("tailscale_sign_in"))
+
+      choose(ways.tailscale)
+      await act(() => clock.advance(100))
+      expect(sheetCommands()).toEqual(["tailscale_sign_in_open"])
+      expect(shell.openedUrls, "Safari only when no sheet showed").toEqual(
+        browser
+      )
+
+      answer = { ...answer, signIn: "needs_approval", signInUrl: null }
+      await act(() => clock.advance(100))
+      expect(sheetCommands()).toEqual([
+        "tailscale_sign_in_open",
+        "tailscale_sign_in_close",
+      ])
+    }
+  )
+
   it("says Tailscale could not start, and tries again on request", async () => {
     let fail = true
     const { commands } = onboarding(

@@ -71,6 +71,7 @@ export function fakeShell({
   update = null,
   automatic = true,
   checks = [],
+  signInSheet = true,
   tailscale = {
     signIn: "off",
     signInUrl: null,
@@ -99,6 +100,8 @@ export function fakeShell({
   automatic?: boolean
   /** Releases later checks answer in turn, after `update`; the last repeats. */
   checks?: Array<ShellUpdate | null>
+  /** What `tailscale_sign_in_open` answers: whether the sheet showed. */
+  signInSheet?: boolean
   /**
    * What every `tailscale_*` command answers, or the answer to each command
    * by name; a thrown error rejects it.
@@ -235,6 +238,10 @@ export function fakeShell({
               ? await tailscale(command)
               : tailscale
           ) as T
+        case SHELL_COMMANDS.tailscaleSignInOpen:
+          return signInSheet as T
+        case SHELL_COMMANDS.tailscaleSignInClose:
+          return undefined as T
         case SHELL_COMMANDS.tailscaleNodeName:
           return nodeName as T
         case SHELL_COMMANDS.tailscaleSetNodeName: {

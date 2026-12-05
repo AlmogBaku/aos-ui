@@ -35,7 +35,24 @@ export function NativeScreen({
         aria-labelledby="native-screen-title"
         dir={locale === "he" ? "rtl" : "ltr"}
       >
-        <div className="mb-5">
+        <div className="mb-7 flex items-center gap-3">
+          {/* The app's theme, not the system's, picks the logo's colours. */}
+          <span className="flex size-11 items-center justify-center overflow-hidden rounded-2xl bg-secondary">
+            <img
+              src="/logo-light.svg"
+              alt=""
+              width={40}
+              height={40}
+              className="size-10 object-contain dark:hidden"
+            />
+            <img
+              src="/logo-dark.svg"
+              alt=""
+              width={40}
+              height={40}
+              className="hidden size-10 object-contain dark:block"
+            />
+          </span>
           <span className="aos-wordmark text-base">AOS</span>
         </div>
         <h1

@@ -126,9 +126,12 @@ pub struct PlainDialer;
 impl Dialer for PlainDialer {
     fn dial(&self, host: String, port: u16) -> Dialing {
         Box::pin(async move {
-            let stream = tokio::time::timeout(PLAIN_CONNECT_TIMEOUT, TcpStream::connect((host.as_str(), port)))
-                .await
-                .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timed out"))??;
+            let stream = tokio::time::timeout(
+                PLAIN_CONNECT_TIMEOUT,
+                TcpStream::connect((host.as_str(), port)),
+            )
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timed out"))??;
             Ok(Box::new(stream) as Box<dyn Stream>)
         })
     }
@@ -140,7 +143,12 @@ pub struct RefuseDialer;
 
 impl Dialer for RefuseDialer {
     fn dial(&self, _host: String, _port: u16) -> Dialing {
-        Box::pin(async { Err(io::Error::new(io::ErrorKind::PermissionDenied, "not a probed peer")) })
+        Box::pin(async {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "not a probed peer",
+            ))
+        })
     }
 }
 
@@ -212,7 +220,8 @@ async fn read_head<S: AsyncRead + Unpin>(stream: &mut S) -> io::Result<(String, 
     loop {
         if let Some(end) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
             let rest = buffer.split_off(end + 4);
-            let head = String::from_utf8(buffer).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "head is not UTF-8"))?;
+            let head = String::from_utf8(buffer)
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "head is not UTF-8"))?;
             return Ok((head, rest));
         }
         if buffer.len() > HEAD_LIMIT {
@@ -266,12 +275,16 @@ async fn serve(
         Ok(upstream) => upstream,
         Err(_) => {
             client
-                .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .write_all(
+                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
                 .await?;
             return Ok(());
         }
     };
-    client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+    client
+        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+        .await?;
     if !early.is_empty() {
         upstream.write_all(&early).await?;
     }
@@ -296,7 +309,9 @@ pub async fn tunnel(proxy: SocketAddr, host: &str, port: u16) -> io::Result<TcpS
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "the proxy did not answer"))??;
     let status = head.split_whitespace().nth(1).unwrap_or_default();
     if status != "200" || !early.is_empty() {
-        return Err(io::Error::other(format!("the proxy refused the connection (HTTP {status})")));
+        return Err(io::Error::other(format!(
+            "the proxy refused the connection (HTTP {status})"
+        )));
     }
     Ok(stream)
 }
@@ -357,7 +372,10 @@ mod tests {
             parse_connect("CONNECT aos.tail1234.ts.net:443 HTTP/1.1\r\nHost: x\r\n\r\n"),
             Some(("aos.tail1234.ts.net".into(), 443))
         );
-        assert_eq!(parse_connect("CONNECT [fd7a:115c:a1e0::1]:443 HTTP/1.1\r\n"), Some(("fd7a:115c:a1e0::1".into(), 443)));
+        assert_eq!(
+            parse_connect("CONNECT [fd7a:115c:a1e0::1]:443 HTTP/1.1\r\n"),
+            Some(("fd7a:115c:a1e0::1".into(), 443))
+        );
         for bad in [
             "GET http://aos.tail1234.ts.net/ HTTP/1.1",
             "CONNECT aos.tail1234.ts.net HTTP/1.1",
@@ -381,14 +399,20 @@ mod tests {
 
     impl Dialer for Echo {
         fn dial(&self, host: String, port: u16) -> Dialing {
-            self.dials.lock().unwrap().push(format!("{}:{host}:{port}", self.name));
+            self.dials
+                .lock()
+                .unwrap()
+                .push(format!("{}:{host}:{port}", self.name));
             let name = self.name;
             Box::pin(async move {
                 let (near, mut far) = tokio::io::duplex(1024);
                 tokio::spawn(async move {
                     let mut buf = [0u8; 64];
                     while let Ok(n) = far.read(&mut buf).await {
-                        if n == 0 || far.write_all(name.as_bytes()).await.is_err() || far.write_all(&buf[..n]).await.is_err() {
+                        if n == 0
+                            || far.write_all(name.as_bytes()).await.is_err()
+                            || far.write_all(&buf[..n]).await.is_err()
+                        {
                             break;
                         }
                     }
@@ -412,17 +436,35 @@ mod tests {
             let dials = Arc::new(Mutex::new(Vec::new()));
             let proxy = ConnectProxy::start(
                 Arc::new(|| Policy::new(Some("https://aos.tail1234.ts.net"), Some(8443), None)),
-                Arc::new(Echo { name: "tailnet", dials: dials.clone() }),
-                Arc::new(Echo { name: "plain", dials: dials.clone() }),
+                Arc::new(Echo {
+                    name: "tailnet",
+                    dials: dials.clone(),
+                }),
+                Arc::new(Echo {
+                    name: "plain",
+                    dials: dials.clone(),
+                }),
             )
             .await
             .unwrap();
             assert!(proxy.address().ip().is_loopback());
-            assert_eq!(proxy.url(), format!("http://127.0.0.1:{}", proxy.address().port()));
+            assert_eq!(
+                proxy.url(),
+                format!("http://127.0.0.1:{}", proxy.address().port())
+            );
 
-            assert_eq!(through(proxy.address(), "aos.tail1234.ts.net", 443).await, "tailnetping");
-            assert_eq!(through(proxy.address(), "aos.tail1234.ts.net", 8443).await, "tailnetping");
-            assert_eq!(through(proxy.address(), "fonts.googleapis.com", 443).await, "plainping");
+            assert_eq!(
+                through(proxy.address(), "aos.tail1234.ts.net", 443).await,
+                "tailnetping"
+            );
+            assert_eq!(
+                through(proxy.address(), "aos.tail1234.ts.net", 8443).await,
+                "tailnetping"
+            );
+            assert_eq!(
+                through(proxy.address(), "fonts.googleapis.com", 443).await,
+                "plainping"
+            );
             assert_eq!(
                 dials.lock().unwrap().as_slice(),
                 [
@@ -463,7 +505,9 @@ mod tests {
             )
             .await
             .unwrap();
-            let error = tunnel(proxy.address(), "aos.tail1234.ts.net", 443).await.unwrap_err();
+            let error = tunnel(proxy.address(), "aos.tail1234.ts.net", 443)
+                .await
+                .unwrap_err();
             assert!(error.to_string().contains("502"), "{error}");
         });
     }

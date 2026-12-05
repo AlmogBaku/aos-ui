@@ -297,6 +297,14 @@ export const SHELL_COMMANDS = {
    * state. The stored address stays here; the Settings UI forgets it next.
    */
   tailscaleSignOut: "tailscale_sign_out",
+  /**
+   * `tailscale_sign_in_open()`, iOS: shows the built-in node's own sign-in
+   * page in an in-app sheet that shares Safari's sign-ins; false when the
+   * node has no page to show.
+   */
+  tailscaleSignInOpen: "tailscale_sign_in_open",
+  /** `tailscale_sign_in_close()`, iOS: closes that sheet, if it is open. */
+  tailscaleSignInClose: "tailscale_sign_in_close",
   /** `tailscale_node_name()`: the built-in node's name on the tailnet. */
   tailscaleNodeName: "tailscale_node_name",
   /**

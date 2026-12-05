@@ -18,6 +18,25 @@ type Copy = Dictionary["nativeApp"]
 /** What signing the built-in node in needs of the app host. */
 export type SignInHost = Pick<AppHost, "tailscale" | "openExternal">
 
+/**
+ * Opens the node's sign-in page: in the in-app sheet where the app has one
+ * (iOS, which keeps the person's Safari sign-ins), otherwise, or when the
+ * sheet cannot open, in the browser.
+ */
+function openSignInPage(host: SignInHost, url: string) {
+  const sheet = host.tailscale.signInSheet
+  if (!sheet) {
+    host.openExternal(url)
+    return
+  }
+  sheet.open().then(
+    (shown) => {
+      if (!shown) host.openExternal(url)
+    },
+    () => host.openExternal(url)
+  )
+}
+
 /** A spinner and what is being waited on, announced politely. */
 export function Waiting({ children }: { children: string }) {
   return (
@@ -99,9 +118,15 @@ export function useNodeSignIn(
   useEffect(() => {
     if (openOnce && signInUrl && opened.current !== signInUrl) {
       opened.current = signInUrl
-      host.openExternal(signInUrl)
+      openSignInPage(host, signInUrl)
     }
   }, [host, signInUrl, openOnce])
+
+  // Past the sign-in page, the sheet that showed it has done its work.
+  const pastSignInPage = status !== undefined && status.signIn !== "needs_login"
+  useEffect(() => {
+    if (pastSignInPage) void host.tailscale.signInSheet?.close().catch(() => {})
+  }, [host, pastSignInPage])
 
   return {
     status,
@@ -207,7 +232,7 @@ export function NodeSignInSteps({
         <div className="mt-5 flex flex-wrap gap-2">
           <Button
             variant={opened ? "outline" : "default"}
-            onClick={() => host.openExternal(signInUrl)}
+            onClick={() => openSignInPage(host, signInUrl)}
           >
             <ExternalLink aria-hidden />
             {opened ? signIn.reopen : signIn.open}

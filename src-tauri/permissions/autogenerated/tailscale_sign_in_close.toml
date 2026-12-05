@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tailscale-sign-in-close"
+description = "Enables the tailscale_sign_in_close command without any pre-configured scope."
+commands.allow = ["tailscale_sign_in_close"]
+
+[[permission]]
+identifier = "deny-tailscale-sign-in-close"
+description = "Denies the tailscale_sign_in_close command without any pre-configured scope."
+commands.deny = ["tailscale_sign_in_close"]

@@ -47,6 +47,8 @@ fn main() {
             "tailscale_status",
             "tailscale_device_servers",
             "tailscale_sign_out",
+            "tailscale_sign_in_open",
+            "tailscale_sign_in_close",
             "tailscale_node_name",
             "tailscale_set_node_name",
             "settings_open",
@@ -62,10 +64,23 @@ fn main() {
 fn build_libtailscale() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let source = manifest.join("libtailscale");
-    for file in ["tailscale.go", "tailscale.c", "tailscale.h", "fd_other.go", "go.mod", "go.sum"] {
+    for file in [
+        "tailscale.go",
+        "tailscale.c",
+        "tailscale.h",
+        "fd_other.go",
+        "go.mod",
+        "go.sum",
+    ] {
         println!("cargo:rerun-if-changed={}", source.join(file).display());
     }
-    for variable in ["GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "GOMODCACHE", "AOS_UI_GO"] {
+    for variable in [
+        "GOFLAGS",
+        "GOPROXY",
+        "GOTOOLCHAIN",
+        "GOMODCACHE",
+        "AOS_UI_GO",
+    ] {
         println!("cargo:rerun-if-env-changed={variable}");
     }
 
@@ -99,7 +114,13 @@ fn build_libtailscale() {
     let go = env::var("AOS_UI_GO").unwrap_or_else(|_| "go".into());
     let status = Command::new(&go)
         .current_dir(&source)
-        .args(["build", "-trimpath", "-buildmode=c-archive", "-ldflags=-s -w", "-o"])
+        .args([
+            "build",
+            "-trimpath",
+            "-buildmode=c-archive",
+            "-ldflags=-s -w",
+            "-o",
+        ])
         .arg(out.join("libtailscale.a"))
         .arg(".")
         .env("CGO_ENABLED", "1")
@@ -110,7 +131,9 @@ fn build_libtailscale() {
         .env("CGO_LDFLAGS", &flags)
         .env(deployment.0, deployment.1)
         .status()
-        .unwrap_or_else(|e| panic!("libtailscale: could not run {go:?} (Go is needed to build the app): {e}"));
+        .unwrap_or_else(|e| {
+            panic!("libtailscale: could not run {go:?} (Go is needed to build the app): {e}")
+        });
     assert!(
         status.success(),
         "libtailscale {LIBTAILSCALE_COMMIT}: go build failed for {target}"
@@ -131,7 +154,10 @@ fn xcrun(args: &[&str]) -> String {
         .args(args)
         .output()
         .unwrap_or_else(|e| panic!("libtailscale: xcrun {args:?}: {e}"));
-    assert!(output.status.success(), "libtailscale: xcrun {args:?} failed");
+    assert!(
+        output.status.success(),
+        "libtailscale: xcrun {args:?} failed"
+    );
     String::from_utf8(output.stdout)
         .expect("xcrun output")
         .trim()

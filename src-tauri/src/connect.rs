@@ -99,7 +99,6 @@ pub struct ConnectResult {
     pub proxy_url: Option<String>,
 }
 
-
 /// One response, as the shell's client saw it. Redirects are never followed by
 /// the client; [`get_on_origin`] decides.
 #[derive(Clone, Debug)]
@@ -170,7 +169,8 @@ impl AddressState {
         if mode == Mode::Tailscale && !self.proxied {
             return Err(ConnectError::new(
                 ConnectErrorCode::RestartRequired,
-                "the window was opened without the Tailscale proxy; reopen the app first".to_string(),
+                "the window was opened without the Tailscale proxy; reopen the app first"
+                    .to_string(),
             ));
         }
         if self.forgotten {
@@ -308,9 +308,11 @@ pub fn main_window_proxied(stored_mode: Option<Mode>) -> bool {
 /// as it is.
 pub fn with_sign_in(error: ConnectError, mode: Mode, sign_in: SignIn) -> ConnectError {
     match (error.code, mode, sign_in) {
-        (ConnectErrorCode::Unreachable, Mode::Tailscale, SignIn::NeedsLogin | SignIn::NeedsApproval) => {
-            ConnectError::new(ConnectErrorCode::TailscaleSignIn, error.detail)
-        }
+        (
+            ConnectErrorCode::Unreachable,
+            Mode::Tailscale,
+            SignIn::NeedsLogin | SignIn::NeedsApproval,
+        ) => ConnectError::new(ConnectErrorCode::TailscaleSignIn, error.detail),
         _ => error,
     }
 }
@@ -323,7 +325,8 @@ pub async fn validate<F: Fetch>(fetch: &F, origin: &str) -> Result<String, Conne
 }
 
 fn origin_url(origin: &str) -> Result<Url, ConnectError> {
-    Url::parse(origin).map_err(|e| ConnectError::new(ConnectErrorCode::InvalidAddress, e.to_string()))
+    Url::parse(origin)
+        .map_err(|e| ConnectError::new(ConnectErrorCode::InvalidAddress, e.to_string()))
 }
 
 fn is_redirect(status: u16) -> bool {
@@ -399,7 +402,10 @@ pub async fn fetch_runtime_config<F: Fetch>(
     .await?;
     match response.status {
         // A reverse proxy in front answers 421 to a host it does not serve.
-        421 => Err(ConnectError::new(ConnectErrorCode::WrongHost, "runtime config: HTTP 421")),
+        421 => Err(ConnectError::new(
+            ConnectErrorCode::WrongHost,
+            "runtime config: HTTP 421",
+        )),
         200..=299 => validate_runtime_config(&response.body)
             .map_err(|detail| ConnectError::new(ConnectErrorCode::InvalidConfig, detail)),
         status => Err(ConnectError::new(
@@ -421,9 +427,18 @@ pub async fn check_gateway<F: Fetch>(fetch: &F, origin: &str) -> Result<(), Conn
     )
     .await?;
     match response.status {
-        421 => Err(ConnectError::new(ConnectErrorCode::WrongHost, "gateway: HTTP 421")),
-        401 => Err(ConnectError::new(ConnectErrorCode::NoIdentity, "gateway: HTTP 401")),
-        403 => Err(ConnectError::new(ConnectErrorCode::NotOperator, "gateway: HTTP 403")),
+        421 => Err(ConnectError::new(
+            ConnectErrorCode::WrongHost,
+            "gateway: HTTP 421",
+        )),
+        401 => Err(ConnectError::new(
+            ConnectErrorCode::NoIdentity,
+            "gateway: HTTP 401",
+        )),
+        403 => Err(ConnectError::new(
+            ConnectErrorCode::NotOperator,
+            "gateway: HTTP 403",
+        )),
         200..=299 => match serde_json::from_slice::<serde_json::Value>(&response.body) {
             Ok(serde_json::Value::Object(_)) => Ok(()),
             _ => Err(ConnectError::new(
@@ -468,7 +483,9 @@ pub fn validate_runtime_config(body: &[u8]) -> Result<String, String> {
     }
     match object.get("mode").and_then(|m| m.as_str()) {
         Some("aos") => {}
-        Some("fixture") => return Err("runtime config is in fixture mode, which has no gateway".into()),
+        Some("fixture") => {
+            return Err("runtime config is in fixture mode, which has no gateway".into())
+        }
         _ => return Err("runtime config has no usable mode".into()),
     }
     for key in ["composerModelSelectorEnabled", "composerContextEnabled"] {
@@ -537,7 +554,8 @@ pub(crate) mod fakes {
 
     pub(crate) const ORIGIN: &str = "https://gateway.example";
     pub(crate) const CONFIG: &str = r#"{"mode":"aos","publicOrigins":["https://gateway.example","tauri://localhost"],"mcpAppSandboxOrigin":"https://sandbox.example","buildId":"b1"}"#;
-    pub(crate) const RUNTIME: &str = r#"{"runtime":{"id":"r","name":"R"},"status":"ready","capabilities":{}}"#;
+    pub(crate) const RUNTIME: &str =
+        r#"{"runtime":{"id":"r","name":"R"},"status":"ready","capabilities":{}}"#;
 
     pub(crate) fn ok(body: &str) -> Response {
         Response {
@@ -583,7 +601,10 @@ pub(crate) mod fakes {
         }
         pub(crate) fn healthy() -> Self {
             Self::default()
-                .with("https://gateway.example/runtime-config.json", Ok(ok(CONFIG)))
+                .with(
+                    "https://gateway.example/runtime-config.json",
+                    Ok(ok(CONFIG)),
+                )
                 .with("https://gateway.example/api/v1/runtime", Ok(ok(RUNTIME)))
         }
         pub(crate) fn calls(&self) -> Vec<String> {
@@ -675,7 +696,10 @@ pub(crate) mod fakes {
             self.state.lock().unwrap().sandbox_port = port;
         }
         fn set_validating(&self, origin: Option<&str>) {
-            self.validations.lock().unwrap().push(origin.map(str::to_owned));
+            self.validations
+                .lock()
+                .unwrap()
+                .push(origin.map(str::to_owned));
             self.state.lock().unwrap().validating = origin.map(str::to_owned);
         }
     }
@@ -686,7 +710,11 @@ mod tests {
     use super::fakes::*;
     use super::*;
 
-    fn run(address: &str, fetch: &FakeFetch, host: &FakeHost) -> Result<ConnectResult, ConnectError> {
+    fn run(
+        address: &str,
+        fetch: &FakeFetch,
+        host: &FakeHost,
+    ) -> Result<ConnectResult, ConnectError> {
         tauri::async_runtime::block_on(connect(address, Mode::Address, fetch, host))
     }
 
@@ -726,9 +754,17 @@ mod tests {
         ] {
             let fetch = FakeFetch::healthy();
             let host = FakeHost::default();
-            assert_eq!(code(run(address, &fetch, &host)), ConnectErrorCode::InvalidAddress, "{address}");
+            assert_eq!(
+                code(run(address, &fetch, &host)),
+                ConnectErrorCode::InvalidAddress,
+                "{address}"
+            );
             host.assert_untouched();
-            assert!(fetch.calls().is_empty(), "{address} sent {:?}", fetch.calls());
+            assert!(
+                fetch.calls().is_empty(),
+                "{address} sent {:?}",
+                fetch.calls()
+            );
         }
     }
 
@@ -742,8 +778,14 @@ mod tests {
                 FakeFetch::healthy().with(config_url, Err(FetchFailure::Unreachable("tls".into()))),
                 ConnectErrorCode::Unreachable,
             ),
-            (FakeFetch::healthy().with(config_url, Ok(status(404))), ConnectErrorCode::InvalidConfig),
-            (FakeFetch::healthy().with(config_url, Ok(ok("<html>"))), ConnectErrorCode::InvalidConfig),
+            (
+                FakeFetch::healthy().with(config_url, Ok(status(404))),
+                ConnectErrorCode::InvalidConfig,
+            ),
+            (
+                FakeFetch::healthy().with(config_url, Ok(ok("<html>"))),
+                ConnectErrorCode::InvalidConfig,
+            ),
             (
                 FakeFetch::healthy().with(config_url, Ok(ok(r#"{"mode":"fixture"}"#))),
                 ConnectErrorCode::InvalidConfig,
@@ -756,13 +798,31 @@ mod tests {
                 FakeFetch::healthy().with(config_url, Err(FetchFailure::TooLarge)),
                 ConnectErrorCode::InvalidConfig,
             ),
-            (FakeFetch::healthy().with(config_url, Ok(status(421))), ConnectErrorCode::WrongHost),
-            (FakeFetch::healthy().with(gateway_url, Ok(status(421))), ConnectErrorCode::WrongHost),
-            (FakeFetch::healthy().with(gateway_url, Ok(status(502))), ConnectErrorCode::GatewayError),
-            (FakeFetch::healthy().with(gateway_url, Ok(status(404))), ConnectErrorCode::GatewayError),
-            (FakeFetch::healthy().with(gateway_url, Ok(ok("ok"))), ConnectErrorCode::GatewayError),
             (
-                FakeFetch::healthy().with(gateway_url, Err(FetchFailure::Unreachable("timeout".into()))),
+                FakeFetch::healthy().with(config_url, Ok(status(421))),
+                ConnectErrorCode::WrongHost,
+            ),
+            (
+                FakeFetch::healthy().with(gateway_url, Ok(status(421))),
+                ConnectErrorCode::WrongHost,
+            ),
+            (
+                FakeFetch::healthy().with(gateway_url, Ok(status(502))),
+                ConnectErrorCode::GatewayError,
+            ),
+            (
+                FakeFetch::healthy().with(gateway_url, Ok(status(404))),
+                ConnectErrorCode::GatewayError,
+            ),
+            (
+                FakeFetch::healthy().with(gateway_url, Ok(ok("ok"))),
+                ConnectErrorCode::GatewayError,
+            ),
+            (
+                FakeFetch::healthy().with(
+                    gateway_url,
+                    Err(FetchFailure::Unreachable("timeout".into())),
+                ),
                 ConnectErrorCode::Unreachable,
             ),
         ];
@@ -775,7 +835,8 @@ mod tests {
 
     #[test]
     fn gateway_error_names_the_status() {
-        let fetch = FakeFetch::healthy().with("https://gateway.example/api/v1/runtime", Ok(status(503)));
+        let fetch =
+            FakeFetch::healthy().with("https://gateway.example/api/v1/runtime", Ok(status(503)));
         let error = run(ORIGIN, &fetch, &FakeHost::default()).unwrap_err();
         assert_eq!(error.code, ConnectErrorCode::GatewayError);
         assert!(error.detail.contains("503"), "{}", error.detail);
@@ -784,12 +845,24 @@ mod tests {
     #[test]
     fn cross_host_redirect_is_refused_not_followed() {
         for (path, target) in [
-            ("/runtime-config.json", "https://other.example/runtime-config.json"),
-            ("/runtime-config.json", "http://gateway.example/runtime-config.json"),
-            ("/runtime-config.json", "https://gateway.example:8443/runtime-config.json"),
+            (
+                "/runtime-config.json",
+                "https://other.example/runtime-config.json",
+            ),
+            (
+                "/runtime-config.json",
+                "http://gateway.example/runtime-config.json",
+            ),
+            (
+                "/runtime-config.json",
+                "https://gateway.example:8443/runtime-config.json",
+            ),
             ("/runtime-config.json", "//other.example/x"),
             ("/api/v1/runtime", "https://other.example/api/v1/runtime"),
-            ("/api/v1/runtime", "https://sub.gateway.example/api/v1/runtime"),
+            (
+                "/api/v1/runtime",
+                "https://sub.gateway.example/api/v1/runtime",
+            ),
         ] {
             let fetch = FakeFetch::healthy()
                 .with(&format!("{ORIGIN}{path}"), Ok(redirect(target)))
@@ -803,7 +876,10 @@ mod tests {
             );
             host.assert_untouched();
             assert!(
-                !fetch.calls().iter().any(|c| !c.starts_with("https://gateway.example/")),
+                !fetch
+                    .calls()
+                    .iter()
+                    .any(|c| !c.starts_with("https://gateway.example/")),
                 "followed {target}: {:?}",
                 fetch.calls()
             );
@@ -813,7 +889,10 @@ mod tests {
     #[test]
     fn same_origin_redirect_is_followed_and_loops_end() {
         let fetch = FakeFetch::healthy()
-            .with("https://gateway.example/runtime-config.json", Ok(redirect("/config/v2.json")))
+            .with(
+                "https://gateway.example/runtime-config.json",
+                Ok(redirect("/config/v2.json")),
+            )
             .with("https://gateway.example/config/v2.json", Ok(ok(CONFIG)));
         let host = FakeHost::default();
         assert!(run(ORIGIN, &fetch, &host).is_ok());
@@ -824,7 +903,10 @@ mod tests {
             Ok(redirect("/runtime-config.json")),
         );
         let host = FakeHost::default();
-        assert_eq!(code(run(ORIGIN, &looping, &host)), ConnectErrorCode::RedirectRefused);
+        assert_eq!(
+            code(run(ORIGIN, &looping, &host)),
+            ConnectErrorCode::RedirectRefused
+        );
         host.assert_untouched();
     }
 
@@ -832,7 +914,11 @@ mod tests {
     fn a_second_origin_in_one_run_is_refused() {
         let fetch = FakeFetch::healthy();
         let host = FakeHost::default();
-        host.state.lock().unwrap().granted.push("https://old.example".into());
+        host.state
+            .lock()
+            .unwrap()
+            .granted
+            .push("https://old.example".into());
         let error = run(ORIGIN, &fetch, &host).unwrap_err();
         assert_eq!(error.code, ConnectErrorCode::RestartRequired);
         assert_eq!(host.granted(), vec!["https://old.example".to_string()]);
@@ -849,7 +935,10 @@ mod tests {
         let fetch = FakeFetch::healthy();
         let host = FakeHost::default();
         host.state.lock().unwrap().forgotten = true;
-        assert_eq!(code(run(ORIGIN, &fetch, &host)), ConnectErrorCode::RestartRequired);
+        assert_eq!(
+            code(run(ORIGIN, &fetch, &host)),
+            ConnectErrorCode::RestartRequired
+        );
         host.assert_untouched();
     }
 
@@ -882,7 +971,9 @@ mod tests {
             forgotten: false,
             ..AddressState::default()
         };
-        assert!(state.socket_url("wss://gateway.example:8443/api/v1/acp").is_ok());
+        assert!(state
+            .socket_url("wss://gateway.example:8443/api/v1/acp")
+            .is_ok());
         for bad in [
             "wss://other.example:8443/api/v1/acp",
             "wss://gateway.example/api/v1/acp",
@@ -893,19 +984,25 @@ mod tests {
         }
 
         let nothing = AddressState::default();
-        assert!(nothing.socket_url("wss://gateway.example/api/v1/acp").is_err());
+        assert!(nothing
+            .socket_url("wss://gateway.example/api/v1/acp")
+            .is_err());
 
         let not_answered = AddressState {
             granted: Vec::new(),
             ..state.clone()
         };
-        assert!(not_answered.socket_url("wss://gateway.example:8443/api/v1/acp").is_err());
+        assert!(not_answered
+            .socket_url("wss://gateway.example:8443/api/v1/acp")
+            .is_err());
 
         let forgotten = AddressState {
             forgotten: true,
             ..state
         };
-        assert!(forgotten.socket_url("wss://gateway.example:8443/api/v1/acp").is_err());
+        assert!(forgotten
+            .socket_url("wss://gateway.example:8443/api/v1/acp")
+            .is_err());
         assert_eq!(forgotten.reported_origin(), None);
     }
 
@@ -927,7 +1024,11 @@ mod tests {
             br#"{"status":"unavailable","reason":"invalid-public-config"}"#,
             b"\xff\xfe",
         ] {
-            assert!(validate_runtime_config(bad).is_err(), "accepted {:?}", String::from_utf8_lossy(bad));
+            assert!(
+                validate_runtime_config(bad).is_err(),
+                "accepted {:?}",
+                String::from_utf8_lossy(bad)
+            );
         }
     }
 
@@ -969,7 +1070,10 @@ mod tests {
     fn launch_grants_the_stored_origin_once_it_answered() {
         let host = FakeHost::default();
         restore(&host, Some(&stored_file_body(ORIGIN, Mode::Address)));
-        assert_eq!(launch_with(&FakeFetch::healthy(), &host).as_deref(), Ok(CONFIG));
+        assert_eq!(
+            launch_with(&FakeFetch::healthy(), &host).as_deref(),
+            Ok(CONFIG)
+        );
         assert_eq!(host.granted(), vec![ORIGIN.to_string()]);
     }
 
@@ -978,7 +1082,11 @@ mod tests {
         // A connect to another address granted it while the launch read ran.
         let host = FakeHost::default();
         restore(&host, Some(&stored_file_body(ORIGIN, Mode::Address)));
-        host.state.lock().unwrap().granted.push("https://other.example".into());
+        host.state
+            .lock()
+            .unwrap()
+            .granted
+            .push("https://other.example".into());
         assert_eq!(
             launch_with(&FakeFetch::healthy(), &host).map_err(|e| e.code),
             Err(ConnectErrorCode::ShellError)
@@ -990,7 +1098,10 @@ mod tests {
     fn a_failed_launch_grants_nothing_and_keeps_the_address() {
         for fetch in [
             FakeFetch::default(),
-            FakeFetch::default().with("https://gateway.example/runtime-config.json", Ok(status(421))),
+            FakeFetch::default().with(
+                "https://gateway.example/runtime-config.json",
+                Ok(status(421)),
+            ),
             FakeFetch::default().with(
                 "https://gateway.example/runtime-config.json",
                 Ok(ok(r#"{"mode":"fixture"}"#)),
@@ -1014,14 +1125,28 @@ mod tests {
             );
         }
         // A running or starting node, another mode, or another failure stays.
-        for sign_in in [SignIn::Running, SignIn::Starting, SignIn::Off, SignIn::Stopped] {
-            assert_eq!(with_sign_in(unreachable(), Mode::Tailscale, sign_in), unreachable());
+        for sign_in in [
+            SignIn::Running,
+            SignIn::Starting,
+            SignIn::Off,
+            SignIn::Stopped,
+        ] {
+            assert_eq!(
+                with_sign_in(unreachable(), Mode::Tailscale, sign_in),
+                unreachable()
+            );
         }
         for mode in [Mode::Device, Mode::Address] {
-            assert_eq!(with_sign_in(unreachable(), mode, SignIn::NeedsLogin), unreachable());
+            assert_eq!(
+                with_sign_in(unreachable(), mode, SignIn::NeedsLogin),
+                unreachable()
+            );
         }
         let wrong_host = ConnectError::new(ConnectErrorCode::WrongHost, "gateway: HTTP 421");
-        assert_eq!(with_sign_in(wrong_host.clone(), Mode::Tailscale, SignIn::NeedsLogin), wrong_host);
+        assert_eq!(
+            with_sign_in(wrong_host.clone(), Mode::Tailscale, SignIn::NeedsLogin),
+            wrong_host
+        );
     }
 
     #[test]
@@ -1057,7 +1182,11 @@ mod tests {
                 "proxyUrl": "http://127.0.0.1:49152"
             })
         );
-        for (mode, text) in [(Mode::Tailscale, "tailscale"), (Mode::Device, "device"), (Mode::Address, "address")] {
+        for (mode, text) in [
+            (Mode::Tailscale, "tailscale"),
+            (Mode::Device, "device"),
+            (Mode::Address, "address"),
+        ] {
             assert_eq!(serde_json::to_value(mode).unwrap(), serde_json::json!(text));
         }
     }
@@ -1065,16 +1194,29 @@ mod tests {
     #[test]
     fn the_gateway_refusing_the_identity_says_why() {
         let gateway_url = "https://gateway.example/api/v1/runtime";
-        for (status_code, expected) in [(401, ConnectErrorCode::NoIdentity), (403, ConnectErrorCode::NotOperator)] {
+        for (status_code, expected) in [
+            (401, ConnectErrorCode::NoIdentity),
+            (403, ConnectErrorCode::NotOperator),
+        ] {
             let fetch = FakeFetch::healthy().with(gateway_url, Ok(status(status_code)));
             let host = FakeHost::default();
-            assert_eq!(code(run(ORIGIN, &fetch, &host)), expected, "HTTP {status_code}");
+            assert_eq!(
+                code(run(ORIGIN, &fetch, &host)),
+                expected,
+                "HTTP {status_code}"
+            );
             host.assert_untouched();
         }
         // A 401 on the runtime config is no identity question: the web
         // server reads none.
-        let fetch = FakeFetch::healthy().with("https://gateway.example/runtime-config.json", Ok(status(401)));
-        assert_eq!(code(run(ORIGIN, &fetch, &FakeHost::default())), ConnectErrorCode::InvalidConfig);
+        let fetch = FakeFetch::healthy().with(
+            "https://gateway.example/runtime-config.json",
+            Ok(status(401)),
+        );
+        assert_eq!(
+            code(run(ORIGIN, &fetch, &FakeHost::default())),
+            ConnectErrorCode::InvalidConfig
+        );
     }
 
     const TAILNET: &str = "https://aos.tail1234.ts.net";
@@ -1083,9 +1225,14 @@ mod tests {
         FakeFetch::default()
             .with(
                 "https://aos.tail1234.ts.net/runtime-config.json",
-                Ok(ok(r#"{"mode":"aos","mcpAppSandboxOrigin":"https://aos.tail1234.ts.net:8443"}"#)),
+                Ok(ok(
+                    r#"{"mode":"aos","mcpAppSandboxOrigin":"https://aos.tail1234.ts.net:8443"}"#,
+                )),
             )
-            .with("https://aos.tail1234.ts.net/api/v1/runtime", Ok(ok(RUNTIME)))
+            .with(
+                "https://aos.tail1234.ts.net/api/v1/runtime",
+                Ok(ok(RUNTIME)),
+            )
     }
 
     fn proxied_host() -> FakeHost {
@@ -1097,14 +1244,23 @@ mod tests {
     #[test]
     fn a_tailscale_connect_validates_over_the_tailnet_then_routes_the_stored_gateway() {
         let host = proxied_host();
-        let result = tauri::async_runtime::block_on(connect(TAILNET, Mode::Tailscale, &tailnet_fetch(), &host)).unwrap();
+        let result = tauri::async_runtime::block_on(connect(
+            TAILNET,
+            Mode::Tailscale,
+            &tailnet_fetch(),
+            &host,
+        ))
+        .unwrap();
         assert_eq!(result.mode, Mode::Tailscale);
         assert_eq!(
             host.validations.lock().unwrap().as_slice(),
             [Some(TAILNET.to_string()), None],
             "validation was not routed over the tailnet, or not cleared"
         );
-        assert_eq!(host.persisted_file(), Some((TAILNET.to_string(), Mode::Tailscale)));
+        assert_eq!(
+            host.persisted_file(),
+            Some((TAILNET.to_string(), Mode::Tailscale))
+        );
         let state = host.state();
         assert_eq!(state.sandbox_port, Some(8443));
         assert_eq!(state.policy(), Policy::new(Some(TAILNET), Some(8443), None));
@@ -1114,8 +1270,13 @@ mod tests {
     #[test]
     fn a_failed_tailscale_validation_clears_the_route_and_stores_nothing() {
         let host = proxied_host();
-        let fetch = tailnet_fetch().with("https://aos.tail1234.ts.net/api/v1/runtime", Ok(status(403)));
-        let error = tauri::async_runtime::block_on(connect(TAILNET, Mode::Tailscale, &fetch, &host)).unwrap_err();
+        let fetch = tailnet_fetch().with(
+            "https://aos.tail1234.ts.net/api/v1/runtime",
+            Ok(status(403)),
+        );
+        let error =
+            tauri::async_runtime::block_on(connect(TAILNET, Mode::Tailscale, &fetch, &host))
+                .unwrap_err();
         assert_eq!(error.code, ConnectErrorCode::NotOperator);
         host.assert_untouched();
         assert_eq!(host.state().validating, None);
@@ -1126,8 +1287,12 @@ mod tests {
     fn plain_and_device_modes_route_nothing_over_the_tailnet() {
         for mode in [Mode::Address, Mode::Device] {
             let host = proxied_host();
-            tauri::async_runtime::block_on(connect(TAILNET, mode, &tailnet_fetch(), &host)).unwrap();
-            assert!(host.validations.lock().unwrap().iter().all(Option::is_none), "{mode:?}");
+            tauri::async_runtime::block_on(connect(TAILNET, mode, &tailnet_fetch(), &host))
+                .unwrap();
+            assert!(
+                host.validations.lock().unwrap().iter().all(Option::is_none),
+                "{mode:?}"
+            );
             assert_eq!(host.state().policy(), Policy::default(), "{mode:?}");
             assert!(!host.state().uses_proxy());
         }
@@ -1137,7 +1302,9 @@ mod tests {
     fn tailscale_mode_needs_a_window_opened_with_the_proxy() {
         let host = FakeHost::default();
         let fetch = tailnet_fetch();
-        let error = tauri::async_runtime::block_on(connect(TAILNET, Mode::Tailscale, &fetch, &host)).unwrap_err();
+        let error =
+            tauri::async_runtime::block_on(connect(TAILNET, Mode::Tailscale, &fetch, &host))
+                .unwrap_err();
         assert_eq!(error.code, ConnectErrorCode::RestartRequired);
         assert!(fetch.calls().is_empty());
         host.assert_untouched();
@@ -1153,10 +1320,20 @@ mod tests {
 
     #[test]
     fn the_sandbox_port_counts_only_on_the_gateway_host() {
-        let config = |sandbox: &str| format!(r#"{{"mode":"aos","mcpAppSandboxOrigin":"{sandbox}"}}"#);
-        assert_eq!(sandbox_port(TAILNET, &config("https://aos.tail1234.ts.net:8443")), Some(8443));
-        assert_eq!(sandbox_port(TAILNET, &config("https://sandbox.example.com")), None);
-        assert_eq!(sandbox_port(TAILNET, &config("http://aos.tail1234.ts.net:8443")), None);
+        let config =
+            |sandbox: &str| format!(r#"{{"mode":"aos","mcpAppSandboxOrigin":"{sandbox}"}}"#);
+        assert_eq!(
+            sandbox_port(TAILNET, &config("https://aos.tail1234.ts.net:8443")),
+            Some(8443)
+        );
+        assert_eq!(
+            sandbox_port(TAILNET, &config("https://sandbox.example.com")),
+            None
+        );
+        assert_eq!(
+            sandbox_port(TAILNET, &config("http://aos.tail1234.ts.net:8443")),
+            None
+        );
         assert_eq!(sandbox_port(TAILNET, r#"{"mode":"aos"}"#), None);
     }
 }

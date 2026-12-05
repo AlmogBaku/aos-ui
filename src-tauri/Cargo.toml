@@ -57,10 +57,13 @@ percent-encoding = "=2.3.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-plugin-updater = "=2.14.1"
 
-# The one piece of UIKit the shell touches itself (src/ios.rs).
+# The pieces of UIKit and AuthenticationServices the shell touches itself
+# (src/ios.rs).
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "=0.6.5"
 objc2-core-foundation = "=0.3.2"
+# The completion handler of the in-app sign-in sheet (src/ios.rs).
+block2 = "=0.6.2"
 
 [profile.release]
 # Smaller binaries; the app has no hot Rust path.

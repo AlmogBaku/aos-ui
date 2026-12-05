@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The bundled page in the main window only (local content; no remote entry, so no frame and no navigated-to page gets IPC). No http permission here: connect grants exactly the validated origin at run time. No websocket permission: the page opens sockets only through socket_open, which dials the stored host and port. No fs, dialog, shell or process permission: save_file and the restart run in Rust. Of the notifications plugin, only reading and asking for the OS permission, the APNs device token, and taps on notifications; the page shows no notification itself. The opener also opens the OS's notification settings, where a refusal is undone. On macOS the app updates itself through update_check and update_install, which take no arguments; the page gets none of the updater plugin's own permissions. The built-in Tailscale node is run only through tailscale_start, tailscale_status, tailscale_device_servers, tailscale_sign_out and tailscale_node_name, which take no arguments, and tailscale_set_node_name, which takes only the name, a DNS label the shell checks (iOS Settings); the page never sees the node's state, keys or LocalAPI credential. On macOS it opens the settings window at one of its tabs through settings_open, which takes only the tab's name.",
+  "description": "The bundled page in the main window only (local content; no remote entry, so no frame and no navigated-to page gets IPC). No http permission here: connect grants exactly the validated origin at run time. No websocket permission: the page opens sockets only through socket_open, which dials the stored host and port. No fs, dialog, shell or process permission: save_file and the restart run in Rust. Of the notifications plugin, only reading and asking for the OS permission, the APNs device token, and taps on notifications; the page shows no notification itself. The opener also opens the OS's notification settings, where a refusal is undone. On macOS the app updates itself through update_check and update_install, which take no arguments; the page gets none of the updater plugin's own permissions. The built-in Tailscale node is run only through tailscale_start, tailscale_status, tailscale_device_servers, tailscale_sign_out, tailscale_sign_in_open, tailscale_sign_in_close and tailscale_node_name, which take no arguments (on iOS the sign-in sheet shows only the https page the node itself asked for), and tailscale_set_node_name, which takes only the name, a DNS label the shell checks (iOS Settings); the page never sees the node's state, keys or LocalAPI credential. On macOS it opens the settings window at one of its tabs through settings_open, which takes only the tab's name.",
   "local": true,
   "windows": ["main"],
   "permissions": [
@@ -21,6 +21,8 @@
     "allow-tailscale-status",
     "allow-tailscale-device-servers",
     "allow-tailscale-sign-out",
+    "allow-tailscale-sign-in-open",
+    "allow-tailscale-sign-in-close",
     "allow-tailscale-node-name",
     "allow-tailscale-set-node-name",
     "allow-settings-open",

@@ -46,11 +46,20 @@ type WsSink = SplitSink<WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>, 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SocketEvent {
-    Text { data: String },
+    Text {
+        data: String,
+    },
     /// Base64 of the frame's bytes.
-    Binary { data: String },
-    Close { code: Option<u16>, reason: Option<String> },
-    Error { message: String },
+    Binary {
+        data: String,
+    },
+    Close {
+        code: Option<u16>,
+        reason: Option<String>,
+    },
+    Error {
+        message: String,
+    },
     /// The stream ended without a close frame.
     Ended,
 }
@@ -99,7 +108,9 @@ impl Sockets {
 }
 
 /// What one incoming message becomes, and whether the stream is over.
-fn event_of(message: Result<Message, tokio_tungstenite::tungstenite::Error>) -> Option<(SocketEvent, bool)> {
+fn event_of(
+    message: Result<Message, tokio_tungstenite::tungstenite::Error>,
+) -> Option<(SocketEvent, bool)> {
     match message {
         Ok(Message::Text(text)) => Some((
             SocketEvent::Text {
@@ -153,7 +164,9 @@ pub async fn socket_open<R: Runtime>(
             // sends the stored host over the tailnet.
             Some(proxy) => {
                 let host = target.host_str().ok_or("socket URL has no host")?;
-                let port = target.port_or_known_default().ok_or("socket URL has no port")?;
+                let port = target
+                    .port_or_known_default()
+                    .ok_or("socket URL has no port")?;
                 let tunnel = crate::connect_proxy::tunnel(proxy, host, port)
                     .await
                     .map_err(|e| format!("socket connect failed: {e}"))?;
@@ -223,7 +236,9 @@ pub async fn socket_send<R: Runtime>(
     let socket = shell.sockets.get(id, webview.label()).await?;
     shell.activity.frame();
     let mut sink = socket.sink.lock().await;
-    sink.send(Message::text(text)).await.map_err(|e| e.to_string())
+    sink.send(Message::text(text))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// `socket_close({ id, code, reason })`: sends a close frame; the peer's
@@ -286,7 +301,9 @@ mod tests {
                 serde_json::json!({ "kind": "text", "data": "{}" }),
             ),
             (
-                SocketEvent::Binary { data: "AAE=".into() },
+                SocketEvent::Binary {
+                    data: "AAE=".into(),
+                },
                 serde_json::json!({ "kind": "binary", "data": "AAE=" }),
             ),
             (
@@ -304,7 +321,9 @@ mod tests {
                 serde_json::json!({ "kind": "close", "code": null, "reason": null }),
             ),
             (
-                SocketEvent::Error { message: "x".into() },
+                SocketEvent::Error {
+                    message: "x".into(),
+                },
                 serde_json::json!({ "kind": "error", "message": "x" }),
             ),
             (SocketEvent::Ended, serde_json::json!({ "kind": "ended" })),
@@ -348,7 +367,10 @@ mod tests {
         let ended = AtomicBool::new(false);
 
         assert!(give_up(&ended, &reader, &on_event));
-        assert!(!give_up(&ended, &reader, &on_event), "a second end sends nothing");
+        assert!(
+            !give_up(&ended, &reader, &on_event),
+            "a second end sends nothing"
+        );
         let sent = sent.lock().unwrap();
         assert_eq!(sent.len(), 1);
         assert_eq!(
@@ -361,7 +383,12 @@ mod tests {
     fn binary_frames_are_not_dropped() {
         let (event, last) = event_of(Ok(Message::Binary(Bytes::from_static(&[0, 1])))).unwrap();
         assert!(!last);
-        assert_eq!(event, SocketEvent::Binary { data: "AAE=".into() });
+        assert_eq!(
+            event,
+            SocketEvent::Binary {
+                data: "AAE=".into()
+            }
+        );
         assert!(event_of(Ok(Message::Ping(Bytes::new()))).is_none());
     }
 }

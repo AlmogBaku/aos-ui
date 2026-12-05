@@ -187,6 +187,14 @@ export type AppTailscale = {
    * iOS, where the person types the server's name.
    */
   readonly deviceServers: (() => Promise<TailscaleStatus>) | undefined
+  /**
+   * The built-in node's sign-in page in an in-app sheet that keeps the
+   * person's Safari sign-ins, and its close for once the node is signed in;
+   * iOS only, undefined on macOS, where the page opens in the browser.
+   */
+  readonly signInSheet:
+    | { open(): Promise<boolean>; close(): Promise<void> }
+    | undefined
   /** Signs the built-in node out and deletes its state. */
   signOut(): Promise<TailscaleStatus>
   /** The built-in node's name on the tailnet, and its default. */
@@ -349,6 +357,15 @@ export function createAppHost(
               bridge.invoke<TailscaleStatus>(
                 SHELL_COMMANDS.tailscaleDeviceServers
               )
+          : undefined,
+      signInSheet:
+        status.os === "ios"
+          ? {
+              open: () =>
+                bridge.invoke<boolean>(SHELL_COMMANDS.tailscaleSignInOpen),
+              close: () =>
+                bridge.invoke<void>(SHELL_COMMANDS.tailscaleSignInClose),
+            }
           : undefined,
       signOut: () =>
         bridge.invoke<TailscaleStatus>(SHELL_COMMANDS.tailscaleSignOut),

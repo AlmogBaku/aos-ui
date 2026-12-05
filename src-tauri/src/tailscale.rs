@@ -111,7 +111,10 @@ impl TailscaleStatus {
 /// `-aos-app` fits one DNS label, no `-` at either end. A name that leaves
 /// nothing is `aos-app`.
 pub fn default_node_name(device_name: &str) -> String {
-    let device_name: String = device_name.chars().filter(|c| !matches!(c, '\'' | '\u{2019}')).collect();
+    let device_name: String = device_name
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '\u{2019}'))
+        .collect();
     let first = device_name.split('.').next().unwrap_or("");
     let label: String = first
         .chars()
@@ -135,7 +138,9 @@ pub fn valid_node_name(name: &str) -> bool {
     (1..=LABEL_MAX).contains(&name.len())
         && !name.starts_with('-')
         && !name.ends_with('-')
-        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// The operator's node name in the stored preferences (`{"nodeName": ...}`),
@@ -192,7 +197,12 @@ pub fn device_name() -> Option<String> {
     }
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
-        fn CFStringGetCString(string: CFStringRef, buffer: *mut c_char, size: isize, encoding: u32) -> u8;
+        fn CFStringGetCString(
+            string: CFStringRef,
+            buffer: *mut c_char,
+            size: isize,
+            encoding: u32,
+        ) -> u8;
         fn CFRelease(value: *const c_void);
     }
     // SAFETY: a null store asks the system store; the answer is null or a
@@ -243,7 +253,14 @@ pub fn device_host_name() -> String {
     } else {
         String::new()
     };
-    device_host_name_or(&system, if cfg!(target_os = "ios") { "iphone" } else { "mac" })
+    device_host_name_or(
+        &system,
+        if cfg!(target_os = "ios") {
+            "iphone"
+        } else {
+            "mac"
+        },
+    )
 }
 
 /// Whether a running node took a new name, or takes it when it next starts.
@@ -281,7 +298,12 @@ fn text(value: &serde_json::Value, key: &str) -> Option<String> {
 pub fn parse_status(json: &str) -> Result<TailscaleStatus, String> {
     let status: serde_json::Value =
         serde_json::from_str(json).map_err(|e| format!("tailscale status is not JSON: {e}"))?;
-    let sign_in = sign_in_of(status.get("BackendState").and_then(|v| v.as_str()).unwrap_or(""));
+    let sign_in = sign_in_of(
+        status
+            .get("BackendState")
+            .and_then(|v| v.as_str())
+            .unwrap_or(""),
+    );
     let sign_in_url = match sign_in {
         SignIn::NeedsLogin => text(&status, "AuthURL"),
         _ => None,
@@ -300,7 +322,9 @@ pub fn parse_status(json: &str) -> Result<TailscaleStatus, String> {
                 .values()
                 .filter(|peer| peer.get("Online").and_then(|v| v.as_bool()) == Some(true))
                 .filter_map(|peer| {
-                    let name = text(peer, "DNSName")?.trim_end_matches('.').to_ascii_lowercase();
+                    let name = text(peer, "DNSName")?
+                        .trim_end_matches('.')
+                        .to_ascii_lowercase();
                     if name.is_empty() {
                         return None;
                     }
@@ -329,7 +353,11 @@ pub fn is_gateway_health(response: &Response) -> bool {
     response.status == 200
         && serde_json::from_slice::<serde_json::Value>(&response.body)
             .ok()
-            .and_then(|v| v.get("service").and_then(|s| s.as_str()).map(|s| s == GATEWAY_SERVICE))
+            .and_then(|v| {
+                v.get("service")
+                    .and_then(|s| s.as_str())
+                    .map(|s| s == GATEWAY_SERVICE)
+            })
             .unwrap_or(false)
 }
 
@@ -348,9 +376,16 @@ pub async fn probe_gateway<F: Fetch>(fetch: &F, name: &str, timeout: Duration) -
 
 /// Probes every listed (online) node at once, each for at most `timeout`,
 /// marks the gateways, and orders them first, each group by name.
-pub async fn find_gateways<F: Fetch>(fetch: &F, mut status: TailscaleStatus, timeout: Duration) -> TailscaleStatus {
+pub async fn find_gateways<F: Fetch>(
+    fetch: &F,
+    mut status: TailscaleStatus,
+    timeout: Duration,
+) -> TailscaleStatus {
     let answers = futures_util::future::join_all(
-        status.servers.iter().map(|server| probe_gateway(fetch, &server.name, timeout)),
+        status
+            .servers
+            .iter()
+            .map(|server| probe_gateway(fetch, &server.name, timeout)),
     )
     .await;
     for (server, gateway) in status.servers.iter_mut().zip(answers) {
@@ -537,7 +572,9 @@ impl Tailnet {
                 SignIn::Running => return Ok(()),
                 SignIn::Off => return Err("Tailscale is not started".into()),
                 SignIn::NeedsLogin => return Err("Tailscale needs sign-in".into()),
-                SignIn::NeedsApproval => return Err("Tailscale is waiting for the device to be approved".into()),
+                SignIn::NeedsApproval => {
+                    return Err("Tailscale is waiting for the device to be approved".into())
+                }
                 SignIn::Stopped => return Err("Tailscale is stopped".into()),
                 SignIn::Starting if Instant::now() >= deadline => {
                     return Err("Tailscale did not start in time".into())
@@ -657,18 +694,31 @@ fn local_api_request(
     timeout: Duration,
 ) -> Result<(u16, Vec<u8>), String> {
     const LIMIT: usize = 8 * 1024 * 1024;
-    let mut stream = TcpStream::connect_timeout(address, Duration::from_secs(2)).map_err(|e| e.to_string())?;
-    stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    let mut stream =
+        TcpStream::connect_timeout(address, Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| e.to_string())?;
     let auth = base64::engine::general_purpose::STANDARD.encode(format!(":{credential}"));
     // tsnet's loopback server wants `Sec-Tailscale`; tailscaled's own
     // LocalAPI is reached by the name its client uses.
-    let extra = if tsnet { "Sec-Tailscale: localapi\r\n" } else { "" };
-    let content_type = if body.is_empty() { "" } else { "Content-Type: application/json\r\n" };
+    let extra = if tsnet {
+        "Sec-Tailscale: localapi\r\n"
+    } else {
+        ""
+    };
+    let content_type = if body.is_empty() {
+        ""
+    } else {
+        "Content-Type: application/json\r\n"
+    };
     let request = format!(
         "{method} {path} HTTP/1.0\r\nHost: local-tailscaled.sock\r\nAuthorization: Basic {auth}\r\n{extra}{content_type}Content-Length: {}\r\n\r\n",
         body.len()
     );
-    stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
     stream.write_all(body).map_err(|e| e.to_string())?;
     let mut answer = Vec::new();
     stream
@@ -725,7 +775,15 @@ pub fn parse_lsof_proof(output: &str) -> Option<(u16, String)> {
 pub fn device_servers() -> Result<TailscaleStatus, String> {
     let (port, token) = macsys_proof().or_else(|_| app_store_proof())?;
     let address = SocketAddr::from(([127, 0, 0, 1], port));
-    let (status, body) = local_api_request(&address, "GET", "/localapi/v0/status", &token, false, &[], LOCAL_API_TIMEOUT)?;
+    let (status, body) = local_api_request(
+        &address,
+        "GET",
+        "/localapi/v0/status",
+        &token,
+        false,
+        &[],
+        LOCAL_API_TIMEOUT,
+    )?;
     if status != 200 {
         return Err(format!("the Tailscale app answered HTTP {status}"));
     }
@@ -737,12 +795,16 @@ fn macsys_proof() -> Result<(u16, String), String> {
     let dir = Path::new("/Library/Tailscale");
     let port = std::fs::read_link(dir.join("ipnport")).map_err(|e| e.to_string())?;
     let port = port.to_str().ok_or("ipnport is not text")?.to_owned();
-    let token = std::fs::read_to_string(dir.join(format!("sameuserproof-{port}"))).map_err(|e| e.to_string())?;
+    let token = std::fs::read_to_string(dir.join(format!("sameuserproof-{port}")))
+        .map_err(|e| e.to_string())?;
     let token = token.trim();
     if token.is_empty() {
         return Err("empty Tailscale token".into());
     }
-    Ok((port.parse().map_err(|_| "ipnport is not a port")?, token.to_owned()))
+    Ok((
+        port.parse().map_err(|_| "ipnport is not a port")?,
+        token.to_owned(),
+    ))
 }
 
 #[cfg(target_os = "macos")]
@@ -772,7 +834,12 @@ pub mod ffi {
         fn tailscale_set_dir(sd: c_int, dir: *const c_char) -> c_int;
         fn tailscale_set_hostname(sd: c_int, hostname: *const c_char) -> c_int;
         fn tailscale_set_logfd(sd: c_int, fd: c_int) -> c_int;
-        fn tailscale_dial(sd: c_int, network: *const c_char, addr: *const c_char, conn_out: *mut c_int) -> c_int;
+        fn tailscale_dial(
+            sd: c_int,
+            network: *const c_char,
+            addr: *const c_char,
+            conn_out: *mut c_int,
+        ) -> c_int;
         fn tailscale_loopback(
             sd: c_int,
             addr_out: *mut c_char,
@@ -802,7 +869,9 @@ pub mod ffi {
             return format!("libtailscale error {code}");
         }
         // SAFETY: NUL-terminated above.
-        unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(buf.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
     }
 
     fn check(sd: c_int, code: c_int) -> Result<(), String> {
@@ -837,7 +906,12 @@ pub mod ffi {
                 let started = check(sd, tailscale_set_dir(sd, dir.as_ptr()))
                     .and_then(|()| check(sd, tailscale_set_hostname(sd, hostname.as_ptr())))
                     // Debug builds log to stderr; release builds discard.
-                    .and_then(|()| check(sd, tailscale_set_logfd(sd, if cfg!(debug_assertions) { 2 } else { -1 })))
+                    .and_then(|()| {
+                        check(
+                            sd,
+                            tailscale_set_logfd(sd, if cfg!(debug_assertions) { 2 } else { -1 }),
+                        )
+                    })
                     .and_then(|()| check(sd, tailscale_start(sd)));
                 if let Err(e) = started {
                     tailscale_close(sd);
@@ -849,7 +923,10 @@ pub mod ffi {
         }
 
         fn started(&self) -> bool {
-            self.handle.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+            self.handle
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
         }
 
         fn status_json(&self) -> Result<String, String> {
@@ -876,7 +953,10 @@ pub mod ffi {
             // SAFETY: on success `conn` is a socket descriptor this process
             // now owns (one end of a socketpair).
             unsafe {
-                check(sd, tailscale_dial(sd, network.as_ptr(), address.as_ptr(), &mut conn))?;
+                check(
+                    sd,
+                    tailscale_dial(sd, network.as_ptr(), address.as_ptr(), &mut conn),
+                )?;
                 Ok(UnixStream::from_raw_fd(conn))
             }
         }
@@ -891,12 +971,24 @@ pub mod ffi {
             unsafe {
                 check(
                     sd,
-                    tailscale_loopback(sd, address.as_mut_ptr(), address.len(), proxy.as_mut_ptr(), local.as_mut_ptr()),
+                    tailscale_loopback(
+                        sd,
+                        address.as_mut_ptr(),
+                        address.len(),
+                        proxy.as_mut_ptr(),
+                        local.as_mut_ptr(),
+                    ),
                 )?;
-                let address = CStr::from_ptr(address.as_ptr()).to_string_lossy().into_owned();
+                let address = CStr::from_ptr(address.as_ptr())
+                    .to_string_lossy()
+                    .into_owned();
                 Ok(LocalApi {
-                    address: address.parse().map_err(|_| format!("loopback address {address:?}"))?,
-                    credential: CStr::from_ptr(local.as_ptr()).to_string_lossy().into_owned(),
+                    address: address
+                        .parse()
+                        .map_err(|_| format!("loopback address {address:?}"))?,
+                    credential: CStr::from_ptr(local.as_ptr())
+                        .to_string_lossy()
+                        .into_owned(),
                 })
             }
         }
@@ -938,14 +1030,24 @@ pub(crate) mod fakes {
             self.started_in.lock().unwrap().is_some()
         }
         fn status_json(&self) -> Result<String, String> {
-            self.status.lock().unwrap().clone().ok_or_else(|| "no status".into())
+            self.status
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or_else(|| "no status".into())
         }
         fn dial(&self, address: &str) -> Result<UnixStream, String> {
             self.dials.lock().unwrap().push(address.to_owned());
-            UnixStream::pair().map(|(a, _)| a).map_err(|e| e.to_string())
+            UnixStream::pair()
+                .map(|(a, _)| a)
+                .map_err(|e| e.to_string())
         }
         fn local_api(&self) -> Result<LocalApi, String> {
-            self.local_api.lock().unwrap().clone().ok_or_else(|| "no loopback in tests".into())
+            self.local_api
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or_else(|| "no loopback in tests".into())
         }
         fn close(&self) {
             *self.started_in.lock().unwrap() = None;
@@ -985,7 +1087,11 @@ mod tests {
     }
 
     fn listed(status: &TailscaleStatus) -> Vec<(&str, bool)> {
-        status.servers.iter().map(|s| (s.name.as_str(), s.gateway)).collect()
+        status
+            .servers
+            .iter()
+            .map(|s| (s.name.as_str(), s.gateway))
+            .collect()
     }
 
     #[test]
@@ -1004,15 +1110,24 @@ mod tests {
                 ("laptop.tail1234.ts.net", false),
             ]
         );
-        assert!(!status.servers.iter().any(|s| s.name.ends_with('.')), "trailing dot kept");
-        assert!(!status.servers.iter().any(|s| s.name.starts_with("old-aos")), "offline node listed");
+        assert!(
+            !status.servers.iter().any(|s| s.name.ends_with('.')),
+            "trailing dot kept"
+        );
+        assert!(
+            !status.servers.iter().any(|s| s.name.starts_with("old-aos")),
+            "offline node listed"
+        );
     }
 
     #[test]
     fn a_peer_is_a_gateway_only_when_its_health_names_harness_gw() {
         let fetch = FakeFetch::default()
             .with(&health("aos.tail1234.ts.net"), Ok(ok(GATEWAY)))
-            .with(&health("agents.tail1234.ts.net"), Ok(ok(r#"{"service":"other","status":"ok"}"#)))
+            .with(
+                &health("agents.tail1234.ts.net"),
+                Ok(ok(r#"{"service":"other","status":"ok"}"#)),
+            )
             .with(&health("build.tail1234.ts.net"), Ok(ok("<html>ok</html>")))
             .with(&health("laptop.tail1234.ts.net"), Ok(answer(404)));
         let found = tauri::async_runtime::block_on(find_gateways(
@@ -1045,7 +1160,9 @@ mod tests {
             .with(&health("agents.tail1234.ts.net"), Ok(ok(GATEWAY)))
             .with(
                 &health("build.tail1234.ts.net"),
-                Err(crate::connect::FetchFailure::Unreachable("connection refused".into())),
+                Err(crate::connect::FetchFailure::Unreachable(
+                    "connection refused".into(),
+                )),
             )
             .hang(&health("aos.tail1234.ts.net"));
         let found = tauri::async_runtime::block_on(find_gateways(
@@ -1090,7 +1207,13 @@ mod tests {
 
     #[test]
     fn device_tailscale_is_detected_for_each_tailscale_range_only() {
-        for tailscale in ["100.64.0.1", "100.101.102.103", "100.127.255.254", "fd7a:115c:a1e0::1", "fd7a:115c:a1e0:ab12::42"] {
+        for tailscale in [
+            "100.64.0.1",
+            "100.101.102.103",
+            "100.127.255.254",
+            "fd7a:115c:a1e0::1",
+            "fd7a:115c:a1e0:ab12::42",
+        ] {
             let ip: IpAddr = tailscale.parse().unwrap();
             assert!(device_has_tailscale([ip]), "{tailscale}");
         }
@@ -1108,7 +1231,10 @@ mod tests {
             assert!(!device_has_tailscale([ip]), "{other}");
         }
         assert!(!device_has_tailscale([]));
-        let mixed: Vec<IpAddr> = vec!["192.168.1.20".parse().unwrap(), "100.100.1.2".parse().unwrap()];
+        let mixed: Vec<IpAddr> = vec![
+            "192.168.1.20".parse().unwrap(),
+            "100.100.1.2".parse().unwrap(),
+        ];
         assert!(device_has_tailscale(mixed));
     }
 
@@ -1135,7 +1261,10 @@ mod tests {
             ("Danas-MacBook-Pro.local", "danas-macbook-pro-aos-app"),
             ("danas-mbp", "danas-mbp-aos-app"),
             ("Dana's MacBook Pro", "danas-macbook-pro-aos-app"),
-            ("Dana\u{2019}s MacBook Pro 21", "danas-macbook-pro-21-aos-app"),
+            (
+                "Dana\u{2019}s MacBook Pro 21",
+                "danas-macbook-pro-21-aos-app",
+            ),
             ("’'’", "aos-app"),
             ("iphone", "iphone-aos-app"),
             ("_build_box_.lan", "build-box-aos-app"),
@@ -1153,21 +1282,36 @@ mod tests {
         // Cut before the ends are trimmed, as the gateway does: a `-` at the
         // cut leaves the label.
         let dash_at_cut = format!("{}-zzz", "b".repeat(54));
-        assert_eq!(default_node_name(&dash_at_cut), format!("{}-aos-app", "b".repeat(54)));
+        assert_eq!(
+            default_node_name(&dash_at_cut),
+            format!("{}-aos-app", "b".repeat(54))
+        );
     }
 
     #[test]
     fn the_device_name_the_person_set_leads_then_the_host_name_then_aos_app() {
         for (device_name, host_name, expected) in [
-            (Some("Dana’s MacBook Pro 21"), "Danas-MacBook-Pro-89.local", "danas-macbook-pro-21-aos-app"),
+            (
+                Some("Dana’s MacBook Pro 21"),
+                "Danas-MacBook-Pro-89.local",
+                "danas-macbook-pro-21-aos-app",
+            ),
             (Some("iPhone"), "iphone", "iphone-aos-app"),
-            (None, "Danas-MacBook-Pro-89.local", "danas-macbook-pro-89-aos-app"),
+            (
+                None,
+                "Danas-MacBook-Pro-89.local",
+                "danas-macbook-pro-89-aos-app",
+            ),
             (Some(""), "danas-mbp.local", "danas-mbp-aos-app"),
             (Some("מק של דנה"), "danas-mbp.local", "danas-mbp-aos-app"),
             (None, "", "aos-app"),
             (Some("’"), "---", "aos-app"),
         ] {
-            assert_eq!(default_node_name_from(device_name, host_name), expected, "{device_name:?} {host_name:?}");
+            assert_eq!(
+                default_node_name_from(device_name, host_name),
+                expected,
+                "{device_name:?} {host_name:?}"
+            );
         }
     }
 
@@ -1179,7 +1323,11 @@ mod tests {
             ("", "iphone"),
             ("Danas-iPhone.local", "Danas-iPhone.local"),
         ] {
-            assert_eq!(device_host_name_or(system, "iphone"), expected, "{system:?}");
+            assert_eq!(
+                device_host_name_or(system, "iphone"),
+                expected,
+                "{system:?}"
+            );
         }
     }
 
@@ -1187,11 +1335,28 @@ mod tests {
     fn only_a_dns_label_is_a_node_name_and_only_a_valid_stored_one_is_read() {
         for name in ["a", "dana-mac", "x1", &"a".repeat(63)] {
             assert!(valid_node_name(name), "{name:?}");
-            assert_eq!(stored_node_name(Some(&node_name_file_body(Some(name)))).as_deref(), Some(name));
+            assert_eq!(
+                stored_node_name(Some(&node_name_file_body(Some(name)))).as_deref(),
+                Some(name)
+            );
         }
-        for name in ["", "-dana", "dana-", "Dana", "dana mac", "dana.mac", "dana_mac", "דנה", &"a".repeat(64)] {
+        for name in [
+            "",
+            "-dana",
+            "dana-",
+            "Dana",
+            "dana mac",
+            "dana.mac",
+            "dana_mac",
+            "דנה",
+            &"a".repeat(64),
+        ] {
             assert!(!valid_node_name(name), "{name:?}");
-            assert_eq!(stored_node_name(Some(&node_name_file_body(Some(name)))), None, "{name:?}");
+            assert_eq!(
+                stored_node_name(Some(&node_name_file_body(Some(name)))),
+                None,
+                "{name:?}"
+            );
         }
         assert_eq!(stored_node_name(Some(&node_name_file_body(None))), None);
         assert_eq!(stored_node_name(Some("not json")), None);
@@ -1211,8 +1376,14 @@ mod tests {
         assert_eq!(named.lock().unwrap().as_deref(), Some("first-aos-app"));
         // Started, and its LocalAPI cannot take the edit: next start.
         assert_eq!(tailnet.rename("second-aos-app"), NameApplied::AfterRestart);
-        assert!(started_in.lock().unwrap().is_some(), "a rename stopped the node");
-        assert!(app_data.join(STATE_DIR).join("tailscaled.state").exists(), "a rename deleted the state");
+        assert!(
+            started_in.lock().unwrap().is_some(),
+            "a rename stopped the node"
+        );
+        assert!(
+            app_data.join(STATE_DIR).join("tailscaled.state").exists(),
+            "a rename deleted the state"
+        );
         let _ = std::fs::remove_dir_all(&app_data);
     }
 
@@ -1225,7 +1396,9 @@ mod tests {
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let mut stream = stream;
-                stream.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(200)))
+                    .unwrap();
                 let mut request = Vec::new();
                 let mut buf = [0u8; 4096];
                 while let Ok(n) = stream.read(&mut buf) {
@@ -1234,7 +1407,9 @@ mod tests {
                     }
                     request.extend_from_slice(&buf[..n]);
                     let text = String::from_utf8_lossy(&request);
-                    let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                        continue;
+                    };
                     let length = head
                         .lines()
                         .find_map(|l| l.strip_prefix("Content-Length: "))
@@ -1261,16 +1436,24 @@ mod tests {
     fn a_running_node_is_renamed_through_its_local_api() {
         let app_data = temporary_dir("rename-live");
         let node = FakeNode::default();
-        let (api, got) = fake_local_api("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{}");
+        let (api, got) =
+            fake_local_api("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{}");
         *node.local_api.lock().unwrap() = Some(api);
         let tailnet = Tailnet::new(Box::new(node));
         tailnet.start(&app_data, "old-aos-app").unwrap();
         assert_eq!(tailnet.rename("dana-aos-app"), NameApplied::Now);
         let request = got.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(request.starts_with("PATCH /localapi/v0/prefs HTTP/1.0\r\n"), "{request}");
+        assert!(
+            request.starts_with("PATCH /localapi/v0/prefs HTTP/1.0\r\n"),
+            "{request}"
+        );
         assert!(request.contains("Sec-Tailscale: localapi\r\n"));
-        let body: serde_json::Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
-        assert_eq!(body, serde_json::json!({ "Hostname": "dana-aos-app", "HostnameSet": true }));
+        let body: serde_json::Value =
+            serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({ "Hostname": "dana-aos-app", "HostnameSet": true })
+        );
         let _ = std::fs::remove_dir_all(&app_data);
     }
 
@@ -1282,8 +1465,14 @@ mod tests {
         *node.local_api.lock().unwrap() = Some(api);
         let tailnet = Tailnet::new(Box::new(node));
         tailnet.start(&app_data, "dana-aos-app").unwrap();
-        assert!(tailnet.sign_out(&app_data).unwrap(), "the logout was not taken");
-        assert!(got.recv_timeout(Duration::from_secs(2)).unwrap().starts_with("POST /localapi/v0/logout "));
+        assert!(
+            tailnet.sign_out(&app_data).unwrap(),
+            "the logout was not taken"
+        );
+        assert!(got
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .starts_with("POST /localapi/v0/logout "));
         assert!(!app_data.join(STATE_DIR).exists());
         let _ = std::fs::remove_dir_all(&app_data);
     }
@@ -1315,7 +1504,8 @@ mod tests {
 
         // The URL arrives and shows.
         let url = "https://login.tailscale.com/a/synthetic";
-        *status.lock().unwrap() = Some(serde_json::json!({ "BackendState": "NeedsLogin", "AuthURL": url }).to_string());
+        *status.lock().unwrap() =
+            Some(serde_json::json!({ "BackendState": "NeedsLogin", "AuthURL": url }).to_string());
         assert_eq!(tailnet.status().sign_in_url.as_deref(), Some(url));
         assert!(asked().is_empty());
 
@@ -1362,11 +1552,18 @@ mod tests {
 
         // A file the library writes later with wider bits is narrowed.
         std::fs::write(dir.join("derpmap.cached.json"), "{}").unwrap();
-        std::fs::set_permissions(dir.join("derpmap.cached.json"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::set_permissions(
+            dir.join("derpmap.cached.json"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
         tailnet.status();
         assert_eq!(mode(&dir.join("derpmap.cached.json")), 0o600);
 
-        assert!(!tailnet.sign_out(&app_data).unwrap(), "a node without a LocalAPI logged out");
+        assert!(
+            !tailnet.sign_out(&app_data).unwrap(),
+            "a node without a LocalAPI logged out"
+        );
         assert!(!dir.exists(), "sign out left the state behind");
         assert_eq!(tailnet.status(), TailscaleStatus::off());
         let _ = std::fs::remove_dir_all(&app_data);
@@ -1380,12 +1577,20 @@ mod tests {
         let dials = node.dials.clone();
         let tailnet = Arc::new(Tailnet::new(Box::new(node)));
 
-        assert!(tailnet.wait_running(Duration::ZERO, Duration::ZERO).is_err(), "dialed before start");
+        assert!(
+            tailnet
+                .wait_running(Duration::ZERO, Duration::ZERO)
+                .is_err(),
+            "dialed before start"
+        );
         tailnet.start(&app_data, FALLBACK_NAME).unwrap();
 
         *status.lock().unwrap() = Some(status_json("NeedsLogin"));
         assert!(tailnet.dial("aos.tail1234.ts.net", 443).is_err());
-        assert!(dials.lock().unwrap().is_empty(), "dialed a node that needs sign-in");
+        assert!(
+            dials.lock().unwrap().is_empty(),
+            "dialed a node that needs sign-in"
+        );
 
         *status.lock().unwrap() = Some(status_json("Starting"));
         let waiting = std::thread::spawn({
@@ -1397,7 +1602,10 @@ mod tests {
         assert!(waiting.join().unwrap().is_ok());
 
         tailnet.dial("aos.tail1234.ts.net", 8443).unwrap();
-        assert_eq!(dials.lock().unwrap().as_slice(), ["aos.tail1234.ts.net:8443"]);
+        assert_eq!(
+            dials.lock().unwrap().as_slice(),
+            ["aos.tail1234.ts.net:8443"]
+        );
         let _ = std::fs::remove_dir_all(&app_data);
     }
 
@@ -1430,7 +1638,10 @@ mod tests {
             (SignIn::Running, "running"),
             (SignIn::Stopped, "stopped"),
         ] {
-            assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!(text));
+            assert_eq!(
+                serde_json::to_value(state).unwrap(),
+                serde_json::json!(text)
+            );
         }
     }
 }

@@ -72,7 +72,12 @@ pub async fn save_file<R: Runtime>(
     }
 
     // Blocks this worker thread until the operator answers; never the main thread.
-    let Some(path) = app.dialog().file().set_file_name(&name).blocking_save_file() else {
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_file_name(&name)
+        .blocking_save_file()
+    else {
         return Ok(false);
     };
 
@@ -117,6 +122,9 @@ mod tests {
         ] {
             assert_eq!(suggested_name(header), expected, "{header:?}");
         }
-        assert_eq!(suggested_name(Some(&"x".repeat(500))).chars().count(), MAX_NAME_CHARS);
+        assert_eq!(
+            suggested_name(Some(&"x".repeat(500))).chars().count(),
+            MAX_NAME_CHARS
+        );
     }
 }

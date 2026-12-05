@@ -130,6 +130,8 @@ pub fn run() {
             shell::tailscale_status,
             shell::tailscale_device_servers,
             shell::tailscale_sign_out,
+            shell::tailscale_sign_in_open,
+            shell::tailscale_sign_in_close,
             shell::tailscale_node_name,
             shell::tailscale_set_node_name,
             #[cfg(desktop)]
@@ -145,7 +147,10 @@ pub fn run() {
 /// there), with the local proxy when the launch decided it gets one
 /// (`connect::main_window_proxied`). A webview's proxy is fixed when it is
 /// created.
-fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>, proxy_url: Option<&str>) -> tauri::Result<()> {
+fn create_main_window<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    proxy_url: Option<&str>,
+) -> tauri::Result<()> {
     let config = app
         .config()
         .app
