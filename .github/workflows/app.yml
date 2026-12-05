@@ -160,10 +160,29 @@ jobs:
           dir=src-tauri/target/release/bundle/macos
           app="$(cd "$dir" && ls -d *.app)"
           COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/aos-macos-aarch64.app.tar.gz" -C "$dir" "$app"
+      # The first install: the app beside an Applications link, to drag onto.
+      # hdiutil, not Tauri's dmg bundler, which scripts Finder for its window
+      # layout and needs a logged-in desktop.
+      - name: Pack the app for a first install
+        run: |
+          dir=src-tauri/target/release/bundle/macos
+          app="$(cd "$dir" && ls -d *.app)"
+          stage="$RUNNER_TEMP/dmg"
+          mkdir -p "$stage"
+          ditto "$dir/$app" "$stage/$app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname "${app%.app}" -srcfolder "$stage" -format UDZO \
+            -ov "$RUNNER_TEMP/aos-macos-aarch64.dmg"
       # Unarchived, the artifact takes the file's name and ignores `name`.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ runner.temp }}/aos-macos-aarch64.app.tar.gz
+          archive: false
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/aos-macos-aarch64.dmg
           archive: false
           retention-days: 3
           if-no-files-found: error
@@ -209,6 +228,10 @@ jobs:
         with:
           name: aos-macos-aarch64.app.tar.gz
           path: ${{ runner.temp }}/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: aos-macos-aarch64.dmg
+          path: ${{ runner.temp }}/release
       # The update key exists in this step only. --app-version binds the
       # signature to the release's version (requireSignedVersion in
       # tauri.conf.json).
@@ -240,7 +263,9 @@ jobs:
               platforms: {"darwin-aarch64": {signature: $signature, url: $url}}}' > latest.json
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/release/aos-macos-aarch64.app.tar.gz
+          subject-path: |
+            ${{ runner.temp }}/release/aos-macos-aarch64.app.tar.gz
+            ${{ runner.temp }}/release/aos-macos-aarch64.dmg
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -250,8 +275,8 @@ jobs:
           cd "$RUNNER_TEMP/release"
           gh release create "$TAG" --repo "$REPOSITORY" --verify-tag \
             --title "AOS app ${TAG#app-v}" \
-            --notes "macOS, Apple silicon. Ad-hoc signed: on a first install, open it with right-click, Open. Installed apps update from Settings." \
-            aos-macos-aarch64.app.tar.gz aos-macos-aarch64.app.tar.gz.sig latest.json
+            --notes "macOS, Apple silicon. To install, open aos-macos-aarch64.dmg and drag AOS to Applications. Ad-hoc signed: on first open, macOS blocks it; allow it in System Settings, Privacy & Security, Open Anyway. Installed apps update themselves." \
+            aos-macos-aarch64.dmg aos-macos-aarch64.app.tar.gz aos-macos-aarch64.app.tar.gz.sig latest.json
 
   release-apple:
     if: startsWith(github.ref, 'refs/tags/app-v') && vars.APPLE_RELEASE == 'true'
