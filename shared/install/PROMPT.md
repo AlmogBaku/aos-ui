@@ -19,8 +19,8 @@ Before you change anything, establish with the operator:
 Then:
 
 1. Make sure the tools MCP server is running and healthy. From the checkout,
-   `bun run tools-mcp:serve` serves it on loopback port `4110`, or the Compose
-   stack runs it as the `tools-mcp` service. Check it with
+   `bun run tools-mcp:serve` serves it on loopback port `4110`; the
+   `Dockerfile`'s `tools-mcp` target builds the same server as an image. Check it with
    `curl --fail --silent <origin>/health`.
 2. Follow `reference/harness-<harness>.md` beside this prompt (`hermes`,
    `openclaw`, or `opencode`) to register the server, install the skills, and,

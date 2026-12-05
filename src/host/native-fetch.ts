@@ -1,4 +1,4 @@
-import type { ShellBridge } from "./shell-bridge"
+import type { HttpFetchInit, ShellBridge } from "./shell-bridge"
 
 /** The `fetch` shape the gateway client and the page's file reads take. */
 export type Fetcher = (
@@ -37,15 +37,22 @@ export function isOnDeployment(url: URL, origin: string): boolean {
  * empty string, which is how the plugin sends no `Origin` header (measured on
  * the Mac; otherwise it sends `tauri://localhost`, which the gateway refuses).
  * A `Request` input keeps only its address: the gateway client passes a path
- * and an init, never a prepared request.
+ * and an init, never a prepared request. With `proxyUrl` (the `tailscale`
+ * mode) every request goes through the shell's local proxy.
  */
-export function nativeFetcher(bridge: ShellBridge, origin: string): Fetcher {
+export function nativeFetcher(
+  bridge: ShellBridge,
+  origin: string,
+  proxyUrl: string | null = null
+): Fetcher {
   return async (input, init) => {
     const url = deploymentUrl(input, origin)
     if (!isOnDeployment(url, origin))
       throw new TypeError(`Not on the deployment's origin: ${url.origin}`)
     const headers = new Headers(init?.headers)
     headers.set("Origin", "")
-    return bridge.httpFetch(url.href, { ...init, headers })
+    const request: HttpFetchInit = { ...init, headers }
+    if (proxyUrl !== null) request.proxy = { all: proxyUrl }
+    return bridge.httpFetch(url.href, request)
   }
 }

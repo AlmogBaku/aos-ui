@@ -48,31 +48,20 @@ AOS_UI_GATEWAY_TARGET=http://127.0.0.1:4100 \
 
 Never put the server password, provider credentials, directory, or native URL in `/runtime-config.json`, `VITE_*`, or browser configuration.
 
-## Compose composition
+## Container image
 
-The optional overlay starts OpenCode beside the gateway and opens the guest
-lane. The native port is internal to Compose; it is not published to the
-browser.
-
-```bash
-cp .env.compose.example .env
-AOS_UI_RUNTIME_CONFIG_FILE=./deploy/runtime-config.opencode.json \
-HARNESS_GW_CONFIG_FILE=/absolute/private/path/harness-gw.opencode.yaml \
-HARNESS_GW_OPENCODE_PASSWORD_FILE=/absolute/private/path/opencode-password \
-HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-signing-key \
-AOS_UI_OPENCODE_WORKTREE=/absolute/path/to/external-worktree \
-  docker compose -f compose.yaml -f compose.opencode.yaml up --build
-```
-
-The overlay mounts the same password file into both the gateway and OpenCode,
-points the launcher at the base stack's `tools-mcp` service
-(`AOS_UI_TOOLS_MCP_URL=http://tools-mcp:4110/mcp`), and starts OpenCode only
-after that service is healthy.
-
-The example gateway configuration uses `http://opencode:4096` and `/workspace`,
-which are correct only inside this Compose composition. On Linux, set
-`AOS_UI_HOST_UID` and `AOS_UI_HOST_GID` when the defaults do not match the
-worktree owner.
+The maintainer's deploy skill (`.agents/skills/aos-deploy/compose/Dockerfile.opencode`)
+builds an OpenCode image, not a product image, whose entrypoint is the
+`bun run opencode:serve` launcher below. It listens on `AOS_UI_OPENCODE_HOST`
+and `AOS_UI_OPENCODE_PORT` (`4096`), reads its password from
+`AOS_UI_OPENCODE_PASSWORD_FILE`, operates in `/workspace` (mount the external
+worktree there), and registers the tools MCP server at `AOS_UI_TOOLS_MCP_URL`.
+The build arguments `AOS_UI_HOST_UID` and `AOS_UI_HOST_GID` set the user it
+runs as; match them to the worktree owner. Keep its port off the
+browser-facing network: only the gateway reaches it, with the same password
+file. harness-gw's example gateway configuration uses `http://opencode:4096`
+and `/workspace`, an address and directory that hold only for a gateway that
+reaches such a container by that name.
 
 ## Native model configuration and AOS UI tools
 

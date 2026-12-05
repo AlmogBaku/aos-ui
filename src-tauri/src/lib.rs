@@ -5,14 +5,21 @@
 //! `connect` grants the http plugin exactly the validated origin at run time.
 //! The page never gets the websocket plugin; `socket_open` is its only way to a
 //! socket and dials only the stored host and port. The page gets no fs,
-//! dialog, shell, process or notification permission
-//! (`capabilities/main.json`). On macOS the app updates itself, by default
-//! automatically, through `update_check`, `update_install` and
-//! `update_set_automatic` (`update.rs`).
+//! dialog, shell or process permission, and of the notifications plugin only
+//! the permission, the APNs device token and taps (`capabilities/main.json`).
+//! On macOS the app updates itself, by default automatically, through
+//! `update_check`, `update_install` and `update_set_automatic` (`update.rs`).
+//!
+//! The app reaches the deployment one of three ways (`connect::Mode`): the
+//! built-in Tailscale node (`tailscale.rs`), through the shell's local HTTP
+//! CONNECT proxy (`connect_proxy.rs`); the device's own Tailscale
+//! connection; or a plain address. The workspace window is created here, not
+//! from the config, so it can be given the proxy.
 
 mod activity;
 mod address;
 mod connect;
+mod connect_proxy;
 #[cfg(target_os = "macos")]
 mod full_screen;
 #[cfg(target_os = "ios")]
@@ -22,12 +29,18 @@ mod menu;
 mod save;
 mod shell;
 mod socket;
+mod tailscale;
 #[cfg(target_os = "macos")]
 mod update;
 
 /// The workspace window. The settings window (`menu.rs`) has its own
 /// capability and none of this one's.
 pub(crate) const MAIN_WINDOW: &str = "main";
+
+/// The settings window's label (macOS), as `capabilities/settings.json` names
+/// it; the shell grants it the stored origin beside the workspace window.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) const SETTINGS_WINDOW: &str = "settings";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -49,7 +62,8 @@ pub fn run() {
         // For the shell's own save dialog and write; no page permission.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        // Registered for the Notifications lane; no page permission yet.
+        // The OS permission, the APNs device token and taps on notifications;
+        // the page gets only those commands (`capabilities/main.json`).
         .plugin(tauri_plugin_notifications::init())
         // Debug builds only: one line per page load, scheme and host only
         // (the app page is tauri://localhost), so a build can be checked
@@ -85,7 +99,8 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            shell::restore_at_launch(app.handle());
+            let proxy_url = shell::restore_at_launch(app.handle());
+            create_main_window(app.handle(), proxy_url.as_deref())?;
             #[cfg(desktop)]
             menu::install(app.handle())?;
             #[cfg(target_os = "macos")]
@@ -108,7 +123,32 @@ pub fn run() {
             update::update_install,
             #[cfg(target_os = "macos")]
             update::update_set_automatic,
+            shell::tailscale_start,
+            shell::tailscale_status,
+            shell::tailscale_device_servers,
+            shell::tailscale_sign_out,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the aos-ui shell");
+}
+
+/// The workspace window, as `tauri.conf.json` describes it (`create: false`
+/// there), with the local proxy when the launch decided it gets one
+/// (`connect::main_window_proxied`). A webview's proxy is fixed when it is
+/// created.
+fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>, proxy_url: Option<&str>) -> tauri::Result<()> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == MAIN_WINDOW)
+        .cloned()
+        .expect("tauri.conf.json describes the main window");
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app, &config)?;
+    if let Some(proxy) = proxy_url.and_then(|p| tauri::Url::parse(p).ok()) {
+        builder = builder.proxy_url(proxy);
+    }
+    builder.build()?;
+    Ok(())
 }

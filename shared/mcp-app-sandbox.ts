@@ -6,7 +6,7 @@ import {
   type McpUiCsp,
 } from "@harness-gw/sdk/protocol"
 
-import type { DeploymentOrigins } from "./lane-origins"
+import type { DeploymentOrigins } from "./listener-origins"
 
 /** The relay script the sandbox page loads. */
 export const MCP_APP_SANDBOX_SCRIPT_PATH = "/mcp-app-sandbox.js"
@@ -73,7 +73,7 @@ const isStableName = (name: string, domain: string) =>
 
 /**
  * The origins one view's sandbox policy is built for, by the server that
- * sends it and the host that reports what it applies: every lane's pages,
+ * sends it and the host that reports what it applies: every listener's pages,
  * framing the view's own stable origin when its `domain` names a stable host
  * (the wildcard's scheme, that host, and the wildcard's port), else the one
  * shared sandbox.
@@ -99,7 +99,7 @@ export function sandboxPolicyOrigins(
  * The sandbox a request's `Host` names, as the origins its page's policy is
  * built for: the shared sandbox's host and port, or exactly a stable host with
  * the wildcard's port. Any other host at or below the stable origins' domain
- * is `"refused"`, and any other host is a lane's, `undefined`. Hosts compare
+ * is `"refused"`, and any other host is a listener's, `undefined`. Hosts compare
  * case-insensitively, as DNS names do.
  */
 export function sandboxAt(
@@ -167,11 +167,11 @@ const SANDBOX_FILE_NAMES = new Set(
 )
 
 /**
- * Whether a lane address refuses a request path as one that may reach the
+ * Whether a listener's address refuses a request path as one that may reach the
  * sandbox page or its script under a spelling a server rewrites, such as
  * `/mcp-app-sandbox`, `/public/mcp-app-sandbox.html`, or `/@fs/…`: its last
  * segment, decoded and lowercased, is one of their names. Any other file, such
- * as a chunk whose name begins like theirs, is the lane's own. A path that
+ * as a chunk whose name begins like theirs, is the listener's own. A path that
  * cannot be decoded is refused too.
  */
 export function namesSandboxFile(pathname: string): boolean {
@@ -192,10 +192,10 @@ export function namesSandboxFile(pathname: string): boolean {
 export const SERVICE_WORKER_HEADER = "service-worker"
 
 /**
- * A lane page's policy: it frames the shared sandbox, the stable origins'
+ * A listener page's policy: it frames the shared sandbox, the stable origins'
  * wildcard when it is set, and nothing else.
  */
-export const lanePageFrameSrc = ({
+export const pageFrameSrc = ({
   mcpAppSandboxOrigin,
   mcpAppStableOrigins,
 }: DeploymentOrigins) =>

@@ -2,7 +2,7 @@
 
 The [harness-gw](https://github.com/AlmogBaku/harness-gw) gateway can expose
 one runtime-neutral guest conversation on its dedicated guest listener, which
-AOS serves as its own guest lane. Guests and operators share the same runtime, transport, and
+AOS serves as its own guest surface. Guests and operators share the same runtime, transport, and
 Session coordinator. The invitation restricts the guest to one Agent and one
 conversation reference.
 
@@ -27,16 +27,20 @@ provider token or runtime. Up to three signing keys may be configured for
 rotation (`guest.invitations.keys`); the gateway accepts tokens signed by any
 of them.
 
-Under Compose, every harness overlay opens the guest lane: Caddy publishes it
-on `${AOS_UI_GUEST_BIND_ADDRESS:-127.0.0.1}:${AOS_UI_GUEST_PUBLISHED_PORT:-3001}`,
-sends `/api/v1` to the gateway's guest listener (4101), and everything else to
-the AOS web server's guest surface (4201), which serves the guest page under
+The guest listener has two halves, each on its own port: the AOS web
+server's guest listener, which runs when `AOS_UI_GUEST_WEB_PORT` is set
+(`AOS_UI_GUEST_WEB_HOST`, default `127.0.0.1`) and serves the guest page under
 its own content security policy and never the operator sign-in, service
-worker, or manifest. Mount the key with
-`HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE`, set the gateway's
-`guest.publicOrigin` to the address guests use, and set
-`AOS_UI_GUEST_PUBLIC_HOST` to its host name so Caddy answers it. Under the
-development overlay the guest page has no hot reload; rebuild to see a change.
+worker, or manifest; and the gateway's guest listener (`guest.listen`, `4101`
+in harness-gw's examples). Neither opens an operator port. Guests need one
+origin for both: the guest listener on the tailnet (`tailscale.guest.mode: funnel` for
+guests off the tailnet, on `https://<hostname>.<tailnet>.ts.net:10000`), or
+your own reverse proxy or tunnel sending `/api/v1` to the gateway's guest port
+and everything else to the web server's guest listener (see the
+[example topology](deployment.md#example-topology)). Make the signing-key file
+available to the gateway at the path `guest.invitations.keys` names, and set
+the gateway's `guest.publicOrigin` to the address guests use, such as
+`https://guests.example.com`.
 
 ## Prepare the invited Agent
 
@@ -82,7 +86,7 @@ The `aos-invite-link` skill instead sends one POST to the trusted
 operator gateway's `/api/v1/guest-invitations` endpoint. That endpoint admits a
 request with no `Origin`, as the skill's `curl` sends; one that carries an
 `Origin` outside the operator listener's `allowedOrigins` returns 403. An
-unknown Agent ID returns 404, and the guest lane answers 404 for the route. Set
+unknown Agent ID returns 404, and the guest listener answers 404 for the route. Set
 `AOS_GATEWAY_URL` to a reachable operator origin in the Hermes
 environment; native and containerized installs need only network access to
 that listener, not the signing key. The endpoint accepts the same invitation
@@ -127,7 +131,7 @@ the guest connection.
 - An Artifact the invited Session publishes reaches the guest as a link. The
   guest browser fetches it from
   `/api/v1/agents/:agentId/sessions/:sessionId/artifacts/:artifactId` on the
-  guest lane with its invitation token as a Bearer token; the gateway resolves
+  guest listener with its invitation token as a Bearer token; the gateway resolves
   it only from that Session's own history.
 - A tool call in the invited Session that declares an MCP App view reaches the
   guest as the App card alone, without the call's arguments or result; no
@@ -136,7 +140,7 @@ the guest connection.
   browser opens the view and reads its resources under the invitation's
   Artifact permission and relays its tool calls under the message permission,
   through `/api/v1/agents/:agentId/sessions/:sessionId/tool-calls/:toolCallId/app`
-  on the guest lane,
+  on the guest listener,
   and only for a call of that Session. The view itself receives
   the call's input and result, so give a guest-facing Agent only App servers
   whose views are fit for a guest.

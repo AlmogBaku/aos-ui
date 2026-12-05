@@ -12,19 +12,20 @@ import {
   type ReadResourceResult,
 } from "@modelcontextprotocol/server"
 
-import { listedPublicOrigins } from "../../shared/lane-origins"
+import { listedPublicOrigins } from "../../shared/listener-origins"
 import {
   refusalReason,
   type FileReadReason,
 } from "../../shared/presentation/file-reads"
 
 /**
- * The optional setting that maps a lane's origin to the base URL this server
- * reaches that lane at, for a lane whose own origin it cannot reach, such as a
- * loopback one from inside a container: `<lane origin>=<base URL>`, comma
- * separated, such as `http://localhost:3000=http://caddy:18080`.
+ * The optional setting that maps a page origin to the base URL this server
+ * reaches that origin's gateway listener at, its direct port, for an origin
+ * whose own address it cannot reach or that serves no `/api/v1`, such as a
+ * loopback one from inside a container: `<page origin>=<base URL>`, comma
+ * separated, such as `http://localhost:3000=http://gateway:4100`.
  */
-export const LANE_UPSTREAMS_SETTING = "AOS_UI_TOOLS_MCP_LANE_UPSTREAMS"
+export const UPSTREAMS_SETTING = "AOS_UI_TOOLS_MCP_UPSTREAMS"
 
 /** How long one file read may take, its body included. */
 const FILE_READ_TIMEOUT_MS = 30_000
@@ -42,9 +43,9 @@ export type FetchFile = (address: URL, init: RequestInit) => Promise<Response>
 
 /** What the server answers file reads with. */
 export type FileReadOptions = {
-  /** The lanes' public origins, the only ones a file address may name. */
+  /** The public page origins, the only ones a file address may name. */
   origins: readonly string[]
-  /** The base URL a lane is reached at, by its origin, when not its own. */
+  /** The base URL an origin's listener is reached at, when not its own. */
   upstreams?: ReadonlyMap<string, string>
   limit?: number
   timeoutMs?: number
@@ -61,9 +62,9 @@ const FILE_ROUTE =
 /**
  * The file address `uri` is, when it is one this server reads: an absolute
  * http(s) URL without credentials on one of `origins`, whose path is the
- * gateway's file route and whose query carries a pass. Anything else is no
- * file address, so no read reaches any other host or path, nor one the lane
- * would judge by a login instead of a pass.
+ * gateway's file route and whose query carries a token. Anything else is no
+ * file address, so no read reaches any other host or path, nor one the listener
+ * would judge by a login instead of a token.
  */
 export function fileAddress(
   uri: string,
@@ -80,22 +81,22 @@ export function fileAddress(
     url.username === "" &&
     url.password === "" &&
     origins.includes(url.origin) &&
-    Boolean(url.searchParams.get("pass")) &&
+    Boolean(url.searchParams.get("token")) &&
     pathname.startsWith(`${HGW_API_PREFIX}/`) &&
     FILE_ROUTE.test(pathname.slice(HGW_API_PREFIX.length))
     ? url
     : undefined
 }
 
-/** `uri` without its query, which may carry a pass. */
+/** `uri` without its query, which may carry a token. */
 function withoutQuery(uri: URL) {
   const named = new URL(uri.href)
   named.search = ""
   return named.href
 }
 
-/** Where an address points, without the query that carries its pass. */
-const withoutPass = (url: URL) => `${url.origin}${url.pathname}`
+/** Where an address points, without the query that carries its token. */
+const withoutToken = (url: URL) => `${url.origin}${url.pathname}`
 
 /**
  * The whole body, or nothing once it proves larger than `limit`: by its
@@ -195,25 +196,25 @@ function turns(concurrency: number, queue: number, waitMs: number) {
 }
 
 /**
- * The lanes' upstreams from `LANE_UPSTREAMS_SETTING`, each lane origin and
- * base URL an exact origin. Throws naming the setting.
+ * The upstreams from `UPSTREAMS_SETTING`, each page origin and base URL an
+ * exact origin. Throws naming the setting.
  */
 function readUpstreams(value: string | undefined) {
   const upstreams = new Map<string, string>()
   for (const entry of (value ?? "").split(",")) {
     if (!entry.trim()) continue
-    const [lane = "", upstream = "", ...rest] = entry
+    const [origin = "", upstream = "", ...rest] = entry
       .split("=")
       .map((part) => part.trim())
     if (
       rest.length > 0 ||
-      !isMcpAppPolicyOrigin(lane) ||
+      !isMcpAppPolicyOrigin(origin) ||
       !isMcpAppPolicyOrigin(upstream)
     )
       throw new Error(
-        `${LANE_UPSTREAMS_SETTING}: ${entry.trim()} is not <lane origin>=<base URL>, such as http://localhost:3000=http://caddy:18080`
+        `${UPSTREAMS_SETTING}: ${entry.trim()} is not <page origin>=<base URL>, such as http://localhost:3000=http://gateway:4100`
       )
-    upstreams.set(lane, upstream)
+    upstreams.set(origin, upstream)
   }
   return upstreams
 }
@@ -221,8 +222,8 @@ function readUpstreams(value: string | undefined) {
 /**
  * What the server answers file reads with, from its settings: the `http(s)`
  * origins `AOS_UI_PUBLIC_ORIGIN` lists, none while it is unset, and the
- * upstreams `AOS_UI_TOOLS_MCP_LANE_UPSTREAMS` names; `note` says which. The
- * app's page origin, which that list may name too, is no lane: nothing is
+ * upstreams `AOS_UI_TOOLS_MCP_UPSTREAMS` names; `note` says which. The
+ * app's page origin, which that list may name too, is no listener's: nothing is
  * served from it, so no file address is on it. Throws naming a setting it
  * refuses.
  */
@@ -232,19 +233,19 @@ export function fileReadSettings(
   const origins = listedPublicOrigins((name) => environment[name]).filter(
     isMcpAppPolicyOrigin
   )
-  const upstreams = readUpstreams(environment[LANE_UPSTREAMS_SETTING])
+  const upstreams = readUpstreams(environment[UPSTREAMS_SETTING])
   if (origins.length === 0)
     return {
       options: { origins, upstreams },
       note: "The artifact view's file reads are refused: AOS_UI_PUBLIC_ORIGIN is unset.",
     }
-  const lanes = origins.map((origin) => {
+  const answered = origins.map((origin) => {
     const upstream = upstreams.get(origin)
     return upstream ? `${origin} (at ${upstream})` : origin
   })
   return {
     options: { origins, upstreams },
-    note: `The artifact view's file reads are answered at ${lanes.join(", ")}.`,
+    note: `The artifact view's file reads are answered at ${answered.join(", ")}.`,
   }
 }
 
@@ -254,13 +255,13 @@ export type FileReader = (uri: URL) => Promise<ReadResourceResult>
 /**
  * Reads a file address (`fileAddress`) as the file the address serves, one
  * base64 `blob` typed by the response, up to its limit. It reads the address
- * once, from a lane's upstream when one is named, under the lane's own
- * `Host`, so the lane routes and checks it as its own. At most `concurrency`
+ * once, from its origin's upstream when one is named, under the origin's own
+ * `Host`, so the gateway listener checks it as its own. At most `concurrency`
  * reads fetch at once, for every server the reader answers; up to `queue`
  * more wait their turn, each for at most `waitMs`, and any other is refused as
  * `unreachable`. A read that fails is a JSON-RPC error whose `data.reason`
  * names why (`FileReadReason`); any other URI is not found. An address's query
- * carries its pass, so nothing here repeats or logs one.
+ * carries its token, so nothing here repeats or logs one.
  */
 export function fileReader({
   origins,
@@ -275,7 +276,7 @@ export function fileReader({
   const take = turns(concurrency, queue, waitMs)
   const refuse = (address: URL, reason: FileReadReason) => {
     console.warn(
-      `aos-ui: the file read at ${withoutPass(address)} failed: ${reason}`
+      `aos-ui: the file read at ${withoutToken(address)} failed: ${reason}`
     )
     return new ProtocolError(
       ProtocolErrorCode.InternalError,

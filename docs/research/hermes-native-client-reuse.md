@@ -71,7 +71,7 @@ tests, and the history-pagination correction identified by this audit.
   and
   [server subprotocol handling](https://github.com/NousResearch/hermes-agent/blob/643b3f450df1c6c884b2de8d0832d0af9b6ed272/hermes_cli/web_server_chat.py#L202-L217).
 - Hermes's pure native OAuth helpers are better candidates than its web auth,
-  but AOS still has to own principal/lane binding, callback routing, origin
+  but AOS still has to own principal/listener binding, callback routing, origin
   allowlists, server-side cookie/token storage, bounds, and redaction. Reusing
   those helpers would remove little proxy-specific code. See
   [`native-oauth.ts`](https://github.com/NousResearch/hermes-agent/blob/643b3f450df1c6c884b2de8d0832d0af9b6ed272/apps/desktop/electron/native-oauth.ts).
@@ -162,7 +162,7 @@ removing renderer/registry assumptions adds work rather than removing it.
 | Local module                                                | Safe upstream reuse                                          | Keep local                                                                                      |
 | ----------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
 | `transport.ts` (now `gateway.ts` plus the vendored channel) | Pinned JSON-RPC/event contract; the vendored request channel | URL/credential ownership, the `?token=` dial, bounds, validation, redaction, observation socket |
-| `auth-broker.ts`                                            | At most pure PKCE/token normalization helpers                | Entire proxy flow, principal/lane binding, cookie jar, callbacks and origin policy              |
+| `auth-broker.ts`                                            | At most pure PKCE/token normalization helpers                | Entire proxy flow, principal/listener binding, cookie jar, callbacks and origin policy              |
 | `adapter.ts`                                                | None                                                         | AOS capabilities, ownership and normalized projection                                           |
 | `history.ts`                                                | REST field names as contract fixtures                        | Ordering, compacted history, validation and AG-UI projection                                    |
 | `run.ts`                                                    | Event names/payload typings                                  | Send semantics, Stop settlement, uncertainty and authoritative reconciliation                   |

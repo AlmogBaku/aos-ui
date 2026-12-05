@@ -58,6 +58,9 @@ import { toLocalCommands } from "@/components/workspace/workspace-commands"
 import { useWorkspaceNavigation } from "@/components/workspace/use-workspace-navigation"
 import { useActivityCoordinator } from "@/components/workspace/use-activity-coordinator"
 import type { BrowserSettingsView } from "@/components/workspace/activity"
+import { currentHost } from "@/host"
+import { createAppNotificationPort } from "@/lib/notifications/app-port"
+import { createAppActivityPlatform } from "@/lib/notifications/browser-platform"
 import type { BrowserNotificationPort } from "@/lib/notifications/browser-port"
 import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
@@ -83,7 +86,7 @@ import {
 } from "@/components/runtime-interactions/side-question-store"
 import { SideQuestionTray } from "@/components/runtime-interactions/side-question-tray"
 import { useStableHandlers } from "@/hooks/use-stable-handlers"
-import type { DeploymentOrigins } from "@shared/lane-origins"
+import type { DeploymentOrigins } from "@shared/listener-origins"
 
 type AosUiWorkspaceProps = {
   runtime: HarnessRuntime
@@ -684,9 +687,24 @@ function WorkspaceContent({
     [capabilities.todos, locale, retryTodos, selectedAgent, todoError, todos]
   )
 
+  // In the app the switch asks the OS, whose alerts arrive through APNs, and
+  // the settings window's changes arrive through the shell.
+  const [appNotifications] = useState(() => {
+    const host = currentHost()
+    return host.kind === "app"
+      ? {
+          port: createAppNotificationPort(host.notifications),
+          platform: createAppActivityPlatform("workspace"),
+        }
+      : undefined
+  })
   const activity = useActivityCoordinator({
     workspace,
-    browser: { port: browserNotificationPort, push: bundle.push },
+    browser: {
+      port: browserNotificationPort ?? appNotifications?.port,
+      ...(appNotifications ? { platform: appNotifications.platform } : {}),
+      push: bundle.push,
+    },
     locale,
     agents: displayAgents,
     sessions,

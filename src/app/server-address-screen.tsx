@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -26,14 +26,17 @@ const _everyCode: _EveryCode = true
 void _everyCode
 
 /** Why the shell refused, in words, and its detail as a secondary line. */
-function ConnectErrorMessage({
+export function ConnectErrorMessage({
   id,
   copy,
   error,
+  children,
 }: {
   id: string
   copy: Copy
   error: ConnectError
+  /** The next step, when there is one to offer. */
+  children?: ReactNode
 }) {
   return (
     <div id={id} role="alert" className="mt-3 text-sm leading-6">
@@ -43,26 +46,29 @@ function ConnectErrorMessage({
           {copy.address.details}: {error.detail}
         </p>
       ) : null}
+      {children}
     </div>
   )
 }
 
 /**
- * The app's first screen while no deployment address is stored: one field,
- * which the shell validates (`connect`) and stores only once the deployment
- * answered as one. A refusal keeps what was typed and says why; nothing is
- * stored then.
+ * Onboarding's "With an address" screen: one field, which the shell
+ * validates (`connect`) and stores only once the deployment answered as one.
+ * A refusal keeps what was typed and says why; nothing is stored then.
  */
 export function ServerAddressScreen({
   locale,
   dictionary,
   connect,
   onConnected,
+  onBack,
 }: {
   locale: Locale
   dictionary: Dictionary
   connect: (address: string) => Promise<ConnectResult>
   onConnected: (result: ConnectResult) => void
+  /** Back to onboarding's choices. */
+  onBack?: () => void
 }) {
   const copy = dictionary.nativeApp
   const fieldId = useId()
@@ -91,7 +97,7 @@ export function ServerAddressScreen({
   }
 
   return (
-    <NativeScreen locale={locale} title={copy.address.title}>
+    <NativeScreen locale={locale} title={copy.address.title} focusTitle>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
         {copy.address.body}
       </p>
@@ -123,9 +129,16 @@ export function ServerAddressScreen({
         {error ? (
           <ConnectErrorMessage id={errorId} copy={copy} error={error} />
         ) : null}
-        <Button className="mt-5" type="submit" disabled={checking}>
-          {checking ? copy.address.checking : copy.address.submit}
-        </Button>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button type="submit" disabled={checking}>
+            {checking ? copy.address.checking : copy.address.submit}
+          </Button>
+          {onBack ? (
+            <Button variant="ghost" disabled={checking} onClick={onBack}>
+              {copy.onboarding.back}
+            </Button>
+          ) : null}
+        </div>
       </form>
     </NativeScreen>
   )

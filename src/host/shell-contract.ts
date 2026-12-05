@@ -15,6 +15,57 @@
 /** The page origin of the bundled UI inside the app on macOS and iOS. */
 export const APP_PAGE_ORIGIN = "tauri://localhost"
 
+/**
+ * How the app reaches the stored address:
+ * - `tailscale`: the app's built-in Tailscale node. The shell's local HTTP
+ *   CONNECT proxy (on `127.0.0.1`) sends the stored gateway host, on its port
+ *   and the MCP App sandbox port, over the tailnet, and every other host over
+ *   the normal network. The webviews, the page's http plugin (`proxyUrl`),
+ *   and the shell's own requests and socket go through it.
+ * - `device`: the device's own Tailscale connection; the normal network, no
+ *   proxy.
+ * - `address`: a plain address on the normal network, no proxy.
+ * The address file always carries the mode; a file without one is refused
+ * and the app shows onboarding again.
+ */
+export type ConnectionMode = "tailscale" | "device" | "address"
+
+/** The built-in Tailscale node's state. */
+export type TailscaleSignIn =
+  /** Not started in this run, or signed out. */
+  | "off"
+  | "starting"
+  /** Waiting for someone to open `signInUrl`. */
+  | "needs_login"
+  /** Signed in; a tailnet admin must approve the device. */
+  | "needs_approval"
+  | "running"
+  | "stopped"
+
+/** One online node of a tailnet. */
+export type TailnetServer = {
+  /** The MagicDNS name, without the trailing dot (`aos.tail1234.ts.net`). */
+  name: string
+  hostName: string
+  /** Carries `tag:harness-gw`, the tag a gateway's node has. */
+  tagged: boolean
+  os: string
+}
+
+/**
+ * `tailscale_start()`, `tailscale_status()`, `tailscale_device_servers()`
+ * and `tailscale_sign_out()` answer this. `servers` holds online nodes only:
+ * tagged servers first, then the other nodes, each by name.
+ */
+export type TailscaleStatus = {
+  signIn: TailscaleSignIn
+  /** The URL to open to sign in, while `signIn` is `needs_login`. */
+  signInUrl: string | null
+  /** The signed-in login (`dana@example.com`). */
+  login: string | null
+  servers: TailnetServer[]
+}
+
 /** `shell_status`: what the shell knows at launch. */
 export type ShellStatus = {
   /** The stored deployment origin (`https://host[:port]`), or null. */
@@ -28,6 +79,28 @@ export type ShellStatus = {
   launchError: ConnectError | null
   os: "macos" | "ios"
   appVersion: string
+  /** The stored address's mode, or null while none is stored. */
+  mode: ConnectionMode | null
+  /** The built-in Tailscale node's state, and its login once signed in. */
+  signIn: TailscaleSignIn
+  login: string | null
+  /**
+   * The device has its own Tailscale connection (one of its addresses is in
+   * `100.64.0.0/10` or `fd7a:115c:a1e0::/48`).
+   */
+  deviceTailscale: boolean
+  /**
+   * The local proxy every request to the deployment goes through, in the
+   * `tailscale` mode (`http://127.0.0.1:<port>`); null otherwise.
+   */
+  proxyUrl: string | null
+  /**
+   * The APNs environment that issues this build's device tokens, as its
+   * `aps-environment` entitlement names it: `sandbox` for a debug build,
+   * `production` for a release build, unless the build set
+   * `AOS_UI_APNS_ENVIRONMENT`.
+   */
+  apnsEnvironment: "sandbox" | "production"
 }
 
 /**
@@ -59,6 +132,10 @@ export type ConnectErrorCode =
   | "restart_required"
   /** The shell itself failed (storing the address, granting it, or building its client). */
   | "shell_error"
+  /** The gateway answered 401: no Tailscale identity reached it (for instance, not through the tailnet). */
+  | "no_identity"
+  /** The gateway answered 403: the signed-in login is not an operator. */
+  | "not_operator"
 
 export type ConnectError = {
   code: ConnectErrorCode
@@ -72,6 +149,9 @@ export type ConnectResult = {
   origin: string
   /** The deployment's runtime config (JSON text), as fetched by the shell. */
   runtimeConfig: string
+  mode: ConnectionMode
+  /** As `ShellStatus.proxyUrl`. */
+  proxyUrl: string | null
 }
 
 /**
@@ -138,6 +218,11 @@ export type ShellUpdateEvent =
 /** Command names, as registered in the shell's app manifest. */
 export const SHELL_COMMANDS = {
   status: "shell_status",
+  /**
+   * `connect({ address, mode })`. The `tailscale` mode is refused with
+   * `restart_required` in a run whose window opened without the proxy (a
+   * stored `device` or `address` mode).
+   */
   connect: "connect",
   forget: "forget_address",
   socketOpen: "socket_open",
@@ -158,6 +243,62 @@ export const SHELL_COMMANDS = {
   updateInstall: "update_install",
   /** `update_set_automatic({ automatic })`, macOS settings window only. */
   updateSetAutomatic: "update_set_automatic",
+  /** `tailscale_start()`: starts the built-in node; answers its status. */
+  tailscaleStart: "tailscale_start",
+  /** `tailscale_status()`: the built-in node's state and its tailnet's servers. */
+  tailscaleStatus: "tailscale_status",
+  /**
+   * `tailscale_device_servers()`, macOS: the servers of the device's own
+   * Tailscale app, through its local API. Rejects on iOS.
+   */
+  tailscaleDeviceServers: "tailscale_device_servers",
+  /**
+   * `tailscale_sign_out()`: signs the built-in node out and deletes its
+   * state. The stored address stays here; the Settings UI forgets it next.
+   */
+  tailscaleSignOut: "tailscale_sign_out",
+} as const
+
+/**
+ * The notifications plugin (`tauri-plugin-notifications`, registered in
+ * `src-tauri/src/lib.rs`), called by command name since its JS package is not
+ * a dependency. Its `push-notifications` feature registers with APNs.
+ */
+export const NOTIFICATION_PLUGIN = "notifications"
+
+export const NOTIFICATION_COMMANDS = {
+  /** `is_permission_granted()`: true, false, or null while the OS has not asked. Never prompts. */
+  permission: "plugin:notifications|is_permission_granted",
+  /** `request_permission()`: raises the OS prompt the first time; `granted`, `denied` or `prompt`. */
+  requestPermission: "plugin:notifications|request_permission",
+  /**
+   * `register_for_push_notifications()`: registers with APNs and answers the
+   * device token as hex. Prompts first while the OS has not asked.
+   */
+  deviceToken: "plugin:notifications|register_for_push_notifications",
+  /**
+   * `set_click_listener_active({ active })`: the plugin holds a tap that
+   * launched the app until a listener says it is there.
+   */
+  tapListenerActive: "plugin:notifications|set_click_listener_active",
+} as const
+
+export const NOTIFICATION_EVENTS = {
+  /**
+   * A tap on a notification's body: `{ id, data }`, where `data` holds the
+   * notification's top-level string fields. An APNs notification from the
+   * gateway carries `agentId`, `sessionId`, `category` and `occurredAt`.
+   */
+  tapped: "notificationClicked",
+} as const
+
+/**
+ * Where the OS lets the operator undo a refusal: the Notifications pane of
+ * System Settings on macOS, the app's own page of Settings on iOS.
+ */
+export const NOTIFICATION_SETTINGS_URLS = {
+  macos: "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+  ios: "app-settings:",
 } as const
 
 /**
@@ -165,8 +306,11 @@ export const SHELL_COMMANDS = {
  * main window and local content:
  * - http (`@tauri-apps/plugin-http` `fetch`): scope granted at run time by
  *   `connect`, for the stored origin only. Every request sets `Origin: ""`
- *   so that no `Origin` header is sent.
- * - opener (`openUrl`): `https:` links only.
+ *   so that no `Origin` header is sent, and in the `tailscale` mode names
+ *   the local proxy (`proxy: { all: proxyUrl }`).
+ * - opener (`openUrl`): `https:` links, and the OS's notification settings
+ *   (`NOTIFICATION_SETTINGS_URLS`).
+ * - notifications: the commands and event above.
  * - deep-link (`getCurrent`, `onOpenUrl`): the custom scheme below.
  * The websocket plugin's `connect` is never granted to the page.
  */

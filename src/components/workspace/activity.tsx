@@ -10,15 +10,7 @@ import type {
   ActivityNoticeState,
   ActivityView,
 } from "./use-activity-coordinator"
-import {
-  lazy,
-  Suspense,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type Ref,
-} from "react"
+import { useId, useLayoutEffect, useRef, useState, type Ref } from "react"
 import { ArrowLeft, Bell, SlidersHorizontal, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { attentionLabels, type AttentionLevel } from "@/lib/attention-level"
@@ -27,14 +19,6 @@ import { cn } from "@/lib/utils"
 import { ActivityRow, rowCopy } from "./activity-row"
 import { AttentionBadge } from "./attention-badge"
 import styles from "./activity.module.css"
-import { currentHost } from "@/host"
-
-/** The app's own settings, loaded only inside the app. */
-const AppSettings = lazy(() =>
-  import("@/app/app-settings").then(({ AppSettings }) => ({
-    default: AppSettings,
-  }))
-)
 
 export type BrowserSettingsView = {
   status: BrowserPermission | "not-configured"
@@ -123,28 +107,19 @@ export function ActivityPanel({
   dictionary,
   onOpened,
   settings,
-  startInSettings = false,
 }: {
   activity?: ActivityView
   locale: Locale
   dictionary: Dictionary
   onOpened: () => void
   settings?: BrowserSettingsView
-  /** Opens on the settings instead of the inbox. */
-  startInSettings?: boolean
 }) {
   const copy = dictionary.activity
   const prefix = useId()
   const [opening, setOpening] = useState(false)
   // Each step in or out moves focus, as the phone drawer's levels do: to the
   // settings heading, then back to the button that opened them.
-  const [view, setView] = useState({
-    settings: startInSettings,
-    moved: false,
-  })
-  // The iOS app keeps all of its settings here, not only the notification ones.
-  const host = currentHost()
-  const appSettings = host.kind === "app" && host.os === "ios" ? host : null
+  const [view, setView] = useState({ settings: false, moved: false })
   const settingsButton = useRef<HTMLButtonElement>(null)
   const settingsHeading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
@@ -218,7 +193,7 @@ export function ActivityPanel({
             <ArrowLeft />
           </Button>
           <h2 ref={settingsHeading} tabIndex={-1}>
-            {appSettings ? dictionary.nativeApp.settings.title : copy.settings}
+            {copy.settings}
           </h2>
         </div>
       ) : (
@@ -237,9 +212,7 @@ export function ActivityPanel({
             ref={settingsButton}
             variant="ghost"
             size="icon-sm"
-            aria-label={
-              appSettings ? dictionary.nativeApp.settings.title : copy.settings
-            }
+            aria-label={copy.settings}
             onClick={() => setView({ settings: true, moved: true })}
           >
             <SlidersHorizontal />
@@ -253,19 +226,7 @@ export function ActivityPanel({
         </p>
         {view.settings ? (
           <div className={styles.settings}>
-            {appSettings ? (
-              <Suspense fallback={null}>
-                <AppSettings
-                  locale={locale}
-                  dictionary={dictionary}
-                  settings={settings}
-                  origin={appSettings.deploymentOrigin()}
-                  forget={appSettings.forget}
-                />
-              </Suspense>
-            ) : (
-              <ActivitySettings dictionary={dictionary} settings={settings} />
-            )}
+            <ActivitySettings dictionary={dictionary} settings={settings} />
           </div>
         ) : (
           <>

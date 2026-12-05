@@ -2,7 +2,7 @@ import {
   readDeploymentOrigins,
   type DeploymentOrigins,
   type Surface,
-} from "../shared/lane-origins"
+} from "../shared/listener-origins"
 import { createWebApp } from "./web"
 
 type Getenv = (name: string) => string | undefined
@@ -48,7 +48,7 @@ function host(name: string, value: string, getenv: Getenv) {
 
 /**
  * Reads the web server's settings; the guest listener only when its port is
- * set and not empty, as the operator-only overlay leaves it.
+ * set and not empty.
  */
 export function readWebServerConfig(getenv: Getenv): WebServerConfig {
   const guestPort = getenv("AOS_UI_GUEST_WEB_PORT") || undefined
@@ -90,7 +90,7 @@ type Serve = (options: {
 
 /**
  * Starts one listener per surface. Whichever receives the sandbox address, or
- * a stable host, serves the sandbox page, which every lane's pages may frame.
+ * a stable host, serves the sandbox page, which every listener's pages may frame.
  */
 export function startWebServer(config: WebServerConfig, serve: Serve) {
   return config.listeners.map(({ surface, host, port }) =>

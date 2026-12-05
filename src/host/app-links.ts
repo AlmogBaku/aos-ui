@@ -45,3 +45,20 @@ export function resolveAppLink(link: string): string | undefined {
 export function appLinkFor(pathname: string): string {
   return `${APP_LINK_SCHEME}:${pathname}`
 }
+
+/**
+ * The custom-scheme link a tapped notification names, or `undefined` when its
+ * data carries no Agent and Session. The gateway's APNs notification carries
+ * both ids as top-level strings, which the notifications plugin hands over as
+ * the tap's `data`; the link then goes through `resolveAppLink` like any other.
+ */
+export function notificationLink(tap: unknown): string | undefined {
+  if (typeof tap !== "object" || tap === null) return undefined
+  const data = (tap as { data?: unknown }).data
+  if (typeof data !== "object" || data === null) return undefined
+  const { agentId, sessionId } = data as Record<string, unknown>
+  if (typeof agentId !== "string" || typeof sessionId !== "string")
+    return undefined
+  if (!agentId || !sessionId) return undefined
+  return appLinkFor(buildWorkspacePathname({ agentId, sessionId }))
+}

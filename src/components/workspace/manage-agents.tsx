@@ -1,6 +1,13 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import { Switch } from "@base-ui/react/switch"
 import { Plus, X } from "lucide-react"
 
@@ -27,6 +34,10 @@ import type {
 } from "@/runtime-adapters/contracts"
 import { WorkspaceAgentTile } from "./workspace-agent-tile"
 
+/**
+ * Manage Agents as a dialog: the Agent list, and the way to create one where
+ * the runtime offers its creator.
+ */
 export function ManageAgents({
   open,
   onOpenChange,
@@ -47,6 +58,90 @@ export function ManageAgents({
   onNewAgent: () => Promise<void>
   onActionError: (error: unknown) => void
   creatorAvailable?: boolean
+}) {
+  const copy = dictionary.agentManagement
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        dir={getLocaleDirection(locale)}
+        showCloseButton={false}
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
+        overlayClassName="motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
+        finalFocus={() =>
+          [
+            ...document.querySelectorAll<HTMLElement>("[data-manage-agents]"),
+          ].find((element) => element.checkVisibility?.() ?? true) ??
+          document.querySelector<HTMLElement>(
+            `button[aria-label="${dictionary.actions.openAgents}"]`
+          )
+        }
+      >
+        <DialogHeader className="gap-2 px-6 pe-16 pt-6 pb-5">
+          <DialogTitle>{dictionary.workspace.manageAgents}</DialogTitle>
+          <DialogDescription>{copy.description}</DialogDescription>
+        </DialogHeader>
+        <DialogClose
+          render={
+            <Button
+              className="absolute end-3 top-3 size-11"
+              variant="ghost"
+              size="icon"
+              aria-label={dictionary.actions.closePanel}
+            />
+          }
+        >
+          <X />
+        </DialogClose>
+        {/* Mounted with the dialog, so each opening reads the catalog afresh. */}
+        <ManageAgentsList
+          className="min-h-0 overflow-y-auto px-6"
+          workspace={workspace}
+          dictionary={dictionary}
+          onVisibilityChanged={onVisibilityChanged}
+          footer={(busy) =>
+            creatorAvailable ? (
+              <div className="flex flex-col items-end gap-2 border-t px-6 py-4">
+                <Button
+                  className="min-h-11"
+                  disabled={busy}
+                  onClick={() => {
+                    onOpenChange(false)
+                    void onNewAgent().catch(onActionError)
+                  }}
+                >
+                  <Plus data-icon="inline-start" />
+                  {dictionary.actions.newAgent}
+                </Button>
+              </div>
+            ) : null
+          }
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * The Agents the runtime lists, each with whether it shows in the workspace
+ * and whether it may notify, where the runtime lets the operator change them.
+ * Used by the Manage Agents dialog and by the app's Settings. It reads the
+ * catalog when it mounts and whenever the runtime reports a change, and makes
+ * one write at a time, each confirmed by a fresh read.
+ */
+export function ManageAgentsList({
+  workspace,
+  dictionary,
+  onVisibilityChanged,
+  className,
+  footer,
+}: {
+  workspace: WorkspaceAdapter
+  dictionary: Dictionary
+  /** After a confirmed write, so whatever else lists Agents can read again. */
+  onVisibilityChanged: () => Promise<void>
+  className?: string
+  /** Rendered after the list; `busy` while a write is in flight. */
+  footer?: (busy: boolean) => ReactNode
 }) {
   const [entries, setEntries] = useState<AgentCatalogEntry[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -106,7 +201,6 @@ export function ManageAgents({
   }, [workspace])
 
   useEffect(() => {
-    if (!open) return
     let active = true
     // A mutation owns its final read, so notification reads cannot race it.
     const refresh = () => {
@@ -127,7 +221,7 @@ export function ManageAgents({
       active = false
       unsubscribe?.()
     }
-  }, [load, open, workspace])
+  }, [load, workspace])
 
   const shownEntries = useMemo(
     () =>
@@ -142,7 +236,7 @@ export function ManageAgents({
   )
   const icons = useMemo(() => resolveAgentIcons(shownEntries), [shownEntries])
 
-  /** One write at a time, then the catalog this dialog and the rail read. */
+  /** One write at a time, then the catalog this list and the rail read. */
   async function update(
     entry: AgentCatalogEntry,
     write: AgentUpdate,
@@ -177,181 +271,121 @@ export function ManageAgents({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          setEntries(null)
-          setLoadFailed(false)
-          setUpdateFailed(null)
-        }
-        onOpenChange(next)
-      }}
-    >
-      <DialogContent
-        dir={getLocaleDirection(locale)}
-        showCloseButton={false}
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
-        overlayClassName="motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
-        finalFocus={() =>
-          [
-            ...document.querySelectorAll<HTMLElement>("[data-manage-agents]"),
-          ].find((element) => element.checkVisibility?.() ?? true) ??
-          document.querySelector<HTMLElement>(
-            `button[aria-label="${dictionary.actions.openAgents}"]`
-          )
-        }
-      >
-        <DialogHeader className="gap-2 px-6 pe-16 pt-6 pb-5">
-          <DialogTitle>{dictionary.workspace.manageAgents}</DialogTitle>
-          <DialogDescription>{copy.description}</DialogDescription>
-        </DialogHeader>
-        <DialogClose
-          render={
-            <Button
-              className="absolute end-3 top-3 size-11"
-              variant="ghost"
-              size="icon"
-              aria-label={dictionary.actions.closePanel}
-            />
-          }
-        >
-          <X />
-        </DialogClose>
-        <div
-          className="min-h-0 overflow-y-auto px-6"
-          aria-busy={entries === null && !loadFailed}
-        >
-          {loadFailed || updateFailed ? (
-            <div
-              role="alert"
-              className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-destructive"
-            >
-              <div>
-                {updateMessage ? <p>{updateMessage}</p> : null}
-                {loadFailed ? <p>{copy.loadFailed}</p> : null}
-              </div>
-              {loadFailed ? (
-                <Button
-                  variant="outline"
-                  disabled={pending !== null}
-                  onClick={() => void load()}
-                >
-                  {copy.retry}
-                </Button>
-              ) : null}
+    <>
+      <div className={className} aria-busy={entries === null && !loadFailed}>
+        {loadFailed || updateFailed ? (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-destructive"
+          >
+            <div>
+              {updateMessage ? <p>{updateMessage}</p> : null}
+              {loadFailed ? <p>{copy.loadFailed}</p> : null}
             </div>
-          ) : null}
-          {entries === null && !loadFailed ? (
-            <div role="status" className="space-y-4 pb-5">
-              <span className="sr-only">{copy.loading}</span>
-              {[0, 1, 2].map((key) => (
-                <Skeleton
-                  key={key}
-                  className="h-16 w-full motion-reduce:animate-none"
-                />
-              ))}
-            </div>
-          ) : null}
-          {entries?.length === 0 ? (
-            <p className="pb-6 text-sm text-muted-foreground">
-              {dictionary.empty.addAgentTitle}
-            </p>
-          ) : null}
-          <ul className="divide-y divide-border">
-            {entries?.map((entry) => (
-              <li
-                key={entry.summary.id}
-                className="flex items-start gap-3 py-4 first:pt-0"
+            {loadFailed ? (
+              <Button
+                variant="outline"
+                disabled={pending !== null}
+                onClick={() => void load()}
               >
-                <WorkspaceAgentTile
-                  agent={{
-                    ...entry.summary,
-                    avatar: icons.get(entry.summary.id)?.token,
-                  }}
-                />
-                <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
-                  <div className="min-w-0 flex-1">
-                    <bdi className="block text-sm font-medium wrap-anywhere">
-                      {entry.summary.name}
-                    </bdi>
-                    {entry.summary.description ? (
-                      <bdi className="mt-1 block text-sm leading-5 wrap-anywhere text-muted-foreground">
-                        {entry.summary.description}
-                      </bdi>
-                    ) : null}
-                  </div>
-                  {(entry.editable || entry.muteEditable) &&
-                  workspace.updateAgent ? (
-                    <div className="mt-2 grid sm:mt-0 sm:max-w-44">
-                      {entry.editable ? (
-                        <ManageSwitch
-                          label={copy.showInWorkspace}
-                          name={entry.summary.name}
-                          checked={entry.visibility === "visible"}
-                          disabled={pending !== null || loadFailed}
-                          onCheckedChange={(checked) => {
-                            const visibility = checked ? "visible" : "hidden"
-                            // Hiding frees the Agent's icon; showing it again
-                            // claims one no visible Agent shows. A runtime that
-                            // cannot store avatars only moves visibility.
-                            void update(
-                              entry,
-                              entry.avatarEditable
-                                ? visibilityPatch(visibility, shownEntries)
-                                : { visibility },
-                              "visibility"
-                            )
-                          }}
-                        />
-                      ) : null}
-                      {/* A hidden Agent keeps its mute for when it is shown. */}
-                      {entry.muteEditable ? (
-                        <ManageSwitch
-                          label={copy.notifications}
-                          name={entry.summary.name}
-                          checked={entry.summary.muted !== true}
-                          disabled={pending !== null || loadFailed}
-                          onCheckedChange={(checked) =>
-                            void update(entry, { muted: !checked }, "mute")
-                          }
-                        />
-                      ) : null}
-                    </div>
-                  ) : (
-                    <p className="mt-2 text-xs text-muted-foreground sm:mt-0">
-                      <span className="block">
-                        {entry.visibility === "visible"
-                          ? copy.shownInWorkspace
-                          : copy.hiddenFromWorkspace}
-                      </span>
-                      <span className="mt-1 block">
-                        {copy.managedByProvider}
-                      </span>
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-        {creatorAvailable ? (
-          <div className="flex flex-col items-end gap-2 border-t px-6 py-4">
-            <Button
-              className="min-h-11"
-              disabled={pending !== null}
-              onClick={() => {
-                onOpenChange(false)
-                void onNewAgent().catch(onActionError)
-              }}
-            >
-              <Plus data-icon="inline-start" />
-              {dictionary.actions.newAgent}
-            </Button>
+                {copy.retry}
+              </Button>
+            ) : null}
           </div>
         ) : null}
-      </DialogContent>
-    </Dialog>
+        {entries === null && !loadFailed ? (
+          <div role="status" className="space-y-4 pb-5">
+            <span className="sr-only">{copy.loading}</span>
+            {[0, 1, 2].map((key) => (
+              <Skeleton
+                key={key}
+                className="h-16 w-full motion-reduce:animate-none"
+              />
+            ))}
+          </div>
+        ) : null}
+        {entries?.length === 0 ? (
+          <p className="pb-6 text-sm text-muted-foreground">
+            {dictionary.empty.addAgentTitle}
+          </p>
+        ) : null}
+        <ul className="divide-y divide-border">
+          {entries?.map((entry) => (
+            <li
+              key={entry.summary.id}
+              className="flex items-start gap-3 py-4 first:pt-0"
+            >
+              <WorkspaceAgentTile
+                agent={{
+                  ...entry.summary,
+                  avatar: icons.get(entry.summary.id)?.token,
+                }}
+              />
+              <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
+                <div className="min-w-0 flex-1">
+                  <bdi className="block text-sm font-medium wrap-anywhere">
+                    {entry.summary.name}
+                  </bdi>
+                  {entry.summary.description ? (
+                    <bdi className="mt-1 block text-sm leading-5 wrap-anywhere text-muted-foreground">
+                      {entry.summary.description}
+                    </bdi>
+                  ) : null}
+                </div>
+                {(entry.editable || entry.muteEditable) &&
+                workspace.updateAgent ? (
+                  <div className="mt-2 grid sm:mt-0 sm:max-w-44">
+                    {entry.editable ? (
+                      <ManageSwitch
+                        label={copy.showInWorkspace}
+                        name={entry.summary.name}
+                        checked={entry.visibility === "visible"}
+                        disabled={pending !== null || loadFailed}
+                        onCheckedChange={(checked) => {
+                          const visibility = checked ? "visible" : "hidden"
+                          // Hiding frees the Agent's icon; showing it again
+                          // claims one no visible Agent shows. A runtime that
+                          // cannot store avatars only moves visibility.
+                          void update(
+                            entry,
+                            entry.avatarEditable
+                              ? visibilityPatch(visibility, shownEntries)
+                              : { visibility },
+                            "visibility"
+                          )
+                        }}
+                      />
+                    ) : null}
+                    {/* A hidden Agent keeps its mute for when it is shown. */}
+                    {entry.muteEditable ? (
+                      <ManageSwitch
+                        label={copy.notifications}
+                        name={entry.summary.name}
+                        checked={entry.summary.muted !== true}
+                        disabled={pending !== null || loadFailed}
+                        onCheckedChange={(checked) =>
+                          void update(entry, { muted: !checked }, "mute")
+                        }
+                      />
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-muted-foreground sm:mt-0">
+                    <span className="block">
+                      {entry.visibility === "visible"
+                        ? copy.shownInWorkspace
+                        : copy.hiddenFromWorkspace}
+                    </span>
+                    <span className="mt-1 block">{copy.managedByProvider}</span>
+                  </p>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {footer?.(pending !== null)}
+    </>
   )
 }
 

@@ -14,7 +14,7 @@ import {
 /**
  * What a side-panel slot shows, with its name and the way it closes: a
  * subagent's transcript, which reads the thread beside it, or an App view.
- * The workspace and the guest lane render their slots from it alike.
+ * The workspace and the guest listener render their slots from it alike.
  */
 export function useSidePanelView(locale: ToolUiLocale) {
   const app = useMcpAppPip(locale)

@@ -3,9 +3,9 @@ import { join } from "node:path"
 
 import { MCP_APP_SANDBOX_PATH } from "@harness-gw/sdk/protocol"
 
-import type { DeploymentOrigins, Surface } from "../shared/lane-origins"
+import type { DeploymentOrigins, Surface } from "../shared/listener-origins"
 import {
-  lanePageFrameSrc,
+  pageFrameSrc,
   MCP_APP_SANDBOX_SCRIPT_PATH,
   namesSandboxFile,
   sandboxAt,
@@ -44,7 +44,7 @@ function pageHeaders(
   surface: Surface,
   origins: DeploymentOrigins
 ): Record<string, string> {
-  const frameSrc = lanePageFrameSrc(origins)
+  const frameSrc = pageFrameSrc(origins)
   return surface === "guest"
     ? {
         "content-security-policy": `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self'; media-src 'self' blob:; font-src 'self' data:; ${frameSrc}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
@@ -57,7 +57,7 @@ function pageHeaders(
 
 /**
  * The MCP App sandbox page, for the view its query names: under that view's
- * own policy, which only the lanes' pages may frame, and never cached, since
+ * own policy, which only the listeners' pages may frame, and never cached, since
  * the policy follows the query.
  */
 const sandboxPageHeaders = (
@@ -145,10 +145,10 @@ async function readOperatorConfig(path: string) {
  * is absent here.
  *
  * The sandbox address, and exactly each stable host, serves the MCP App
- * sandbox page, which every lane's pages may frame, under the policy for its
+ * sandbox page, which every listener's pages may frame, under the policy for its
  * own origin, and its script alone, never as a service worker's script; any
  * other host at or below the stable origins' domain serves nothing. The
- * lane's own addresses serve neither file, by the file a request resolves to
+ * listener's own addresses serve neither file, by the file a request resolves to
  * and by any path whose last segment names one.
  */
 export function createWebApp(options: WebAppOptions) {

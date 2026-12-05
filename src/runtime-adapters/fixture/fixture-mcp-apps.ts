@@ -36,7 +36,7 @@ const REFRESH_TOOL = "refresh_launch_board"
 /**
  * Withholds a call's files as the gateway does: every top-level string argument
  * that starts with `/` leaves the view's input, which reads the file at an
- * address instead. The preview's passes never expire.
+ * address instead. The preview's tokens never expire.
  */
 function withheldFiles(args: FixturePresentationCall["args"]) {
   const toolInput: Record<string, unknown> = {}

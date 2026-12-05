@@ -1,13 +1,13 @@
 //! The macOS menu bar: the default menus plus "Settings…" (Cmd+,), which
 //! opens the settings window. That window loads the same bundled page under
-//! its own capability (`capabilities/settings.json`): it can read the shell's
-//! status and forget the address, and nothing else.
+//! its own capability (`capabilities/settings.json`) and opens its own
+//! connection to the stored deployment: its socket through `socket_open`, its
+//! requests through the http grant `shell.rs` adds for this window alone.
 
 use tauri::menu::{Menu, MenuItemBuilder, MenuItemKind, PredefinedMenuItem};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
-/// The settings window's label, as `capabilities/settings.json` names it.
-pub(crate) const SETTINGS_WINDOW: &str = "settings";
+use crate::SETTINGS_WINDOW;
 
 const SETTINGS_ITEM: &str = "settings";
 
@@ -35,9 +35,19 @@ fn open_settings<R: Runtime>(app: &AppHandle<R>) {
         let _ = window.set_focus();
         return;
     }
-    let built = WebviewWindowBuilder::new(app, SETTINGS_WINDOW, WebviewUrl::App("index.html".into()))
+    let mut builder = WebviewWindowBuilder::new(app, SETTINGS_WINDOW, WebviewUrl::App("index.html".into()));
+    // The same proxy as the workspace window, so both webviews reach the
+    // deployment the same way.
+    if let Some(proxy) = app
+        .state::<crate::shell::Shell>()
+        .proxy_url()
+        .and_then(|p| tauri::Url::parse(&p).ok())
+    {
+        builder = builder.proxy_url(proxy);
+    }
+    let built = builder
         .title("Settings")
-        .inner_size(440.0, 480.0)
+        .inner_size(560.0, 540.0)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)

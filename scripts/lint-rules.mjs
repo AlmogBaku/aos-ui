@@ -31,6 +31,7 @@ const fixtureTestImports = new Map([
     "src/components/workspace/activity.test.tsx",
     new Set(["fixture-workspace"]),
   ],
+  ["src/app/settings-window.test.tsx", new Set(["fixture-workspace"])],
   [
     "e2e/notifications.desktop.workspace.spec.ts",
     new Set(["fixture-activity"]),

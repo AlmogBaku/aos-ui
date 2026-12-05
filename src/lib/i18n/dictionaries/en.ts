@@ -438,6 +438,10 @@ export const en = {
         "Close AOS and open it again before you connect to an address.",
       shell_error:
         "The app could not save the address. Close AOS, open it again, and try once more.",
+      no_identity:
+        "The gateway did not see who you are. Connect through Tailscale, or sign in to the tailnet the gateway is on.",
+      not_operator:
+        "Your Tailscale account is not an operator of this gateway. Ask your tailnet admin to grant you the AOS operator capability, or sign in to another tailnet.",
     },
     launch: {
       title: "AOS could not reach your deployment",
@@ -445,14 +449,92 @@ export const en = {
       retry: "Try again",
       change: "Change address",
     },
+    onboarding: {
+      body: "Choose how this device reaches your deployment.",
+      continue: "Continue",
+      back: "Back",
+      choices: {
+        tailscale: "Through Tailscale",
+        tailscaleHint:
+          "Find your gateway on your tailnet. No Tailscale app needed.",
+        device: "Use your Tailscale connection",
+        deviceHint: "This device is on a tailnet. No sign-in needed.",
+        otherTailnet: "Sign in to another tailnet",
+        otherTailnetHint:
+          "Use the built-in Tailscale client, for a gateway on a different tailnet.",
+        address: "With an address",
+        addressHint: "The https address you open AOS at in a browser.",
+      },
+      signIn: {
+        startingTitle: "Connect through Tailscale",
+        starting: "Starting Tailscale on this device…",
+        title: "Sign in to Tailscale",
+        body: "Your browser opened Tailscale's sign-in page. Come back here when you are signed in.",
+        copyLink: "Copy link",
+        copied: "Link copied",
+        reopen: "Open sign-in page again",
+        waiting: "Waiting for sign-in…",
+        approvalTitle: "Waiting for approval",
+        approvalBody:
+          "Your tailnet asks an admin to approve new devices. Ask an admin to approve this device in the Tailscale admin console.",
+        approvalWaiting: "Waiting…",
+        failedTitle: "Tailscale could not start",
+        failedBody:
+          "Tailscale could not start on this device. Check that the device is online, then try again.",
+        retry: "Try again",
+      },
+      servers: {
+        title: "Choose your gateway",
+        signedInAs: "Signed in to Tailscale as",
+        signOut: "Sign out",
+        gateways: "Harness Gateways on your tailnet",
+        refresh: "Refresh",
+        online: "Online",
+        others: "Other devices",
+        typeAddress: "Type an address",
+        checking: "Checking…",
+        connect: "Connect",
+        noneTitle: "No Harness Gateway found",
+        noneBody: "A gateway shows here when its Tailscale node has the tag",
+        nameTitle: "Enter your gateway's name",
+        nameBody:
+          "Enter the gateway's name on your tailnet, as the Tailscale app shows it.",
+        nameLabel: "Gateway name",
+      },
+    },
     copiedTurns: { user: "Me", assistant: "Agent" },
     settings: {
       title: "Settings",
       language: "Language",
       general: "General",
       address: "Server",
-      notificationsLater:
-        "Notifications are not part of the app yet. Activity keeps what needs you here.",
+      sections: "Settings sections",
+      agents: "Agents",
+      notifications: "Notifications",
+      connectsThrough: "Connects through",
+      tailscaleAs: "Tailscale as {login}",
+      deviceTailscale: "This device's Tailscale connection",
+      signOut: "Sign out of Tailscale",
+      signOutConfirm:
+        "AOS signs this device out of Tailscale, forgets the address, and restarts. Next time it asks how to connect.",
+      signOutAction: "Sign out and restart",
+      signOutFailed: "AOS could not sign out of Tailscale. Try again.",
+      signInAgain: "Sign in again later to reach the same gateway.",
+      agentsDescription:
+        "Choose which Agents appear in your workspace and which can notify you.",
+      agentsUnavailable: "Connect to a deployment to manage its Agents.",
+      thisDevice: { macos: "This Mac", ios: "This iPhone" },
+      notificationsOn: "On for this device.",
+      notificationsBlocked: {
+        macos: "Notifications for AOS are off in System Settings.",
+        ios: "Notifications for AOS are off in Settings.",
+      },
+      openSystemSettings: {
+        macos: "Open System Settings",
+        ios: "Open Settings",
+      },
+      notifyAbout: "Notify me about",
+      muteHint: "To silence one Agent, turn off its notifications in Agents.",
       noAddress: "No deployment is connected.",
       heading: "Deployment",
       current: "Connected to {origin}",

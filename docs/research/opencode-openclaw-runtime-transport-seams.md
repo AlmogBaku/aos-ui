@@ -20,7 +20,7 @@ mapping.
 | --- | --- | --- | --- |
 | Hermes | One persistent JSON-RPC WebSocket per exact backend scope, multiplexing Sessions | Durable stored ID plus process-local live ID | `session.resume` remaps stored to live identity; socket replay uses Session sequence; interruption uses the live Session |
 | OpenCode | Ordinary HTTP RPCs; SSE is available as a server-wide live stream or a replayable per-Session stream | Stable `sessionID`; admitted prompt has a caller-supplied or generated message ID, but no public run ID | Reopen Session SSE from a durable aggregate sequence; `prompt.resume` is a wake flag, not identity resume; interrupt is Session-wide |
-| OpenClaw | One persistent, multiplexed WebSocket per authenticated client/lane | Stable `sessionKey`, rotating transcript-generation `sessionId`, and native `runId` | Reconnect the client, resubscribe, and reconcile from history/current active runs; abort can target an exact `runId` |
+| OpenClaw | One persistent, multiplexed WebSocket per authenticated client/listener | Stable `sessionKey`, rotating transcript-generation `sessionId`, and native `runId` | Reconnect the client, resubscribe, and reconcile from history/current active runs; abort can target an exact `runId` |
 
 The three runtimes therefore share a lifecycle *shape*, not a connection or
 Session-resume algorithm.
@@ -121,7 +121,7 @@ observeSession(
 Each adapter implements that seam differently:
 
 - **Hermes:** resolve durable stored ID to the current live ID with
-  `session.resume`, attach it to the persistent scoped lane, and replay by native
+  `session.resume`, attach it to the persistent scoped connection, and replay by native
   Session sequence.
 - **OpenCode:** retain the stable `sessionID`, acquire/ref-count that Session's
   SSE stream, resume after the last durable aggregate sequence, deduplicate any
@@ -133,13 +133,13 @@ Each adapter implements that seam differently:
 For connection ownership, OpenCode needs a long-lived SSE request only while AOS
 wants live observation; the adapter may choose one live server stream or
 reference-counted per-Session streams. OpenClaw needs one persistent official
-client per AOS authorization lane, not per Session. Its operator and guest lanes
+client per AOS listener, not per Session. Its operator and guest listeners
 should use distinct clients because handshake identity, scopes, device
 credentials, and subscriptions are connection-scoped.
 
 The common layer may own AOS public identity/ownership checks, normalized run
 conflict and stop semantics, downstream cursoring/invalidation, authorization
-lane isolation, leases, and disposal of a runtime instance. It should **not** own
+listener isolation, leases, and disposal of a runtime instance. It should **not** own
 a universal socket/SSE client, native reconnect cursor, native Session identity
 map, or native subscription registry. OpenClaw already provides the latter
 connection machinery; OpenCode has a different per-stream HTTP lifecycle; and

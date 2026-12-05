@@ -9,7 +9,7 @@ import {
   stableOriginsOf,
 } from "./mcp-app-sandbox"
 
-/** The two lanes AOS UI serves. */
+/** The two listeners AOS UI serves, operator and guest. */
 export type Surface = "operator" | "guest"
 
 /**
@@ -34,7 +34,7 @@ export type DeploymentOrigins = {
  * non-network origin a deployment may list among the pages people open AOS UI
  * at, so that its sandbox lets that page frame MCP App views. It is never a
  * host anything is served from: it is no sandbox origin, no stable origin, no
- * tools MCP lane, and never loopback. `src/host/shell-contract.ts` names the
+ * tools MCP upstream origin, and never loopback. `src/host/shell-contract.ts` names the
  * same literal for the app side.
  */
 export const APP_PAGE_ORIGIN = MCP_APP_BUNDLED_PAGE_ORIGIN

@@ -115,7 +115,7 @@ const target = {
 }
 const SANDBOX = "http://sandbox.localhost:3000"
 /** The origins the test page is opened at. */
-const LANE = {
+const PAGE = {
   origins: {
     publicOrigins: [window.location.origin],
     mcpAppSandboxOrigin: SANDBOX,
@@ -131,7 +131,7 @@ function renderFrame(
   render(
     <ToolUiLocaleProvider locale={locale}>
       <McpAppFrame
-        {...LANE}
+        {...PAGE}
         view={{ html: "<p>app</p>" }}
         openedAt={0}
         target={target}
@@ -285,7 +285,7 @@ describe("MCP App tool data", () => {
     return (
       <ToolUiLocaleProvider locale="en">
         <McpAppFrame
-          {...LANE}
+          {...PAGE}
           view={view}
           openedAt={0}
           target={target}
@@ -402,7 +402,7 @@ describe("MCP App lifecycle", () => {
   const frame = (
     <ToolUiLocaleProvider locale="en">
       <McpAppFrame
-        {...LANE}
+        {...PAGE}
         view={view}
         openedAt={0}
         target={target}
@@ -449,7 +449,7 @@ describe("MCP App lifecycle", () => {
       render(
         <ToolUiLocaleProvider locale="en">
           <McpAppFrame
-            {...LANE}
+            {...PAGE}
             view={view}
             openedAt={0}
             target={target}
@@ -475,7 +475,7 @@ describe("MCP App lifecycle", () => {
       render(
         <ToolUiLocaleProvider locale="en">
           <McpAppFrame
-            {...LANE}
+            {...PAGE}
             view={view}
             openedAt={0}
             target={target}
@@ -501,7 +501,7 @@ describe("MCP App sandbox", () => {
   ) => (
     <ToolUiLocaleProvider locale={locale}>
       <McpAppFrame
-        {...LANE}
+        {...PAGE}
         view={{ html: "<p>app</p>" }}
         openedAt={0}
         target={target}
@@ -520,7 +520,7 @@ describe("MCP App sandbox", () => {
           csp: { connectDomains: ["https://api.example.test"] },
           files: {
             addresses: {
-              path: `${window.location.origin}/files/report.pdf?pass=secret`,
+              path: `${window.location.origin}/files/report.pdf?token=secret`,
             },
           },
         },
@@ -595,11 +595,11 @@ describe("MCP App sandbox", () => {
     )
   })
 
-  /** A stable host's key label, and the wildcard the lane frames them by. */
+  /** A stable host's key label, and the wildcard the page frames them by. */
   const KEY = "0123456789abcdef0123456789abcdef"
   const STABLE_ORIGINS = "http://*.mcp-apps.localhost:3000"
-  const stableLane = (mcpAppStableOrigins?: string) => ({
-    ...LANE.origins,
+  const withStableOrigins = (mcpAppStableOrigins?: string) => ({
+    ...PAGE.origins,
     ...(mcpAppStableOrigins ? { mcpAppStableOrigins } : {}),
   })
 
@@ -621,7 +621,7 @@ describe("MCP App sandbox", () => {
     async (_label, stableOrigins, domain, origin) => {
       render(
         frame({
-          origins: stableLane(stableOrigins),
+          origins: withStableOrigins(stableOrigins),
           view: { html: "<p>app</p>", domain },
         })
       )
@@ -635,7 +635,7 @@ describe("MCP App sandbox", () => {
   )
 
   it("reports the domains its stable page's policy applies, as the server serves that page by its host", async () => {
-    const origins = stableLane(STABLE_ORIGINS)
+    const origins = withStableOrigins(STABLE_ORIGINS)
     const stable = `http://${KEY}.mcp-apps.localhost:3000`
     const csp = {
       connectDomains: [stable, SANDBOX, "https://api.example.test"],
@@ -710,10 +710,10 @@ describe("MCP App sandbox", () => {
 })
 
 describe("MCP App files", () => {
-  const address = (toolCallId: string, pass: string) =>
-    `${window.location.origin}/api/v1/agents/researcher/sessions/session-1/tool-calls/${toolCallId}/app/files/path?pass=${pass}`
-  const files = (pass: string, expiresAt: number) => ({
-    addresses: { path: address("t1", pass) },
+  const address = (toolCallId: string, token: string) =>
+    `${window.location.origin}/api/v1/agents/researcher/sessions/session-1/tool-calls/${toolCallId}/app/files/path?token=${token}`
+  const files = (token: string, expiresAt: number) => ({
+    addresses: { path: address("t1", token) },
     expiresAt: new Date(expiresAt).toISOString(),
   })
   let clock: ReturnType<typeof useFakeClock>
@@ -722,7 +722,7 @@ describe("MCP App files", () => {
   })
 
   /**
-   * A view whose ten-minute passes arrived at 0, mounted at `mountedAt`, on
+   * A view whose ten-minute tokens arrived at 0, mounted at `mountedAt`, on
    * `apps`, which renews them by `renewFiles`.
    */
   function mountFiles({
@@ -742,7 +742,7 @@ describe("MCP App files", () => {
     const frame = (status?: AppConnectionStatus) => (
       <ToolUiLocaleProvider locale="en">
         <McpAppFrame
-          {...LANE}
+          {...PAGE}
           view={view}
           openedAt={0}
           connectionStatus={status}
@@ -771,7 +771,7 @@ describe("MCP App files", () => {
     const frame = (revision: string) => (
       <ToolUiLocaleProvider locale="en">
         <McpAppFrame
-          {...LANE}
+          {...PAGE}
           view={view}
           openedAt={0}
           target={target}
@@ -791,7 +791,7 @@ describe("MCP App files", () => {
     expect(bridges).toHaveLength(1)
   })
 
-  it("renews the passes at half their life and hands the view the fresh addresses", async () => {
+  it("renews the tokens at half their life and hands the view the fresh addresses", async () => {
     const { bridge, renewFiles } = mountFiles()
     expect(viewFiles(bridge)).toEqual({ path: address("t1", "first") })
 
@@ -803,7 +803,7 @@ describe("MCP App files", () => {
     expect(bridges).toHaveLength(1)
   })
 
-  it("renews at once a view that mounts past its passes' half-life", async () => {
+  it("renews at once a view that mounts past its tokens' half-life", async () => {
     const { renewFiles } = mountFiles({ mountedAt: 400_000 })
     await act(() => clock.advance(0))
     expect(renewFiles.mock.calls).toEqual([[target]])
@@ -878,7 +878,7 @@ describe("MCP App files", () => {
     name,
   })
 
-  it("downloads the view's own file by a fresh pass, under a safe name", async () => {
+  it("downloads the view's own file by a fresh token, under a safe name", async () => {
     const downloads = recordDownloads()
     const { bridge, renewFiles } = mountFiles()
     let answer: Answer | undefined
@@ -937,7 +937,7 @@ describe("MCP App files", () => {
     expect(downloads).toEqual([])
   })
 
-  it("opens the view's own file by a fresh pass", async () => {
+  it("opens the view's own file by a fresh token", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null)
     const { bridge } = mountFiles()
     let answer: Answer | undefined
@@ -982,7 +982,7 @@ describe("MCP App files", () => {
       render(
         <ToolUiLocaleProvider locale="en">
           <McpAppFrame
-            {...LANE}
+            {...PAGE}
             view={{ html: "<p>app</p>" }}
             openedAt={0}
             target={{ ...target, toolCallId }}

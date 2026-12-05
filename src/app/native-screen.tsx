@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 
 import type { Locale } from "@/lib/i18n/config"
 
@@ -10,13 +10,23 @@ export function NativeScreen({
   locale,
   title,
   role,
+  focusTitle = false,
   children,
 }: {
   locale: Locale
   title: string
   role?: "alert"
+  /**
+   * Moves focus to the heading whenever it changes, so a step of a flow
+   * starts reading, and tabbing, from its top.
+   */
+  focusTitle?: boolean
   children: ReactNode
 }) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (focusTitle) heading.current?.focus()
+  }, [focusTitle, title])
   return (
     <main className="flex min-h-dvh items-center justify-center bg-background px-6 py-12">
       <section
@@ -38,8 +48,10 @@ export function NativeScreen({
           <span className="aos-wordmark text-base">AOS</span>
         </div>
         <h1
+          ref={heading}
           id="native-screen-title"
-          className="text-lg font-semibold tracking-tight"
+          tabIndex={focusTitle ? -1 : undefined}
+          className="text-lg font-semibold tracking-tight outline-none"
         >
           {title}
         </h1>

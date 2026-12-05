@@ -1,7 +1,7 @@
 import { isMcpAppPolicyOrigin } from "@harness-gw/sdk/protocol"
 import { z } from "zod"
 
-import { isFramingPageOrigin, type DeploymentOrigins } from "./lane-origins"
+import { isFramingPageOrigin, type DeploymentOrigins } from "./listener-origins"
 import { stableOriginsOf } from "./mcp-app-sandbox"
 import { DEFAULT_RUNTIME_MODE } from "./runtime-modes"
 

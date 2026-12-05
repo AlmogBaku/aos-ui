@@ -739,7 +739,7 @@ export function useActivityCoordinator(
     ...view,
     browserSettings: {
       ...browserState,
-      // The app has no notifications yet (its own lane), so it does not ask.
+      // The app turns notifications on from Settings, so it does not ask.
       ask: browserState.ask && currentHost().kind !== "app",
       push: pushStatus,
       installable: install.installable,

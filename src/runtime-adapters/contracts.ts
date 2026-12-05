@@ -354,7 +354,7 @@ export type McpAppAdapter = {
   readResource(
     input: McpAppTarget & { uri: string }
   ): Promise<ReadResourceResult>
-  /** Fresh absolute addresses for the files `open` withheld, under new passes. */
+  /** Fresh absolute addresses for the files `open` withheld, under new tokens. */
   renewFiles(input: McpAppTarget): Promise<McpAppFiles>
   /**
    * What the view tells the model, which replaces what it told it before, for

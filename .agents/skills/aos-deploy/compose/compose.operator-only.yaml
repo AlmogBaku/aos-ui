@@ -1,0 +1,28 @@
+# Operator-only, added after the harness overlay when the gateway configuration
+# has no `guest` block. It publishes neither guest port, the gateway's nor the
+# app's, so nothing answers on the guest side instead of a guest page whose
+# /api/v1 answers nothing; turns off the web server's guest listener; and
+# defaults the origins, the web server's and the tools MCP server's, back to
+# the operator's loopback ones, as compose.yaml does.
+# compose.host.yaml, added after this file, sets its own default, which
+# lists the guest port too; set AOS_UI_PUBLIC_ORIGIN to list the operator's
+# alone there.
+services:
+  web:
+    environment:
+      # Empty is unset: Compose cannot remove a key an overlay set.
+      AOS_UI_GUEST_WEB_PORT: ""
+      AOS_UI_PUBLIC_ORIGIN: &public-origins ${AOS_UI_PUBLIC_ORIGIN:-http://localhost:${AOS_UI_WEB_PUBLISHED_PORT:-3000},http://127.0.0.1:${AOS_UI_WEB_PUBLISHED_PORT:-3000}}
+    expose: !reset []
+    ports: !override
+      - ${AOS_UI_BIND_ADDRESS:-127.0.0.1}:${AOS_UI_WEB_PUBLISHED_PORT:-3000}:4200
+      - ${AOS_UI_SANDBOX_BIND_ADDRESS:-127.0.0.1}:${AOS_UI_SANDBOX_PUBLISHED_PORT:-3002}:4200
+
+  gateway:
+    ports: !override
+      - ${AOS_UI_BIND_ADDRESS:-127.0.0.1}:${AOS_UI_GATEWAY_PUBLISHED_PORT:-4100}:4100
+
+  tools-mcp:
+    environment:
+      AOS_UI_PUBLIC_ORIGIN: *public-origins
+      AOS_UI_TOOLS_MCP_UPSTREAMS: ${AOS_UI_TOOLS_MCP_UPSTREAMS:-http://localhost:${AOS_UI_WEB_PUBLISHED_PORT:-3000}=http://gateway:4100,http://127.0.0.1:${AOS_UI_WEB_PUBLISHED_PORT:-3000}=http://gateway:4100}

@@ -215,7 +215,7 @@ type StopInput = Pick<
 
 /**
  * `/stop`: the running turn, else the Session's child Sessions still at work.
- * With neither it is unavailable. The guest lane builds it alone, with no
+ * With neither it is unavailable. The guest surface builds it alone, with no
  * children to stop.
  */
 export function stopCommand({

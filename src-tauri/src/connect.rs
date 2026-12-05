@@ -7,6 +7,12 @@
 //! launch the stored origin is granted again only once its runtime config
 //! has been read.
 //!
+//! The address file always carries the connection mode ([`Mode`]); a file
+//! without one is refused at launch, and the app shows onboarding again.
+//! In the built-in Tailscale mode the shell's local HTTP CONNECT proxy sends
+//! the address under validation, then the stored gateway host, over the
+//! tailnet ([`AddressState::policy`]).
+//!
 //! Everything here is generic over [`Fetch`] (one HTTP GET, no redirects
 //! followed) and [`Host`] (grant, persist, remember), so the outcome logic is
 //! tested with fakes and no running app. `shell.rs` supplies the real ones.
@@ -16,7 +22,7 @@ use std::future::Future;
 use serde::Serialize;
 use url::Url;
 
-use crate::address;
+use crate::{address, connect_proxy::Policy};
 
 /// `/runtime-config.json`, served by the aos-ui web server on the deployment.
 pub const RUNTIME_CONFIG_PATH: &str = "/runtime-config.json";
@@ -42,6 +48,23 @@ pub enum ConnectErrorCode {
     GatewayError,
     RestartRequired,
     ShellError,
+    /// The gateway answered 401: no Tailscale identity reached it.
+    NoIdentity,
+    /// The gateway answered 403: the login is not an operator.
+    NotOperator,
+}
+
+/// `ConnectionMode` in `src/host/shell-contract.ts`: how the app reaches the
+/// stored address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// The app's built-in Tailscale node, through the local CONNECT proxy.
+    Tailscale,
+    /// The device's own Tailscale connection: the normal network, no proxy.
+    Device,
+    /// A plain address on the normal network.
+    Address,
 }
 
 /// `ConnectError` in `src/host/shell-contract.ts`.
@@ -66,6 +89,10 @@ impl ConnectError {
 pub struct ConnectResult {
     pub origin: String,
     pub runtime_config: String,
+    pub mode: Mode,
+    /// The local proxy the page's requests go through; set by the shell in
+    /// the built-in Tailscale mode.
+    pub proxy_url: Option<String>,
 }
 
 
@@ -106,6 +133,15 @@ pub struct AddressState {
     pub granted: Vec<String>,
     /// `forget_address` ran and the process has not restarted (iOS).
     pub forgotten: bool,
+    /// The stored origin's mode.
+    pub mode: Option<Mode>,
+    /// The MCP App sandbox's port, when the sandbox is on the stored host.
+    pub sandbox_port: Option<u16>,
+    /// The origin a built-in Tailscale connect is validating.
+    pub validating: Option<String>,
+    /// The workspace window was created with the local proxy (decided at
+    /// launch, [`main_window_proxied`]); the built-in Tailscale mode needs it.
+    pub proxied: bool,
 }
 
 impl AddressState {
@@ -121,6 +157,18 @@ impl AddressState {
     /// Connecting to `origin` must not leave two origins granted in one
     /// process (decision 5: a change of address goes through a restart).
     pub fn may_connect(&self, origin: &str) -> Result<(), ConnectError> {
+        self.may_connect_in(origin, Mode::Address)
+    }
+
+    /// [`Self::may_connect`], and the built-in Tailscale mode only in a run
+    /// whose workspace window has the proxy.
+    pub fn may_connect_in(&self, origin: &str, mode: Mode) -> Result<(), ConnectError> {
+        if mode == Mode::Tailscale && !self.proxied {
+            return Err(ConnectError::new(
+                ConnectErrorCode::RestartRequired,
+                "the window was opened without the Tailscale proxy; reopen the app first".to_string(),
+            ));
+        }
         if self.forgotten {
             return Err(ConnectError::new(
                 ConnectErrorCode::RestartRequired,
@@ -146,6 +194,23 @@ impl AddressState {
         Ok(self.granted.iter().any(|g| g == origin))
     }
 
+    /// Which connections the local proxy sends over the tailnet: only the
+    /// origin under validation while there is one, else the stored origin
+    /// (and its sandbox port) in the built-in Tailscale mode, else none.
+    pub fn policy(&self) -> Policy {
+        let stored = match self.mode {
+            Some(Mode::Tailscale) => self.reported_origin(),
+            _ => None,
+        };
+        Policy::new(stored, self.sandbox_port, self.validating.as_deref())
+    }
+
+    /// Whether the shell's requests and sockets to the stored origin go
+    /// through the local proxy.
+    pub fn uses_proxy(&self) -> bool {
+        self.mode == Some(Mode::Tailscale)
+    }
+
     /// The socket URL `requested`, when it is `wss://` on exactly the stored
     /// host and port; refused while nothing is stored, before the stored
     /// origin answered in this run, or after a forget.
@@ -166,9 +231,13 @@ pub trait Host: Sync {
     /// Grants the http plugin `origin` and records it in `granted`.
     fn grant(&self, origin: &str) -> Result<(), String>;
     /// Writes the stored-address file.
-    fn persist(&self, origin: &str) -> Result<(), String>;
-    /// Sets the in-memory stored origin.
-    fn remember(&self, origin: &str);
+    fn persist(&self, origin: &str, mode: Mode) -> Result<(), String>;
+    /// Sets the in-memory stored origin and its mode.
+    fn remember(&self, origin: &str, mode: Mode);
+    /// Sets the sandbox port the proxy sends over the tailnet.
+    fn set_sandbox_port(&self, port: Option<u16>);
+    /// Sets or clears the origin under validation.
+    fn set_validating(&self, origin: Option<&str>);
 }
 
 fn shell_failure(detail: String) -> ConnectError {
@@ -182,20 +251,51 @@ fn shell_failure(detail: String) -> ConnectError {
 /// caller serialises calls (one connect at a time).
 pub async fn connect<F: Fetch, H: Host>(
     address: &str,
+    mode: Mode,
     fetch: &F,
     host: &H,
 ) -> Result<ConnectResult, ConnectError> {
     let origin = address::parse_strict_https_origin(address)
         .map_err(|detail| ConnectError::new(ConnectErrorCode::InvalidAddress, detail))?;
-    host.state().may_connect(&origin)?;
-    let runtime_config = validate(fetch, &origin).await?;
-    host.persist(&origin).map_err(shell_failure)?;
+    host.state().may_connect_in(&origin, mode)?;
+    if mode == Mode::Tailscale {
+        host.set_validating(Some(&origin));
+    }
+    let validated = validate(fetch, &origin).await;
+    host.set_validating(None);
+    let runtime_config = validated?;
+    host.persist(&origin, mode).map_err(shell_failure)?;
     host.grant(&origin).map_err(shell_failure)?;
-    host.remember(&origin);
+    host.remember(&origin, mode);
+    host.set_sandbox_port(sandbox_port(&origin, &runtime_config));
     Ok(ConnectResult {
         origin,
         runtime_config,
+        mode,
+        proxy_url: None,
     })
+}
+
+/// The port of the runtime config's `mcpAppSandboxOrigin` when it is on the
+/// same host as `origin` (a tailnet deployment's sandbox on 8443); the proxy
+/// sends that port over the tailnet too. A sandbox elsewhere goes over the
+/// normal network.
+pub fn sandbox_port(origin: &str, runtime_config: &str) -> Option<u16> {
+    let config: serde_json::Value = serde_json::from_str(runtime_config).ok()?;
+    let sandbox = Url::parse(config.get("mcpAppSandboxOrigin")?.as_str()?).ok()?;
+    let origin = Url::parse(origin).ok()?;
+    if sandbox.scheme() != "https" || sandbox.host_str()? != origin.host_str()? {
+        return None;
+    }
+    sandbox.port_or_known_default()
+}
+
+/// Whether the workspace window is created with the local proxy: when the
+/// stored mode is the built-in Tailscale one, or nothing is stored yet (the
+/// person may choose it in onboarding, and a window's proxy is fixed when it
+/// is created). A stored plain or device mode gets no proxy.
+pub fn main_window_proxied(stored_mode: Option<Mode>) -> bool {
+    matches!(stored_mode, None | Some(Mode::Tailscale))
 }
 
 /// The two validation reads, in order. Returns the runtime config text.
@@ -281,7 +381,7 @@ pub async fn fetch_runtime_config<F: Fetch>(
     )
     .await?;
     match response.status {
-        // Caddy answers 421 to a host it does not serve (deploy/Caddyfile).
+        // A reverse proxy in front answers 421 to a host it does not serve.
         421 => Err(ConnectError::new(ConnectErrorCode::WrongHost, "runtime config: HTTP 421")),
         200..=299 => validate_runtime_config(&response.body)
             .map_err(|detail| ConnectError::new(ConnectErrorCode::InvalidConfig, detail)),
@@ -305,6 +405,8 @@ pub async fn check_gateway<F: Fetch>(fetch: &F, origin: &str) -> Result<(), Conn
     .await?;
     match response.status {
         421 => Err(ConnectError::new(ConnectErrorCode::WrongHost, "gateway: HTTP 421")),
+        401 => Err(ConnectError::new(ConnectErrorCode::NoIdentity, "gateway: HTTP 401")),
+        403 => Err(ConnectError::new(ConnectErrorCode::NotOperator, "gateway: HTTP 403")),
         200..=299 => match serde_json::from_slice::<serde_json::Value>(&response.body) {
             Ok(serde_json::Value::Object(_)) => Ok(()),
             _ => Err(ConnectError::new(
@@ -374,25 +476,27 @@ pub fn validate_runtime_config(body: &[u8]) -> Result<String, String> {
 }
 
 /// The stored-address file's body.
-pub fn stored_file_body(origin: &str) -> String {
-    serde_json::json!({ "origin": origin }).to_string()
+pub fn stored_file_body(origin: &str, mode: Mode) -> String {
+    serde_json::json!({ "origin": origin, "mode": mode }).to_string()
 }
 
-/// The origin in a stored-address file, re-validated (the file lives outside
-/// the binary and could have been edited).
-pub fn parse_stored_file(text: &str) -> Option<String> {
+/// The origin and mode in a stored-address file, re-validated (the file
+/// lives outside the binary and could have been edited). A file without a
+/// known mode is refused: the app shows onboarding again.
+pub fn parse_stored_file(text: &str) -> Option<(String, Mode)> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let origin = value.get("origin")?.as_str()?;
+    let mode: Mode = serde_json::from_value(value.get("mode")?.clone()).ok()?;
     let canonical = address::parse_strict_https_origin(origin).ok()?;
-    (canonical == origin).then_some(canonical)
+    (canonical == origin).then_some((canonical, mode))
 }
 
-/// At launch: remember the stored origin, if the file holds a valid one.
-/// Nothing is granted until [`launch`] has read from it. Returns the origin.
-pub fn restore<H: Host>(host: &H, stored_file: Option<&str>) -> Option<String> {
-    let origin = parse_stored_file(stored_file?)?;
-    host.remember(&origin);
-    Some(origin)
+/// At launch: remember the stored origin and mode, if the file holds valid
+/// ones. Nothing is granted until [`launch`] has read from it.
+pub fn restore<H: Host>(host: &H, stored_file: Option<&str>) -> Option<(String, Mode)> {
+    let (origin, mode) = parse_stored_file(stored_file?)?;
+    host.remember(&origin, mode);
+    Some((origin, mode))
 }
 
 /// At launch: the stored origin's runtime config, and only once it has been
@@ -404,6 +508,7 @@ pub async fn launch<F: Fetch, H: Host>(
 ) -> Result<String, ConnectError> {
     let runtime_config = fetch_runtime_config(fetch, origin).await?;
     host.grant(origin).map_err(shell_failure)?;
+    host.set_sandbox_port(sandbox_port(origin, &runtime_config));
     Ok(runtime_config)
 }
 
@@ -483,6 +588,8 @@ pub(crate) mod fakes {
     pub(crate) struct FakeHost {
         pub(crate) state: Mutex<AddressState>,
         pub(crate) persisted: Mutex<Option<String>>,
+        /// Every value `set_validating` was given, in order.
+        pub(crate) validations: Mutex<Vec<Option<String>>>,
         pub(crate) fail_grant: bool,
         pub(crate) fail_persist: bool,
     }
@@ -494,8 +601,13 @@ pub(crate) mod fakes {
         pub(crate) fn stored(&self) -> Option<String> {
             self.state.lock().unwrap().stored.clone()
         }
+        /// The origin in the written file.
         pub(crate) fn persisted(&self) -> Option<String> {
-            self.persisted.lock().unwrap().clone()
+            self.persisted_file().map(|(origin, _)| origin)
+        }
+        pub(crate) fn persisted_file(&self) -> Option<(String, Mode)> {
+            let body = self.persisted.lock().unwrap().clone()?;
+            Some(parse_stored_file(&body).expect("the written file reads back"))
         }
         pub(crate) fn assert_untouched(&self) {
             assert!(self.granted().is_empty(), "granted {:?}", self.granted());
@@ -518,15 +630,24 @@ pub(crate) mod fakes {
             }
             Ok(())
         }
-        fn persist(&self, origin: &str) -> Result<(), String> {
+        fn persist(&self, origin: &str, mode: Mode) -> Result<(), String> {
             if self.fail_persist {
                 return Err("disk full".into());
             }
-            *self.persisted.lock().unwrap() = Some(origin.into());
+            *self.persisted.lock().unwrap() = Some(stored_file_body(origin, mode));
             Ok(())
         }
-        fn remember(&self, origin: &str) {
-            self.state.lock().unwrap().stored = Some(origin.into());
+        fn remember(&self, origin: &str, mode: Mode) {
+            let mut state = self.state.lock().unwrap();
+            state.stored = Some(origin.into());
+            state.mode = Some(mode);
+        }
+        fn set_sandbox_port(&self, port: Option<u16>) {
+            self.state.lock().unwrap().sandbox_port = port;
+        }
+        fn set_validating(&self, origin: Option<&str>) {
+            self.validations.lock().unwrap().push(origin.map(str::to_owned));
+            self.state.lock().unwrap().validating = origin.map(str::to_owned);
         }
     }
 }
@@ -537,7 +658,7 @@ mod tests {
     use super::*;
 
     fn run(address: &str, fetch: &FakeFetch, host: &FakeHost) -> Result<ConnectResult, ConnectError> {
-        tauri::async_runtime::block_on(connect(address, fetch, host))
+        tauri::async_runtime::block_on(connect(address, Mode::Address, fetch, host))
     }
 
     fn code(result: Result<ConnectResult, ConnectError>) -> ConnectErrorCode {
@@ -730,6 +851,7 @@ mod tests {
             stored: Some("https://gateway.example:8443".into()),
             granted: vec!["https://gateway.example:8443".into()],
             forgotten: false,
+            ..AddressState::default()
         };
         assert!(state.socket_url("wss://gateway.example:8443/api/v1/acp").is_ok());
         for bad in [
@@ -783,7 +905,10 @@ mod tests {
     #[test]
     fn restore_remembers_only_a_valid_stored_origin_and_grants_nothing() {
         let host = FakeHost::default();
-        assert_eq!(restore(&host, Some(&stored_file_body(ORIGIN))).as_deref(), Some(ORIGIN));
+        assert_eq!(
+            restore(&host, Some(&stored_file_body(ORIGIN, Mode::Address))),
+            Some((ORIGIN.to_string(), Mode::Address))
+        );
         assert!(host.granted().is_empty(), "granted before any request");
         assert_eq!(host.stored().as_deref(), Some(ORIGIN));
 
@@ -795,6 +920,10 @@ mod tests {
             Some(r#"{"origin":"https://gateway.example/"}"#),
             Some(r#"{"origin":"https://gateway.example/path"}"#),
             Some(r#"{"other":"https://gateway.example"}"#),
+            // The cut change: a file from before modes is refused.
+            Some(r#"{"origin":"https://gateway.example"}"#),
+            Some(r#"{"origin":"https://gateway.example","mode":"vpn"}"#),
+            Some(r#"{"origin":"https://gateway.example","mode":null}"#),
         ] {
             let host = FakeHost::default();
             assert_eq!(restore(&host, bad), None, "{bad:?}");
@@ -810,7 +939,7 @@ mod tests {
     #[test]
     fn launch_grants_the_stored_origin_once_it_answered() {
         let host = FakeHost::default();
-        restore(&host, Some(&stored_file_body(ORIGIN)));
+        restore(&host, Some(&stored_file_body(ORIGIN, Mode::Address)));
         assert_eq!(launch_with(&FakeFetch::healthy(), &host).as_deref(), Ok(CONFIG));
         assert_eq!(host.granted(), vec![ORIGIN.to_string()]);
     }
@@ -819,7 +948,7 @@ mod tests {
     fn a_launch_never_grants_beside_another_granted_origin() {
         // A connect to another address granted it while the launch read ran.
         let host = FakeHost::default();
-        restore(&host, Some(&stored_file_body(ORIGIN)));
+        restore(&host, Some(&stored_file_body(ORIGIN, Mode::Address)));
         host.state.lock().unwrap().granted.push("https://other.example".into());
         assert_eq!(
             launch_with(&FakeFetch::healthy(), &host).map_err(|e| e.code),
@@ -839,7 +968,7 @@ mod tests {
             ),
         ] {
             let host = FakeHost::default();
-            restore(&host, Some(&stored_file_body(ORIGIN)));
+            restore(&host, Some(&stored_file_body(ORIGIN, Mode::Address)));
             assert!(launch_with(&fetch, &host).is_err());
             assert!(host.granted().is_empty());
             assert_eq!(host.stored().as_deref(), Some(ORIGIN));
@@ -857,6 +986,8 @@ mod tests {
             (ConnectErrorCode::GatewayError, "gateway_error"),
             (ConnectErrorCode::RestartRequired, "restart_required"),
             (ConnectErrorCode::ShellError, "shell_error"),
+            (ConnectErrorCode::NoIdentity, "no_identity"),
+            (ConnectErrorCode::NotOperator, "not_operator"),
         ];
         for (code, text) in codes {
             assert_eq!(serde_json::to_value(code).unwrap(), serde_json::json!(text));
@@ -864,10 +995,118 @@ mod tests {
         let result = ConnectResult {
             origin: ORIGIN.into(),
             runtime_config: "{}".into(),
+            mode: Mode::Tailscale,
+            proxy_url: Some("http://127.0.0.1:49152".into()),
         };
         assert_eq!(
             serde_json::to_value(result).unwrap(),
-            serde_json::json!({ "origin": ORIGIN, "runtimeConfig": "{}" })
+            serde_json::json!({
+                "origin": ORIGIN,
+                "runtimeConfig": "{}",
+                "mode": "tailscale",
+                "proxyUrl": "http://127.0.0.1:49152"
+            })
         );
+        for (mode, text) in [(Mode::Tailscale, "tailscale"), (Mode::Device, "device"), (Mode::Address, "address")] {
+            assert_eq!(serde_json::to_value(mode).unwrap(), serde_json::json!(text));
+        }
+    }
+
+    #[test]
+    fn the_gateway_refusing_the_identity_says_why() {
+        let gateway_url = "https://gateway.example/api/v1/runtime";
+        for (status_code, expected) in [(401, ConnectErrorCode::NoIdentity), (403, ConnectErrorCode::NotOperator)] {
+            let fetch = FakeFetch::healthy().with(gateway_url, Ok(status(status_code)));
+            let host = FakeHost::default();
+            assert_eq!(code(run(ORIGIN, &fetch, &host)), expected, "HTTP {status_code}");
+            host.assert_untouched();
+        }
+        // A 401 on the runtime config is no identity question: the web
+        // server reads none.
+        let fetch = FakeFetch::healthy().with("https://gateway.example/runtime-config.json", Ok(status(401)));
+        assert_eq!(code(run(ORIGIN, &fetch, &FakeHost::default())), ConnectErrorCode::InvalidConfig);
+    }
+
+    const TAILNET: &str = "https://aos.tail1234.ts.net";
+
+    fn tailnet_fetch() -> FakeFetch {
+        FakeFetch::default()
+            .with(
+                "https://aos.tail1234.ts.net/runtime-config.json",
+                Ok(ok(r#"{"mode":"aos","mcpAppSandboxOrigin":"https://aos.tail1234.ts.net:8443"}"#)),
+            )
+            .with("https://aos.tail1234.ts.net/api/v1/runtime", Ok(ok(RUNTIME)))
+    }
+
+    fn proxied_host() -> FakeHost {
+        let host = FakeHost::default();
+        host.state.lock().unwrap().proxied = true;
+        host
+    }
+
+    #[test]
+    fn a_tailscale_connect_validates_over_the_tailnet_then_routes_the_stored_gateway() {
+        let host = proxied_host();
+        let result = tauri::async_runtime::block_on(connect(TAILNET, Mode::Tailscale, &tailnet_fetch(), &host)).unwrap();
+        assert_eq!(result.mode, Mode::Tailscale);
+        assert_eq!(
+            host.validations.lock().unwrap().as_slice(),
+            [Some(TAILNET.to_string()), None],
+            "validation was not routed over the tailnet, or not cleared"
+        );
+        assert_eq!(host.persisted_file(), Some((TAILNET.to_string(), Mode::Tailscale)));
+        let state = host.state();
+        assert_eq!(state.sandbox_port, Some(8443));
+        assert_eq!(state.policy(), Policy::new(Some(TAILNET), Some(8443), None));
+        assert!(state.uses_proxy());
+    }
+
+    #[test]
+    fn a_failed_tailscale_validation_clears_the_route_and_stores_nothing() {
+        let host = proxied_host();
+        let fetch = tailnet_fetch().with("https://aos.tail1234.ts.net/api/v1/runtime", Ok(status(403)));
+        let error = tauri::async_runtime::block_on(connect(TAILNET, Mode::Tailscale, &fetch, &host)).unwrap_err();
+        assert_eq!(error.code, ConnectErrorCode::NotOperator);
+        host.assert_untouched();
+        assert_eq!(host.state().validating, None);
+        assert_eq!(host.state().policy(), Policy::default());
+    }
+
+    #[test]
+    fn plain_and_device_modes_route_nothing_over_the_tailnet() {
+        for mode in [Mode::Address, Mode::Device] {
+            let host = proxied_host();
+            tauri::async_runtime::block_on(connect(TAILNET, mode, &tailnet_fetch(), &host)).unwrap();
+            assert!(host.validations.lock().unwrap().iter().all(Option::is_none), "{mode:?}");
+            assert_eq!(host.state().policy(), Policy::default(), "{mode:?}");
+            assert!(!host.state().uses_proxy());
+        }
+    }
+
+    #[test]
+    fn tailscale_mode_needs_a_window_opened_with_the_proxy() {
+        let host = FakeHost::default();
+        let fetch = tailnet_fetch();
+        let error = tauri::async_runtime::block_on(connect(TAILNET, Mode::Tailscale, &fetch, &host)).unwrap_err();
+        assert_eq!(error.code, ConnectErrorCode::RestartRequired);
+        assert!(fetch.calls().is_empty());
+        host.assert_untouched();
+    }
+
+    #[test]
+    fn only_a_stored_tailscale_mode_or_none_opens_the_window_with_the_proxy() {
+        assert!(main_window_proxied(None));
+        assert!(main_window_proxied(Some(Mode::Tailscale)));
+        assert!(!main_window_proxied(Some(Mode::Address)));
+        assert!(!main_window_proxied(Some(Mode::Device)));
+    }
+
+    #[test]
+    fn the_sandbox_port_counts_only_on_the_gateway_host() {
+        let config = |sandbox: &str| format!(r#"{{"mode":"aos","mcpAppSandboxOrigin":"{sandbox}"}}"#);
+        assert_eq!(sandbox_port(TAILNET, &config("https://aos.tail1234.ts.net:8443")), Some(8443));
+        assert_eq!(sandbox_port(TAILNET, &config("https://sandbox.example.com")), None);
+        assert_eq!(sandbox_port(TAILNET, &config("http://aos.tail1234.ts.net:8443")), None);
+        assert_eq!(sandbox_port(TAILNET, r#"{"mode":"aos"}"#), None);
     }
 }

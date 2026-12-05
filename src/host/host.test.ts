@@ -19,6 +19,7 @@ import {
   setHostForTesting,
   startAppHost,
 } from "./host"
+import { NOTIFICATION_COMMANDS } from "./shell-contract"
 import { subscribeWireVersionMismatch } from "./wire-version"
 
 afterEach(() => setHostForTesting(undefined))
@@ -27,6 +28,8 @@ afterEach(() => setHostForTesting(undefined))
  * A gateway that answers the ACP handshake, and nothing else, speaking
  * `version` of the hgw extension (this build's, unless a test says otherwise).
  */
+const PROXY = "http://127.0.0.1:49152"
+
 const gatewayAgent = (version: string = HGW_VERSION) =>
   agent({ name: "fake-gateway" }).onRequest(methods.agent.initialize, () => ({
     protocolVersion: 2,
@@ -111,6 +114,54 @@ describe("the app host", () => {
     const headers = new Headers(init?.headers)
     expect(headers.get("origin")).toBe("")
     expect(headers.get("accept")).toBe("application/json")
+    expect(init).not.toHaveProperty("proxy")
+  })
+
+  it("sends deployment requests through the local proxy in the tailscale mode only", async () => {
+    const shell = fakeShell()
+    const tailnet = createAppHost(
+      shell.bridge,
+      shellStatus({ mode: "tailscale", proxyUrl: PROXY })
+    )
+    await tailnet.fetcher()("/api/v1/runtime")
+    await tailnet.readDeploymentFile(`${DEPLOYMENT}/api/v1/files/a.txt`)
+    expect(shell.fetches.map(({ init }) => init)).toEqual([
+      expect.objectContaining({ proxy: { all: PROXY } }),
+      expect.objectContaining({ proxy: { all: PROXY } }),
+    ])
+  })
+
+  it.each(["no_identity", "not_operator"] as const)(
+    "passes the gateway's %s refusal on as the shell gave it",
+    async (code) => {
+      const shell = fakeShell({
+        connect: async () => {
+          throw { code, detail: "synthetic" }
+        },
+      })
+      const host = createAppHost(shell.bridge, shellStatus())
+      await expect(host.connect(DEPLOYMENT, "tailscale")).rejects.toEqual({
+        code,
+        detail: "synthetic",
+      })
+    }
+  )
+
+  it("runs the built-in Tailscale node through the shell, and asks the device's Tailscale app on macOS only", async () => {
+    const shell = fakeShell()
+    const mac = createAppHost(shell.bridge, shellStatus())
+    await mac.tailscale.start()
+    await mac.tailscale.status()
+    await mac.tailscale.deviceServers?.()
+    await mac.tailscale.signOut()
+    expect(shell.calls.map(({ command, args }) => [command, args])).toEqual([
+      ["tailscale_start", undefined],
+      ["tailscale_status", undefined],
+      ["tailscale_device_servers", undefined],
+      ["tailscale_sign_out", undefined],
+    ])
+    const ios = createAppHost(shell.bridge, shellStatus({ os: "ios" }))
+    expect(ios.tailscale.deviceServers).toBeUndefined()
   })
 
   it.each([
@@ -135,7 +186,9 @@ describe("the app host", () => {
       refusing.bridge,
       shellStatus({ storedOrigin: null, runtimeConfig: null })
     )
-    await expect(refused.connect("https://gateway.example")).rejects.toEqual({
+    await expect(
+      refused.connect("https://gateway.example", "address")
+    ).rejects.toEqual({
       code: "wrong_host",
       detail: "421",
     })
@@ -145,17 +198,25 @@ describe("the app host", () => {
       connect: async (address) => ({
         origin: address,
         runtimeConfig: '{"mode":"aos"}',
+        mode: "tailscale",
+        proxyUrl: PROXY,
       }),
     })
     const host = createAppHost(
       accepting.bridge,
       shellStatus({ storedOrigin: null, runtimeConfig: null })
     )
-    await host.connect(DEPLOYMENT)
+    await host.connect(DEPLOYMENT, "tailscale")
     expect(host.deploymentOrigin()).toBe(DEPLOYMENT)
+    expect(host.mode()).toBe("tailscale")
     expect(accepting.calls.at(-1)).toMatchObject({
       command: "connect",
-      args: { address: DEPLOYMENT },
+      args: { address: DEPLOYMENT, mode: "tailscale" },
+    })
+    // A connect in the tailscale mode sends later requests through the proxy.
+    await host.fetcher()("/api/v1/runtime")
+    expect(accepting.fetches.at(-1)?.init).toMatchObject({
+      proxy: { all: PROXY },
     })
   })
 
@@ -166,7 +227,7 @@ describe("the app host", () => {
       },
     })
     const host = createAppHost(shell.bridge, shellStatus())
-    await expect(host.connect(DEPLOYMENT)).rejects.toEqual({
+    await expect(host.connect(DEPLOYMENT, "address")).rejects.toEqual({
       code: "shell_error",
       detail: "command connect not found",
     })
@@ -177,7 +238,7 @@ describe("the app host", () => {
     const host = createAppHost(shell.bridge, shellStatus())
     await expect(host.forget()).resolves.toBe("restart_required")
     expect(host.deploymentOrigin()).toBeNull()
-    await expect(host.connect(DEPLOYMENT)).rejects.toMatchObject({
+    await expect(host.connect(DEPLOYMENT, "address")).rejects.toMatchObject({
       code: "restart_required",
     })
     expect(shell.calls.map(({ command }) => command)).toEqual([
@@ -345,12 +406,12 @@ describe("native links and saves", () => {
 
     await expect(
       host.saveDeploymentFile(
-        `${DEPLOYMENT}/api/v1/file?pass=synthetic`,
+        `${DEPLOYMENT}/api/v1/file?token=synthetic`,
         "סיכום.txt"
       )
     ).resolves.toBe(true)
     expect(shell.fetches.map(({ url }) => url)).toEqual([
-      `${DEPLOYMENT}/api/v1/file?pass=synthetic`,
+      `${DEPLOYMENT}/api/v1/file?token=synthetic`,
     ])
     const [save] = shell.calls
     expect(save?.command).toBe("save_file")
@@ -390,6 +451,57 @@ describe("native links and saves", () => {
     expect(navigate.mock.calls).toEqual(followed)
     stop()
   })
+
+  it("opens a tapped notification's Session as a link, and nothing a tap cannot name", async () => {
+    const shell = fakeShell()
+    const navigate = vi.fn()
+    const stop = createAppHost(shell.bridge, shellStatus()).listenForLinks(
+      navigate
+    )
+    await vi.waitFor(() =>
+      expect(shell.calls.map(({ command }) => command)).toContain(
+        NOTIFICATION_COMMANDS.tapListenerActive
+      )
+    )
+
+    shell.tapNotification({
+      id: -1,
+      data: { category: "input", agentId: "agent-3", sessionId: "session-3" },
+    })
+    shell.tapNotification({ id: -1, data: { agentId: "agent-3" } })
+    shell.tapNotification({ id: 7 })
+    shell.tapNotification("not-a-tap")
+
+    expect(navigate.mock.calls).toEqual([["/agent-3/session-3"]])
+    stop()
+    expect(
+      shell.tapNotification({
+        id: -1,
+        data: { agentId: "agent-4", sessionId: "session-4" },
+      })
+    ).toBe(0)
+  })
+
+  it.each([
+    [true, "granted"],
+    [false, "denied"],
+    [null, "default"],
+  ] as const)(
+    "reads the OS's notification permission %s as %s, without asking",
+    async (granted, permission) => {
+      const shell = fakeShell({
+        notifications: { granted, requested: "prompt", token: "ab" },
+      })
+      const { notifications } = createAppHost(
+        shell.bridge,
+        shellStatus({ apnsEnvironment: "production" })
+      )
+
+      expect(await notifications.permission()).toBe(permission)
+      expect(await notifications.requestPermission()).toBe("default")
+      expect(notifications.environment).toBe("production")
+    }
+  )
 
   it("keeps link clicks in the app: https ones open outside, every other external one goes nowhere", () => {
     const shell = fakeShell()

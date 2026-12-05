@@ -46,7 +46,7 @@ const steeringAvailable = {
   fallback: "provider-queue",
 } as const
 
-/** What the guest lane reports for the invited Session on `session/resume`. */
+/** What the guest listener reports for the invited Session on `session/resume`. */
 function capabilities(options: { steering?: boolean; rewind?: boolean } = {}) {
   return sessionCapabilities({
     interactions: {
@@ -78,7 +78,7 @@ function guestRuntimeContext() {
   }
 }
 
-/** The `_hgw/composer_prefill` params the guest lane sends after a run. */
+/** The `_hgw/composer_prefill` params the guest listener sends after a run. */
 const prefillParams = (text: string) => ({
   sessionId: REF,
   turnId: "run-1",
@@ -99,7 +99,7 @@ type GuestGatewayOptions = {
   gone?: boolean
 }
 
-/** The guest lane of the gateway, in process: one invited conversation. */
+/** The guest listener of the gateway, in process: one invited conversation. */
 function createGuestGatewayAgent(options: GuestGatewayOptions = {}) {
   const accepted = options.token ?? TOKEN
   const calls: string[] = []
@@ -157,7 +157,7 @@ function createGuestGatewayAgent(options: GuestGatewayOptions = {}) {
             version: HGW_VERSION,
             role: "guest",
             extensions: {
-              // The guest lane carries the operator's conversation controls.
+              // The guest listener carries the operator's conversation controls.
               steer: true,
               rewind: true,
               composerPrefill: true,
@@ -227,7 +227,7 @@ function createGuestGatewayAgent(options: GuestGatewayOptions = {}) {
           content: params.prompt,
           _meta: { [HGW_META_KEY]: { turnId: "run-1", sequence: 1 } },
         })
-        // The guest lane allowlists its output: reasoning and tool calls are
+        // The guest listener allowlists its output: reasoning and tool calls are
         // dropped server-side, so only prose reaches this surface.
         push({
           sessionUpdate: "agent_message",
@@ -270,7 +270,7 @@ function createGuestGatewayAgent(options: GuestGatewayOptions = {}) {
     finishRun,
     /**
      * A child Session the earlier turn spawned, which offers to be stopped and
-     * asks for a permission and a question: what a guest lane never sends,
+     * asks for a permission and a question: what a guest listener never sends,
      * arriving all the same.
      */
     spawnChild() {
@@ -342,7 +342,7 @@ function createGuestGatewayAgent(options: GuestGatewayOptions = {}) {
       void peer?.notify(HGW_METHODS.notify.composerPrefill, prefillParams(text))
     },
     /**
-     * A question raised inside a tool call the guest lane dropped, so the
+     * A question raised inside a tool call the guest listener dropped, so the
      * browser never saw the call it names.
      */
     askQuestion() {
@@ -467,7 +467,7 @@ describe("AOS guest browser composition", () => {
   })
 
   // The invited Session's own notice: its rejoin and its loss are the
-  // notice hook's rules, and this is the one the guest lane reaches cheapest.
+  // notice hook's rules, and this is the one the guest listener reaches cheapest.
   it("tells the guest the invited Session is no longer available", async () => {
     mount({ gone: true })
 
@@ -533,7 +533,7 @@ describe("AOS guest browser composition", () => {
     expect(screen.queryAllByRole("button", { name: /tool call/iu })).toEqual([])
   })
 
-  it("keeps operator notification surfaces out of the invited lane", async () => {
+  it("keeps operator notification surfaces out of the invited surface", async () => {
     const requestPermission = vi.fn()
     vi.stubGlobal(
       "Notification",
@@ -618,7 +618,7 @@ describe("AOS guest browser composition", () => {
     expect(screen.queryByRole("button", { name: "Retry response" })).toBeNull()
   })
 
-  // The gateway shows a guest nothing of a child, so the guest lane acts for
+  // The gateway shows a guest nothing of a child, so the guest listener acts for
   // none either: its subagent cards are never handed the child controls.
   it("gives a guest no control over a child Session that reaches it", async () => {
     const { gateway } = mount()
@@ -687,7 +687,7 @@ describe("AOS guest browser composition", () => {
     expect(gateway.prompts).toHaveLength(1)
   })
 
-  // The guest lane owns `/stop` alone; any other command is the guest's text,
+  // The guest listener owns `/stop` alone; any other command is the guest's text,
   // which the gateway answers as it would any client's.
   it("stops the running turn on /stop and sends any other command as text", async () => {
     const user = userEvent.setup()

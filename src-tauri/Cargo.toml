@@ -19,7 +19,9 @@ tauri-build = { version = "=2.7.6", features = [] }
 [dependencies]
 # `dynamic-acl` provides `Manager::add_capability`, which grants the http
 # plugin the one connected origin at run time.
-tauri = { version = "=2.12.7", features = ["dynamic-acl"] }
+# `macos-proxy` sends a webview's requests through the shell's local HTTP
+# CONNECT proxy (`proxy_url`; macOS 14 and iOS 17 and later).
+tauri = { version = "=2.12.7", features = ["dynamic-acl", "macos-proxy"] }
 # `unsafe-headers` lets the page send `Origin: ""` so no Origin header goes out.
 # Its re-exported `reqwest` is also the client `connect` validates with, so the
 # shell's own requests use the plugin's TLS stack.
@@ -31,14 +33,17 @@ tauri-plugin-dialog = "=2.8.4"
 tauri-plugin-fs = "=2.7.1"
 # `default-features = false` turns off `notify-rust`, which selects the native
 # macOS backend (the only one with APNs); `push-notifications` enables APNs.
-# Registered only: the page gets no notification permission in this lane.
+# The page calls the permission, device-token and tap commands only
+# (`capabilities/main.json`).
 tauri-plugin-notifications = { version = "=0.5.0-rc.17", default-features = false, features = ["push-notifications"] }
 # The websocket plugin has no Rust API to wrap, so the shell dials with the
 # library and TLS setup that plugin uses (tokio-tungstenite + rustls/ring +
 # webpki roots).
 tokio-tungstenite = { version = "=0.29.0", features = ["rustls-tls-webpki-roots"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
-tokio = { version = "=1.54.1", features = ["net", "sync", "time"] }
+tokio = { version = "=1.54.1", features = ["net", "sync", "time", "io-util", "rt"] }
+# getifaddrs (device Tailscale detection) and free (libtailscale's strings).
+libc = "=0.2.191"
 futures-util = { version = "=0.3.34", default-features = false, features = ["sink", "std"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"

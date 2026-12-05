@@ -92,7 +92,7 @@ and explicit `fixture` mode):
 docker run --rm -p 127.0.0.1:4100:4100 \
   -v /absolute/private/path/config.yaml:/run/harness-gw/config.yaml:ro \
   -v /absolute/private/path/hermes-token:/run/secrets/hermes-token:ro \
-  ghcr.io/almogbaku/harness-gw:1.0.0 \
+  ghcr.io/almogbaku/harness-gw:1.1.0 \
   serve --config /run/harness-gw/config.yaml
 
 # Terminal 2, in this checkout
@@ -121,60 +121,74 @@ The fixture is deterministic and cannot create or modify native Agents. Continue
 
 ## Deployment
 
-Compose runs three pieces behind one origin per lane: Caddy, the only
-published port; the aos-ui web server (`bun run web:serve`), which serves the
-built app, `/runtime-config.json`, and the MCP App sandbox page; and, under a
-harness overlay, the harness-gw gateway, which answers `/api/v1`. Each harness
-overlay pulls the gateway image by its version tag; set `HARNESS_GW_IMAGE` to run
-another build. Runtime selection comes from `/runtime-config.json`, so operators
-can switch between the gateway and explicit fixture mode without rebuilding the
-frontend.
+AOS runs as two programs, each with its own image, listeners, and ports. How
+you run them is your choice; AOS ships no Compose file, service unit, or
+reverse proxy.
+
+- **The aos-ui web server** (`bun run web:serve`, or the `Dockerfile`'s `web`
+  target) serves the built app (`bun run build`), `/runtime-config.json`, the
+  MCP App sandbox page, and the `/healthz` liveness check. Its operator
+  listener is `AOS_UI_WEB_HOST`/`AOS_UI_WEB_PORT` (default `127.0.0.1:3000`),
+  which also answers the sandbox address; its guest listener runs only when
+  `AOS_UI_GUEST_WEB_PORT` is set. Runtime selection comes from the file
+  `AOS_UI_RUNTIME_CONFIG_FILE` names, so operators can switch between the
+  gateway and explicit fixture mode without rebuilding the frontend.
+- **The [harness-gw](https://github.com/AlmogBaku/harness-gw) gateway** answers
+  `/api/v1` on its operator and guest listeners, as its own
+  [configuration](https://github.com/AlmogBaku/harness-gw/blob/main/docs/configuration.md)
+  defines them.
+
+This repository also ships the stateless tools MCP server
+(`bun run tools-mcp:serve`, or the `tools-mcp` target, on `127.0.0.1:4110`);
+register `http://127.0.0.1:4110/mcp` with your harness as described in its
+runtime guide.
+
+**Fixture mode** needs only the web server. **`aos` mode** needs `/api/v1` and
+the app on one browser origin per listener: either a listener on the tailnet,
+where the gateway's embedded Tailscale node joins them with Serve (harness-gw's
+[Tailscale guide](https://github.com/AlmogBaku/harness-gw/blob/main/docs/tailscale.md)),
+or your own reverse proxy in front of the direct ports.
+[Deployment](docs/deployment.md#example-topology) describes one example
+topology using both.
 
 MCP App views load from a sandbox origin, an address whose origin differs from
-every lane's, as the MCP Apps spec requires; one serves both lanes, from a
-Caddy site of its own on `AOS_UI_SANDBOX_PUBLISHED_PORT` (default `3002`).
-Compose defaults the lanes' origins and the sandbox origin to loopback, so local
-development and fixture mode need no configuration. For a named deployment, set
-`AOS_UI_PUBLIC_ORIGIN` and `AOS_UI_MCP_APP_SANDBOX_ORIGIN`, such as
-`https://mcp-apps.example.com`, in `.env`.
-`AOS_UI_PUBLIC_ORIGIN` lists every origin people open AOS UI at, operator and
-guest alike, all on the same side of loopback: a loopback operator lane beside
-a public guest lane is unsupported with one shared sandbox. Without a guest
-lane, add `deploy/compose.operator-only.yaml`. See
+every page's, as the MCP Apps spec requires; one serves both listeners. The web
+server refuses to start without `AOS_UI_PUBLIC_ORIGIN`, every origin people
+open AOS UI at, operator and guest alike, and `AOS_UI_MCP_APP_SANDBOX_ORIGIN`,
+such as `https://mcp-apps.example.com`. All page origins sit on the same side
+of loopback: a loopback operator origin beside a public guest origin is
+unsupported with one shared sandbox. See
 [MCP App sandbox origins](docs/deployment.md#mcp-app-sandbox-origins). For
 Apps that need a fixed origin of their own, `AOS_UI_MCP_APP_STABLE_ORIGINS`,
 such as `https://*.mcp-apps.example.com`, is an optional opt-in; see
 [Stable origins](docs/deployment.md#stable-origins-optional).
 
-For a containerized fixture preview:
+For a local fixture preview of the production server:
 
 ```bash
-cp .env.compose.example .env
-AOS_UI_RUNTIME_CONFIG_FILE=./deploy/runtime-config.fixture.json \
-  docker compose up --build
+bun run build
+echo '{"mode":"fixture"}' > /tmp/runtime-config.json
+AOS_UI_STATIC_ROOT=./dist \
+AOS_UI_RUNTIME_CONFIG_FILE=/tmp/runtime-config.json \
+AOS_UI_PUBLIC_ORIGIN=http://localhost:3000,http://127.0.0.1:3000 \
+AOS_UI_MCP_APP_SANDBOX_ORIGIN=http://sandbox.localhost:3000 \
+  bun run web:serve
 ```
 
 > [!IMPORTANT]
-> Compose binds to loopback by default. The operator listener has no
-> application login: anyone who can reach it can operate every visible Agent
-> and Session. Expose it only on a trusted private network or behind your own
-> TLS and access-control layer.
+> The gateway's operator listener's direct port has no application login:
+> anyone who can reach it can operate every visible Agent and Session as the
+> shared `operator`. Keep it on loopback or a trusted private network, behind
+> your own TLS and access-control layer; on the tailnet path, Tailscale
+> identifies each operator instead.
 
 > [!NOTE]
-> The default `{}` fails the strict runtime-config schema, and the copied
-> `.env.compose.example` selects the fixture file. Every non-fixture recipe
-> must set `AOS_UI_RUNTIME_CONFIG_FILE`. Under a harness overlay, the
-> gateway's readiness endpoint `/api/v1/readyz` returns 503 until the runtime
-> is reachable.
+> An empty `{}` runtime configuration fails the strict schema; every
+> non-fixture deployment uses `{"mode":"aos"}`. The gateway's readiness
+> endpoint `/api/v1/readyz` returns 503 until the runtime is reachable.
 
-Every Compose file set also starts the `tools-mcp` service on `127.0.0.1:4110`
-(`AOS_UI_TOOLS_MCP_PORT`); register `http://127.0.0.1:4110/mcp` with your
-harness as described in its runtime guide.
-
-On a host that runs the stack with host networking, add
-`deploy/compose.host.yaml` after the harness overlay. See
-[Deployment](docs/deployment.md) for native-runtime overlays, networking,
-health checks, and persistence.
+See [Deployment](docs/deployment.md) for listeners, networking, health checks,
+and persistence.
 
 ## Native app
 

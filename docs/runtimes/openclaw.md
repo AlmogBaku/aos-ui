@@ -22,32 +22,22 @@ Start from harness-gw's
 copied outside both checkouts. Set `runtime.baseUrl` to the OpenClaw Gateway
 WebSocket URL reachable by the gateway, and `runtime.deviceIdentityFile` and
 `runtime.deviceTokenFile` to the private files. The example's
-`ws://host.docker.internal:18789` is for an OpenClaw Gateway on the Compose
-host; replace it when your topology differs. Set each listener's `publicOrigin`
+`ws://host.docker.internal:18789` is for an OpenClaw Gateway on the host of a
+gateway container; replace it when your topology differs. Set each listener's `publicOrigin`
 to the address the browser uses.
 
-## Compose attachment
+## Run in production
 
-The OpenClaw overlay adds the gateway and the guest lane. It does not start,
-publish, or proxy a native OpenClaw Gateway.
-
-```bash
-cp .env.compose.example .env
-AOS_UI_RUNTIME_CONFIG_FILE=./deploy/runtime-config.openclaw.json \
-HARNESS_GW_CONFIG_FILE=/absolute/private/path/harness-gw.openclaw.yaml \
-HARNESS_GW_OPENCLAW_DEVICE_IDENTITY_FILE=/absolute/private/path/openclaw-device-identity \
-HARNESS_GW_OPENCLAW_DEVICE_TOKEN_FILE=/absolute/private/path/openclaw-device-token \
-HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-signing-key \
-  docker compose -f compose.yaml -f compose.openclaw.yaml up --build
-```
-
-Caddy publishes the operator lane on `127.0.0.1:3000` and the guest lane on
-`127.0.0.1:3001`. For a host OpenClaw Gateway, the overlay maps
-`host.docker.internal` to Docker's host gateway. A service bound only to host
-loopback may still be unreachable from the container; use a trusted
-container-reachable address, or add `-f deploy/compose.host.yaml` after the
-OpenClaw overlay and list `127.0.0.1` listeners in the gateway config. Keep the
-native Gateway off the browser-facing network.
+Run the aos-ui web server and the gateway as described in
+[Deployment](../deployment.md); the gateway attaches to the independently
+operated OpenClaw Gateway and does not start, publish, or proxy it. The web
+server's runtime configuration is `{"mode":"aos"}`. The gateway needs its
+configuration, the two device files, and, with a guest listener, the
+invitation signing-key file. One browser origin per listener comes from the
+tailnet or your own reverse proxy. A native Gateway bound only to host loopback
+is reachable only from a gateway on the host's network; otherwise use a
+trusted address the gateway can reach. Keep the native Gateway off the
+browser-facing network.
 
 ## Run locally
 
@@ -76,8 +66,8 @@ AOS UI ships its own stateless MCP server, `packages/tools-mcp`, with
 `present_artifact({path, title?, mimeType?})`. All four are
 [MCP Apps](#mcp-apps) and render only while the OpenClaw Gateway has
 `mcp.apps.enabled: true`. Run it on the OpenClaw host with
-`bun run tools-mcp:serve` (loopback, port `4110`), or use the Compose stack's
-`tools-mcp` service, published on `127.0.0.1:${AOS_UI_TOOLS_MCP_PORT:-4110}`.
+`bun run tools-mcp:serve` (loopback, port `4110`), or from the `Dockerfile`'s
+`tools-mcp` image, kept on loopback.
 
 Register it in OpenClaw as `aos-ui`, disabled by default, so it loads only in
 Sessions AOS enables it for:
@@ -163,11 +153,10 @@ Confirm the gateway reaches OpenClaw with the device files it was given:
 
 ```bash
 bunx vitest run packages/tools-mcp
-curl --fail --silent --show-error http://127.0.0.1:3000/api/v1/readyz
+curl --fail --silent --show-error http://127.0.0.1:4100/api/v1/readyz
 ```
 
-Under Compose that request goes through Caddy to the gateway's operator
-listener; against a local gateway use `http://127.0.0.1:4100/api/v1/readyz`.
+That is the gateway operator listener's direct port.
 
 Native live acceptance has not been run; mocked protocol tests do not prove a paired live OpenClaw journey.
 

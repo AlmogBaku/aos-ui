@@ -6,11 +6,6 @@ COPY package.json bun.lock ./
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile
 
-FROM dependencies AS development
-COPY . .
-EXPOSE 4200
-CMD ["bun", "run", "dev", "--host", "0.0.0.0", "--port", "4200"]
-
 FROM dependencies AS builder
 COPY . .
 RUN bun run build
@@ -18,7 +13,7 @@ RUN bun run build
 FROM dependencies AS tools-mcp
 COPY --chown=bun:bun packages/tools-mcp ./packages/tools-mcp
 COPY --chown=bun:bun shared/presentation ./shared/presentation
-COPY --chown=bun:bun shared/syntax-language.ts shared/playback-rate.ts shared/mcp-app-sandbox.ts shared/lane-origins.ts ./shared/
+COPY --chown=bun:bun shared/syntax-language.ts shared/playback-rate.ts shared/mcp-app-sandbox.ts shared/listener-origins.ts ./shared/
 RUN bun run tools-mcp:build
 USER bun
 EXPOSE 4110

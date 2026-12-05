@@ -24,9 +24,9 @@ import {
   PUBLIC_ORIGIN_SETTING,
   readDeploymentOrigins,
   type DeploymentOrigins,
-} from "./shared/lane-origins.ts"
+} from "./shared/listener-origins.ts"
 import {
-  lanePageFrameSrc,
+  pageFrameSrc,
   MCP_APP_SANDBOX_SCRIPT_PATH,
   namesSandboxFile,
   sandboxAt,
@@ -72,8 +72,8 @@ type DeploymentOriginsOf = (request: IncomingMessage) => DeploymentOrigins
  * The deployment's origins, read as the web server reads them
  * (`readDeploymentOrigins`): its settings, or, where they are unset, loopback
  * names on `port`, the port a request reached, which is this server's own.
- * A guest page that frames the sandbox Vite serves, as a harness overlay's
- * web-guest serves it, is listed in `AOS_UI_PUBLIC_ORIGIN` with the rest.
+ * A guest page that frames the sandbox Vite serves, such as the web server's
+ * guest listener, is listed in `AOS_UI_PUBLIC_ORIGIN` with the rest.
  */
 export function deploymentOriginsAt(environment: NodeJS.ProcessEnv) {
   return (port: number | undefined): DeploymentOrigins => {
@@ -224,7 +224,7 @@ const notFound = (response: ServerResponse) => {
  * stable host, only the sandbox page, under its view's policy for that
  * origin, and its relay script, each by the file the request names and never
  * as a service worker's script; on any other host at or below the stable
- * origins' domain nothing; on the lane's own addresses neither file, by that
+ * origins' domain nothing; on a listener's own addresses neither file, by that
  * file or by any path whose last segment names one, as these servers rewrite
  * paths to files, and pages that frame the sandbox origins alone.
  */
@@ -247,7 +247,7 @@ function mcpAppSandboxPlugin(originsOf: DeploymentOriginsOf): Plugin {
       if (sandbox === undefined) {
         if (file !== undefined || namesSandboxFile(url.pathname))
           return notFound(response)
-        response.setHeader("content-security-policy", lanePageFrameSrc(origins))
+        response.setHeader("content-security-policy", pageFrameSrc(origins))
         return next()
       }
       if (

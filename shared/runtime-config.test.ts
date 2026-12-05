@@ -39,7 +39,7 @@ describe("browser runtime configuration", () => {
       { mode: "hermes", baseUrl: "/hermes" },
       { mode: "aos", providerUrl: "http://127.0.0.1:9119" },
       { mode: "aos", apiKey: "secret" },
-      // A lane origin is exact, as the web server writes it.
+      // A page origin is exact, as the web server writes it.
       {
         mode: "aos",
         publicOrigins: ["https://aos.example.test/"],

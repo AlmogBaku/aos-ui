@@ -23,7 +23,7 @@ are documented in harness-gw's
   `webapp.public_url` (see [Sign-in](#sign-in))
 - The Hermes server token in a private, owner-readable file, and the same token
   provisioned to the Hermes gateway as `HERMES_DASHBOARD_SESSION_TOKEN`
-- Bun, or Docker with Compose
+- Bun, or a container runtime for the published images
 
 harness-gw's Hermes adapter follows the gateway of Hermes v0.23.6.
 
@@ -46,7 +46,8 @@ hermes gateway run
 
 The gateway configuration's `runtime.baseUrl` is the Webapp listener's
 address; the example configuration expects it at
-`http://host.docker.internal:9119`. Keep native profile state and credentials
+`http://host.docker.internal:9119`, a host Hermes seen from a gateway
+container. Keep native profile state and credentials
 outside AOS.
 
 ### Configure each profile
@@ -128,27 +129,18 @@ Open <http://localhost:3000>. Vite forwards only `/api/v1` (HTTP and
 WebSocket) to the gateway, which checks the browser's `Origin` against
 `publicOrigin`; the browser never receives the Hermes URL or token.
 
-## Run with Compose
+## Run in production
 
-The Hermes overlay adds the gateway (`${HARNESS_GW_IMAGE:-ghcr.io/almogbaku/harness-gw:1.0.0}`)
-and the guest lane to the base stack. Hermes itself stays outside the stack:
-
-```bash
-AOS_UI_RUNTIME_CONFIG_FILE=./deploy/runtime-config.hermes.json \
-HARNESS_GW_CONFIG_FILE=/absolute/private/path/harness-gw.yaml \
-HARNESS_GW_HERMES_TOKEN_FILE=/absolute/private/path/hermes-token \
-HARNESS_GW_GUEST_INVITE_SIGNING_KEY_FILE=/absolute/private/path/guest-invite-signing-key \
-  docker compose -f compose.yaml -f compose.hermes.yaml up --build
-```
-
-Caddy is the only published lane port: `127.0.0.1:3000` for the operator and
-`127.0.0.1:3001` for guests. On each lane it sends `/api/v1` to the gateway's
-listener (4100 operator, 4101 guest) and everything else to the AOS web
-server. The example gateway config's `publicOrigin` values,
-`http://127.0.0.1:3000` and `http://127.0.0.1:3001`, match those ports; change
-them with the address the browser uses. A host whose exit-node routes capture
-the Docker bridge subnets adds `-f deploy/compose.host.yaml` after the Hermes
-overlay; see [Deployment](../deployment.md).
+In production, run the aos-ui web server and the gateway as described in
+[Deployment](../deployment.md); Hermes itself stays outside both. The web
+server's runtime configuration is `{"mode":"aos"}`. The gateway needs its
+configuration, the Hermes token file, and, with a guest listener, the
+invitation signing-key file. A browser in `aos` mode needs `/api/v1` and the
+app on one origin per listener, which a listener on the tailnet or your own
+reverse proxy gives; set the gateway config's `publicOrigin` values to the
+origins the browser uses there. A gateway that reaches a Hermes on host
+loopback must share the host's network: Hermes rejects `host.docker.internal`
+in its `Host` check.
 
 Both listeners use the same Hermes token and runtime instance. The gateway
 never exposes Hermes' native `/auth`, `/api`, or WebSocket routes.
@@ -192,8 +184,8 @@ bun run tools-mcp:serve                     # http://127.0.0.1:4110/mcp
 bun run tools-mcp:serve -- --port 4111      # another port
 ```
 
-The Compose stack runs the same server as the `tools-mcp` service, published
-on `127.0.0.1:${AOS_UI_TOOLS_MCP_PORT:-4110}`. It serves `/mcp` (Streamable
+The `Dockerfile`'s `tools-mcp` target builds the same server as an image. It
+serves `/mcp` (Streamable
 HTTP) and `/health`, has no authentication, and never reads the filesystem.
 For file reads it fetches from the gateway's file route server to server.
 
@@ -215,10 +207,11 @@ authentication. Check the connection with `hermes -p PROFILE mcp test aos-ui`.
 The tools reach the model as `mcp__aos_ui__render_chart` and so on; the gateway
 canonicalizes those names, so the browser renders them as AOS tools. Hermes
 keeps no App views, so the gateway reads the views from the URL the profile
-registers. A gateway in a container does not share the host's loopback, so the
-example config overrides that URL under `mcpApps.fallback.servers.aos-ui.url`
-with `http://tools-mcp:4110/mcp`; under `deploy/compose.host.yaml` the loopback
-URL works as registered. The server loads on every platform the profile
+registers. A gateway that does not share the host's loopback, such as one in
+its own container, overrides that URL under
+`mcpApps.fallback.servers.aos-ui.url` with an address it can reach; the example
+config uses `http://tools-mcp:4110/mcp`. A gateway on the host's network uses
+the loopback URL as registered. The server loads on every platform the profile
 serves, messaging channels such as Telegram included.
 
 A running Hermes gateway connects a newly added server within about a minute
@@ -385,7 +378,7 @@ harness-gw's Hermes guide.
   and history reloads from the Hermes transcript. No prompt is re-sent. When
   Hermes is down longer than the gateway's 20 s heal grace, the turn is first
   reported interrupted and, if Hermes restarted, then reset: two reports, by
-  design. Hermes refusals keep Hermes' own words as the failure's second line.
+  design. Errors Hermes returns keep Hermes' own words as the failure's second line.
 
 Disconnecting a browser does not stop work. Hermes owns native recovery,
 including auto-continue, and the gateway reattaches without submitting a new

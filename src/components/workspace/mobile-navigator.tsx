@@ -48,10 +48,12 @@ export type MobileNavigatorState =
   | { view: "closed" }
   | { view: "agents" }
   | { view: "sessions"; agentId: string }
+  | { view: "settings" }
 
 export type MobileNavigatorEvent =
   | { type: "OPEN"; selectedAgentId: string | null }
   | { type: "BROWSE_AGENT"; agentId: string }
+  | { type: "OPEN_SETTINGS" }
   | { type: "BACK_TO_AGENTS" }
   | { type: "DISMISS" }
   | { type: "ENTER_DESKTOP" }
@@ -68,6 +70,8 @@ export function mobileNavigatorReducer(
         : { view: "agents" }
     case "BROWSE_AGENT":
       return { view: "sessions", agentId: event.agentId }
+    case "OPEN_SETTINGS":
+      return { view: "settings" }
     case "BACK_TO_AGENTS":
     case "BROWSED_AGENT_UNAVAILABLE":
       return { view: "agents" }
@@ -123,7 +127,12 @@ export type MobileNavigatorProps = {
   onRemoveOpenSession?: (agentId: string, sessionId: string) => void
   onNewAgent?: () => void
   onManageAgents?: () => void
-  onPreferences?: () => void
+  /**
+   * The app's Settings, a destination of the navigator behind its own
+   * Settings button (the iOS app); without it, `preferences` sits in the
+   * footer instead.
+   */
+  settings?: ReactNode
   preferences?: ReactNode
   onAgentDetails?: (agentId: string) => void
   renderAgentIcon?: (agent: WorkspaceAgent) => ReactNode
@@ -272,7 +281,7 @@ export function MobileNavigator({
   onRemoveOpenSession,
   onNewAgent,
   onManageAgents,
-  onPreferences,
+  settings,
   preferences,
   onAgentDetails,
   renderAgentIcon,
@@ -459,14 +468,50 @@ export function MobileNavigator({
                 {copy.manageAgents}
               </Button>
             ) : null}
-            {onPreferences ? (
-              <Button variant="ghost" onClick={onPreferences}>
+            {settings ? (
+              <Button
+                variant="ghost"
+                onClick={() => onStateChange({ type: "OPEN_SETTINGS" })}
+              >
                 <SlidersHorizontal data-icon="inline-start" />
                 {copy.preferences}
               </Button>
-            ) : null}
-            {preferences}
+            ) : (
+              preferences
+            )}
           </footer>
+        </>
+      ) : state.view === "settings" ? (
+        <>
+          <header className={styles.header}>
+            <Button
+              variant="ghost"
+              className={styles.backButton}
+              type="button"
+              aria-label={copy.backToAgents}
+              onClick={() => onStateChange({ type: "BACK_TO_AGENTS" })}
+            >
+              <ArrowLeft aria-hidden="true" />
+              <span>{copy.agents}</span>
+            </Button>
+            <Button
+              variant="ghost"
+              className={styles.iconButton}
+              type="button"
+              aria-label={copy.close}
+              onClick={() => onStateChange({ type: "DISMISS" })}
+            >
+              <X />
+            </Button>
+          </header>
+          <h2
+            className={styles.settingsHeading}
+            tabIndex={-1}
+            data-mobile-navigator-heading
+          >
+            {copy.preferences}
+          </h2>
+          <div className={styles.settings}>{settings}</div>
         </>
       ) : (
         <SessionsView

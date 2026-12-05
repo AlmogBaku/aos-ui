@@ -16,6 +16,8 @@ import {
   X,
 } from "lucide-react"
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -94,6 +96,13 @@ import { AttentionBadge } from "./attention-badge"
 import { agentRowCopy, agentRowLabel } from "./agent-row-label"
 import { attentionLevel, type AttentionLevel } from "@/lib/attention-level"
 import { draftSessionId } from "@/runtime-adapters/draft-agents"
+
+/** The iOS app's Settings, loaded only inside the app. */
+const AppSettings = lazy(() =>
+  import("@/app/app-settings").then(({ AppSettings }) => ({
+    default: AppSettings,
+  }))
+)
 
 export type WorkspaceAgentStatus =
   | "idle"
@@ -1198,9 +1207,6 @@ export function WorkspaceShell({
     { view: "closed" }
   )
   const [activityOpen, setActivityOpen] = useState(false)
-  // The iOS app opens Activity straight on its settings from the navigator.
-  const [activityStartsInSettings, setActivityStartsInSettings] =
-    useState(false)
   const [sessionDialog, setSessionDialog] = useState<SessionDialog | null>(null)
   const [draftDiscard, setDraftDiscard] = useState<{
     agentId: string
@@ -1259,18 +1265,29 @@ export function WorkspaceShell({
   const openActivity = () => {
     dispatchMobileNavigator({ type: "DISMISS" })
     activity?.dismissNotice()
-    setActivityStartsInSettings(false)
     setActivityOpen(true)
   }
   const host = currentHost()
-  const openAppSettings =
-    host.kind === "app" && host.os === "ios"
-      ? () => {
-          dispatchMobileNavigator({ type: "DISMISS" })
-          setActivityStartsInSettings(true)
-          setActivityOpen(true)
-        }
-      : undefined
+  // The iOS app keeps its Settings in the navigator, as a destination.
+  const appSettings =
+    host.kind === "app" && host.os === "ios" ? (
+      <Suspense fallback={null}>
+        <AppSettings
+          locale={locale}
+          dictionary={dictionary}
+          settings={browserSettings}
+          host={host}
+          onManageAgents={
+            onManageAgents
+              ? () => {
+                  dispatchMobileNavigator({ type: "DISMISS" })
+                  onManageAgents()
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+    ) : undefined
   // One bell per layout. Closing Activity returns focus to the one on screen,
   // since the notice that may have opened it is gone by then.
   const headerBellRef = useRef<HTMLButtonElement>(null)
@@ -1969,15 +1986,13 @@ export function WorkspaceShell({
                     }
                   : undefined
               }
-              onPreferences={openAppSettings}
+              settings={appSettings}
               preferences={
-                openAppSettings ? undefined : (
-                  <WorkspacePreferences
-                    locale={locale}
-                    dictionary={dictionary}
-                    commandsHost
-                  />
-                )
+                <WorkspacePreferences
+                  locale={locale}
+                  dictionary={dictionary}
+                  commandsHost
+                />
               }
               renderAgentIcon={(agent) => (
                 <WorkspaceAgentTile agent={agent} size={32} />
@@ -2096,12 +2111,10 @@ export function WorkspaceShell({
             returnFocusRef={desktopLayout ? railBellRef : headerBellRef}
           >
             <ActivityPanel
-              key={activityStartsInSettings ? "settings" : "inbox"}
               activity={activity}
               locale={locale}
               dictionary={dictionary}
               settings={browserSettings}
-              startInSettings={activityStartsInSettings}
               onOpened={() => setActivityOpen(false)}
             />
           </FocusDrawer>
