@@ -10,6 +10,55 @@
   box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 var(--background);
 }
 
+/* A page with a back button sits on a stack: a back swipe drags it off
+   toward the inline end and the page it goes back to shows beneath, set
+   back toward the start edge and coming forward as the swipe goes. */
+.pageStack {
+  position: relative;
+  display: flex;
+  min-block-size: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.page,
+.underPage {
+  display: flex;
+  min-block-size: 0;
+  flex: 1;
+  flex-direction: column;
+  background: var(--background);
+}
+
+.page {
+  position: relative;
+  z-index: 1;
+}
+
+/* Physical, as the drag is: the page's leading edge casts the shadow. */
+.pageStack[data-back-swiping] > .page {
+  box-shadow:
+    -1px 0 0 var(--border),
+    -12px 0 32px rgb(0 0 0 / 0.12);
+}
+
+[dir="rtl"] .pageStack[data-back-swiping] > .page {
+  box-shadow:
+    1px 0 0 var(--border),
+    12px 0 32px rgb(0 0 0 / 0.12);
+}
+
+.underPage {
+  position: absolute;
+  inset: 0;
+  transform: translateX(-30%);
+}
+
+[dir="rtl"] .underPage {
+  transform: translateX(30%);
+}
+
 .header {
   display: flex;
   min-block-size: 3.5rem;
@@ -60,6 +109,19 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--background);
+}
+
+/* The Agent search with New Agent's + beside it, as in a Session list. */
+.searchRow {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0.5rem;
+}
+
+.searchRow > .searchField {
+  flex: 1;
+  margin: 0;
 }
 
 .searchField:focus-within {
@@ -222,7 +284,7 @@ nav.list {
   padding-block-end: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
 
-/* The footer's own rows (New Agent, Manage Agents, Preferences) read as a
+/* The footer's own rows (Manage Agents or Settings, Preferences) read as a
    list; the preference controls nested beside them keep their own layout. */
 .footer > button {
   min-block-size: 2.75rem;

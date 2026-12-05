@@ -1173,6 +1173,29 @@
   box-shadow: none;
 }
 
+/* A sideways iPhone has the sensor housing on one side and the rounded
+   corners on both: the page keeps clear of them by the left and right
+   safe-area insets, which are 0 upright. The insets are physical, so these
+   rules are too. The header's own inset padding gives way to the shell's. */
+:global(:root[data-app="ios"]) .shell {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+:global(:root[data-app="ios"]) .mobileHeader {
+  padding-left: 0.375rem;
+  padding-right: 0.375rem;
+}
+
+/* A drawer is placed against the shell's outer edge, under the inset. */
+:global(:root[data-app="ios"]) .drawer[data-swipe-direction="left"] {
+  padding-left: calc(var(--drawer-bleed) + env(safe-area-inset-left, 0px));
+}
+
+:global(:root[data-app="ios"]) .drawer[data-swipe-direction="right"] {
+  padding-right: calc(var(--drawer-bleed) + env(safe-area-inset-right, 0px));
+}
+
 /* A phone's navigation bar is 44 points and sits close under the status bar;
    the web's taller band reads as a gap above it. */
 :global(:root[data-app="ios"]) .mobileHeader {
