@@ -7,11 +7,13 @@ import type { AppHost } from "@/host"
 import { setPreferredLocale } from "@/lib/i18n/client"
 import type { Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
+import type { TailnetState } from "@/runtime-adapters/contracts"
 
 import {
   AppNotificationSettings,
   type SettingsGroup,
 } from "./app-notification-settings"
+import { GatewayTailnetRow } from "./gateway-tailnet-row"
 import { ServerAddressSettings } from "./server-address-settings"
 
 type Theme = "light" | "system" | "dark"
@@ -31,12 +33,15 @@ export function AppSettings({
   dictionary,
   settings,
   host,
+  tailnet,
   onManageAgents,
 }: {
   locale: Locale
   dictionary: Dictionary
   settings?: BrowserSettingsView
   host: AppHost
+  /** The gateway's Tailscale node, as the workspace last read it. */
+  tailnet?: TailnetState
   /** Opens the Agent list, where the runtime offers it. */
   onManageAgents?: () => void
 }) {
@@ -58,6 +63,12 @@ export function AppSettings({
               mode={host.mode()}
               login={host.tailscaleAtLaunch.login}
               signOut={host.tailscale.signOut}
+              tailscale={host.tailscale}
+            />
+            <GatewayTailnetRow
+              tailnet={tailnet}
+              origin={origin}
+              dictionary={dictionary}
             />
           </div>
         </Group>

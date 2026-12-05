@@ -55,6 +55,10 @@ services:
     environment:
       AOS_UI_GUEST_WEB_HOST: 0.0.0.0
       AOS_UI_GUEST_WEB_PORT: "4201"
+      # The gateway operator listener's direct port, which the web server
+      # reads the gateway's tailnet address at, every 30 s, adding it to the
+      # operator listener's origins; empty, it reads none.
+      AOS_UI_GATEWAY_TARGET: ${AOS_UI_GATEWAY_TARGET-http://gateway:4100}
       # The operator's and the guest listener's loopback origins, by default.
       AOS_UI_PUBLIC_ORIGIN: &public-origins ${AOS_UI_PUBLIC_ORIGIN:-http://localhost:${AOS_UI_WEB_PUBLISHED_PORT:-3000},http://127.0.0.1:${AOS_UI_WEB_PUBLISHED_PORT:-3000},http://localhost:${AOS_UI_GUEST_PUBLISHED_PORT:-3001},http://127.0.0.1:${AOS_UI_GUEST_PUBLISHED_PORT:-3001}}
     expose:

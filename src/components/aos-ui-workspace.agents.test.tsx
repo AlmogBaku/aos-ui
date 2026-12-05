@@ -2,6 +2,8 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
+import { createAppHost, setHostForTesting } from "@/host/host"
+import { fakeShell, shellStatus } from "@/host/fake-shell.test-helpers"
 import { en } from "@/lib/i18n/dictionaries/en"
 import { he } from "@/lib/i18n/dictionaries/he"
 
@@ -143,6 +145,28 @@ describe("Agent management", () => {
     expect(
       within(main).getByRole("button", { name: "New Agent" })
     ).toBeVisible()
+  })
+
+  // Full mount: the shell's Manage Agents control reaches the host, which
+  // only the workspace consults.
+  it("opens the Mac app's Settings at Agents instead of the dialog", async () => {
+    const shell = fakeShell()
+    setHostForTesting(createAppHost(shell.bridge, shellStatus()))
+    try {
+      const user = userEvent.setup()
+      renderWorkspace(useCatalogRuntime)
+      await screen.findByRole("button", { name: /^Aster,/ })
+      await user.click(screen.getByRole("button", { name: "Manage Agents" }))
+      await waitFor(() =>
+        expect(shell.calls).toContainEqual({
+          command: "settings_open",
+          args: { tab: "agents" },
+        })
+      )
+      expect(screen.queryByRole("dialog", { name: "Manage Agents" })).toBeNull()
+    } finally {
+      setHostForTesting(undefined)
+    }
   })
 
   // Full mount: the empty roster, the Manage Agents dialog's direction and

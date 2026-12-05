@@ -29,6 +29,10 @@ it.each([
         ...entry,
         editable: false,
         muteEditable: false,
+        positionEditable: false,
+        displayNameEditable: false,
+        descriptionEditable: false,
+        archiveEditable: false,
       }))
     )
     renderDialog(workspace, locale, { creatorAvailable: false })
@@ -41,6 +45,7 @@ it.each([
         within(row).getByText(entry.visibility === "visible" ? shown : hidden)
       ).toBeVisible()
       expect(within(row).queryByRole("switch")).toBeNull()
+      expect(within(row).queryByRole("button")).toBeNull()
     }
     expect(screen.queryByText("Agent Creator")).toBeNull()
     const dictionary = locale === "he" ? he : en
@@ -49,6 +54,61 @@ it.each([
     ).toBeNull()
   }
 )
+
+it("archives an Agent alone into the collapsed Archived group, and unarchives it back", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  const update = vi.spyOn(workspace, "updateAgent")
+  renderCatalog(workspace)
+  await user.click(
+    await screen.findByRole("button", { name: "More actions for Aster" })
+  )
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Archive Aster" })
+  )
+
+  expect(update).toHaveBeenCalledExactlyOnceWith("agent-aster", {
+    archived: true,
+  })
+  const toggle = await screen.findByRole("button", { name: "Archived (1)" })
+  expect(toggle).toHaveFocus()
+  expect(toggle).toHaveAttribute("aria-expanded", "false")
+  expect(
+    screen.queryByRole("switch", { name: "Show in workspace: Aster" })
+  ).toBeNull()
+  expect(screen.queryByRole("button", { name: "Unarchive Aster" })).toBeNull()
+
+  await user.click(toggle)
+  await user.click(screen.getByRole("button", { name: "Unarchive Aster" }))
+  expect(update).toHaveBeenLastCalledWith("agent-aster", { archived: false })
+  expect(
+    await screen.findByRole("switch", { name: "Show in workspace: Aster" })
+  ).toBeVisible()
+  expect(screen.queryByRole("button", { name: /^Archived/ })).toBeNull()
+})
+
+it("leaves a row in place and says so when the runtime refuses to archive it", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  vi.spyOn(workspace, "updateAgent").mockRejectedValueOnce(
+    new Error("Rejected")
+  )
+  renderCatalog(workspace)
+  await user.click(
+    await screen.findByRole("button", { name: "More actions for Aster" })
+  )
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Archive Aster" })
+  )
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    en.agentManagement.archiveFailed
+  )
+  expect(
+    screen.getByRole("switch", { name: "Show in workspace: Aster" })
+  ).toBeVisible()
+  expect(screen.queryByRole("button", { name: /^Archived/ })).toBeNull()
+})
 
 it("preserves mutation failure after a successful catalog notification refresh", async () => {
   const user = userEvent.setup()
@@ -337,4 +397,270 @@ it("supports Hebrew switch labels and keyboard toggling, then hands off creation
   await user.click(screen.getByRole("button", { name: "סוכן חדש" }))
   expect(onOpenChange).toHaveBeenCalledWith(false)
   expect(onNewAgent).toHaveBeenCalledOnce()
+})
+
+/** Row names in the order the list shows them. */
+const rowNames = () =>
+  screen
+    .getAllByRole("listitem")
+    .map((row) => row.querySelector("bdi")?.textContent)
+
+it("moves an Agent with the keyboard and stores the new order as each Agent's position", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  const update = vi.spyOn(workspace, "updateAgent")
+  const { onVisibilityChanged } = renderCatalog(workspace)
+  const handle = await screen.findByRole("button", { name: "Reorder Mica" })
+  expect(rowNames()).toEqual([
+    "Aster",
+    "Mica",
+    "Lumen",
+    "Vela",
+    "Nori",
+    "Sable",
+  ])
+
+  handle.focus()
+  await user.keyboard(" ")
+  await user.keyboard("{ArrowUp}")
+  await user.keyboard(" ")
+
+  await waitFor(() => expect(onVisibilityChanged).toHaveBeenCalledOnce())
+  expect(rowNames()).toEqual([
+    "Mica",
+    "Aster",
+    "Lumen",
+    "Vela",
+    "Nori",
+    "Sable",
+  ])
+  // The fixture held no positions, so every Agent is placed by its index.
+  expect(update.mock.calls).toEqual([
+    ["agent-mica", { position: 0 }],
+    ["agent-aster", { position: 1 }],
+    ["agent-lumen", { position: 2 }],
+    ["agent-vela", { position: 3 }],
+    ["agent-nori", { position: 4 }],
+    ["agent-sable", { position: 5 }],
+  ])
+  expect(
+    screen.getByText("Mica dropped at position 1 of 6.")
+  ).toBeInTheDocument()
+})
+
+it("keeps rows in place while visibility changes, and lists hidden Agents last when it opens again", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  const first = renderCatalog(workspace)
+  await user.click(
+    await screen.findByRole("switch", { name: "Show in workspace: Aster" })
+  )
+  await waitFor(() => expect(first.onVisibilityChanged).toHaveBeenCalledOnce())
+  expect(rowNames()).toEqual([
+    "Aster",
+    "Mica",
+    "Lumen",
+    "Vela",
+    "Nori",
+    "Sable",
+  ])
+
+  first.unmount()
+  renderCatalog(workspace)
+  await screen.findByText("Aster")
+  expect(rowNames()).toEqual([
+    "Mica",
+    "Lumen",
+    "Vela",
+    "Nori",
+    "Aster",
+    "Sable",
+  ])
+})
+
+it("puts the rows back and says so when a position write is refused", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  const update = vi
+    .spyOn(workspace, "updateAgent")
+    .mockRejectedValueOnce(new Error("Rejected"))
+  renderCatalog(workspace)
+  const handle = await screen.findByRole("button", { name: "Reorder Lumen" })
+
+  handle.focus()
+  await user.keyboard(" ")
+  await user.keyboard("{ArrowDown}")
+  await user.keyboard(" ")
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    en.agentManagement.reorderFailed
+  )
+  expect(update).toHaveBeenCalledOnce()
+  expect(rowNames()).toEqual([
+    "Aster",
+    "Mica",
+    "Lumen",
+    "Vela",
+    "Nori",
+    "Sable",
+  ])
+})
+
+it("offers no handle on an Agent whose position the runtime cannot store, and leaves its position alone", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  const read = workspace.listAgentCatalog.bind(workspace)
+  vi.spyOn(workspace, "listAgentCatalog").mockImplementation(async () =>
+    (await read()).map((entry) =>
+      entry.summary.id === "agent-mica"
+        ? { ...entry, positionEditable: false }
+        : entry
+    )
+  )
+  const update = vi.spyOn(workspace, "updateAgent")
+  const { onVisibilityChanged } = renderCatalog(workspace)
+  const handle = await screen.findByRole("button", { name: "Reorder Lumen" })
+  expect(screen.queryByRole("button", { name: "Reorder Mica" })).toBeNull()
+
+  handle.focus()
+  await user.keyboard(" ")
+  await user.keyboard("{ArrowUp}")
+  await user.keyboard(" ")
+
+  await waitFor(() => expect(onVisibilityChanged).toHaveBeenCalledOnce())
+  expect(update.mock.calls.map(([agentId]) => agentId)).toEqual([
+    "agent-aster",
+    "agent-lumen",
+    "agent-vela",
+    "agent-nori",
+    "agent-sable",
+  ])
+})
+
+it("puts a lifted Agent back on Escape without closing the dialog or writing", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  const update = vi.spyOn(workspace, "updateAgent")
+  const { onOpenChange } = renderDialog(workspace)
+  const handle = await screen.findByRole("button", { name: "Reorder Aster" })
+
+  handle.focus()
+  await user.keyboard(" ")
+  await user.keyboard("{ArrowDown}{ArrowDown}")
+  expect(rowNames()).toEqual([
+    "Mica",
+    "Lumen",
+    "Aster",
+    "Vela",
+    "Nori",
+    "Sable",
+  ])
+  expect(handle).toHaveFocus()
+  await user.keyboard("{Escape}")
+
+  expect(rowNames()).toEqual([
+    "Aster",
+    "Mica",
+    "Lumen",
+    "Vela",
+    "Nori",
+    "Sable",
+  ])
+  expect(
+    screen.getByText("Reordering cancelled. Aster is back in its place.")
+  ).toBeInTheDocument()
+  expect(onOpenChange).not.toHaveBeenCalled()
+  expect(update).not.toHaveBeenCalled()
+})
+
+it.each([
+  [
+    "a name on Enter",
+    "Rename Mica",
+    "Name: Mica",
+    "  Mica Ledger  {Enter}",
+    { displayName: "Mica Ledger" },
+    "Mica Ledger",
+  ],
+  [
+    "a description on leaving the field",
+    "Edit the description of Mica",
+    "Description: Mica",
+    "  Books and payroll  {Tab}",
+    { description: "Books and payroll" },
+    "Books and payroll",
+  ],
+] as const)(
+  "saves %s, trimmed, in place",
+  async (_, trigger, field, typed, write, shown) => {
+    const user = userEvent.setup()
+    const workspace = new FixtureWorkspace()
+    const update = vi.spyOn(workspace, "updateAgent")
+    const { onVisibilityChanged } = renderCatalog(workspace)
+    await user.click(await screen.findByRole("button", { name: trigger }))
+    await user.clear(screen.getByRole("textbox", { name: field }))
+    await user.keyboard(typed)
+
+    await waitFor(() => expect(onVisibilityChanged).toHaveBeenCalledOnce())
+    expect(update.mock.calls).toEqual([["agent-mica", write]])
+    expect(screen.queryByRole("textbox", { name: field })).toBeNull()
+    expect(await screen.findByText(shown)).toBeInTheDocument()
+  }
+)
+
+it("refuses a blank name without sending it", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  const update = vi.spyOn(workspace, "updateAgent")
+  renderCatalog(workspace)
+  await user.click(await screen.findByRole("button", { name: "Rename Mica" }))
+  await user.clear(screen.getByRole("textbox", { name: "Name: Mica" }))
+  await user.keyboard("   {Enter}")
+
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    en.agentManagement.nameRequired
+  )
+  expect(screen.getByRole("textbox", { name: "Name: Mica" })).toHaveFocus()
+  expect(update).not.toHaveBeenCalled()
+})
+
+it("puts the text back on Escape without closing the dialog or writing", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  const update = vi.spyOn(workspace, "updateAgent")
+  const { onOpenChange } = renderDialog(workspace)
+  const trigger = await screen.findByRole("button", {
+    name: "Edit the description of Mica",
+  })
+  await user.click(trigger)
+  await user.keyboard(" and payroll{Escape}")
+
+  expect(
+    screen.queryByRole("textbox", { name: "Description: Mica" })
+  ).toBeNull()
+  expect(screen.getByText("Accounting and finance")).toBeInTheDocument()
+  expect(
+    screen.getByRole("button", { name: "Edit the description of Mica" })
+  ).toHaveFocus()
+  expect(onOpenChange).not.toHaveBeenCalled()
+  expect(update).not.toHaveBeenCalled()
+})
+
+it("restores the old description and says so when the runtime refuses it", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  vi.spyOn(workspace, "updateAgent").mockRejectedValueOnce(
+    new Error("Rejected")
+  )
+  renderCatalog(workspace)
+  await user.click(
+    await screen.findByRole("button", { name: "Edit the description of Mica" })
+  )
+  await user.keyboard(" and payroll{Enter}")
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    en.agentManagement.descriptionFailed
+  )
+  expect(screen.getByText("Accounting and finance")).toBeInTheDocument()
+  expect(screen.queryByText("Accounting and finance and payroll")).toBeNull()
 })

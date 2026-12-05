@@ -30,6 +30,7 @@ services:
       # On the host network a wildcard bind reaches every host interface, so
       # the bridged shape's acknowledgement does not carry over.
       AOS_UI_WEB_EXPOSURE: ""
+      AOS_UI_GATEWAY_TARGET: ${AOS_UI_GATEWAY_TARGET-http://127.0.0.1:4100}
       AOS_UI_PUBLIC_ORIGIN: &public-origins ${AOS_UI_PUBLIC_ORIGIN:-http://127.0.0.1:4200,http://localhost:4200,http://127.0.0.1:4201,http://localhost:4201}
       AOS_UI_MCP_APP_SANDBOX_ORIGIN: ${AOS_UI_MCP_APP_SANDBOX_ORIGIN:-http://sandbox.localhost:4200}
 

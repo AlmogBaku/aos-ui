@@ -173,6 +173,12 @@ accept connections. The browser reaches only the same-origin `/api/v1` path.
 - A missing Activity, context meter, voice, edit/regenerate, or steering
   control is an explicit OpenCode capability limit, not a connection failure.
 
+## The workspace asks you to add it to your tailnet
+
+The gateway's Tailscale node waits for a sign-in. Choose **Sign in to
+Tailscale**, or run `harness-gw tailscale login` on the gateway's host; see
+[Approve the gateway's Tailscale node](deployment.md#approve-the-gateways-tailscale-node).
+
 ## A capability is missing
 
 Check the [runtime capability matrix](runtime-capabilities.md). AOS shows only capabilities supported by the active adapter and provider. Fixture mode intentionally omits Agent creation; OpenClaw and OpenCode catalogs are read-only; Activity is Hermes-only; Todos are available on Hermes and OpenCode; read state is available on Hermes and on OpenClaw when it advertises `session-unread-ack-contract`. Session rename, pin, archive, delete, and mark unread/read work on every runtime that declares them; a Session menu item the runtime does not declare stays visible, disabled, as "Unavailable for this runtime".

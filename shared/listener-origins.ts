@@ -52,6 +52,13 @@ export const isFramingPageOrigin: (value: string) => boolean =
 /** The setting every origin people open AOS UI at is read from. */
 export const PUBLIC_ORIGIN_SETTING = "AOS_UI_PUBLIC_ORIGIN"
 
+/**
+ * The optional setting naming the gateway operator listener's direct port,
+ * such as `http://127.0.0.1:4100`, which Vite forwards `/api/v1` to and the
+ * web server reads the gateway's tailnet address at.
+ */
+export const GATEWAY_TARGET_SETTING = "AOS_UI_GATEWAY_TARGET"
+
 /** The setting the deployment's one MCP App sandbox origin is read from. */
 export const MCP_APP_SANDBOX_ORIGIN_SETTING = "AOS_UI_MCP_APP_SANDBOX_ORIGIN"
 
@@ -125,12 +132,14 @@ export function listedPublicOrigins(getenv: Getenv): string[] {
 
 /**
  * Every origin people open AOS UI at, from its comma-separated setting, each
- * an exact origin (`isMcpAppPolicyOrigin`). Throws naming the setting.
+ * an exact origin (`isMcpAppPolicyOrigin`). It may be empty only while the
+ * gateway is named, whose tailnet address the operator listener then adds.
+ * Throws naming the setting.
  */
 function readPublicOrigins(getenv: Getenv): string[] {
   const setting = PUBLIC_ORIGIN_SETTING
   const publicOrigins = listedPublicOrigins(getenv)
-  if (publicOrigins.length === 0)
+  if (publicOrigins.length === 0 && !getenv(GATEWAY_TARGET_SETTING)?.trim())
     throw new Error(
       `${setting} must list every origin AOS UI is opened at, operator and guest alike, ${EXAMPLE}`
     )
@@ -254,4 +263,22 @@ export function readDeploymentOrigins(getenv: Getenv): DeploymentOrigins {
       mcpAppSandboxOrigin
     ),
   }
+}
+
+/**
+ * The deployment's origins with the gateway's tailnet `origin` among the
+ * listed pages, checked by the very rules a listed origin is
+ * (`readDeploymentOrigins`), so an origin the settings could not list is
+ * refused the same way. The configured origins all stay. Throws naming why.
+ */
+export function withTailnetOrigin(
+  getenv: Getenv,
+  origin: string
+): DeploymentOrigins {
+  const listed = getenv(PUBLIC_ORIGIN_SETTING) ?? ""
+  return readDeploymentOrigins((name) =>
+    name === PUBLIC_ORIGIN_SETTING
+      ? [listed, origin].filter((value) => value.trim()).join(",")
+      : getenv(name)
+  )
 }

@@ -6,3 +6,4 @@ export {
   useSettingsWorkspace,
   type SettingsConnection,
 } from "./settings-workspace"
+export { useGatewayTailnet } from "./tailnet-watch"

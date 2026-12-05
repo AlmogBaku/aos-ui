@@ -24,9 +24,10 @@ export type WebAppOptions = {
   /**
    * The deployment's origins: every page's, which may frame the sandbox page,
    * the MCP App sandbox origin, and the stable origins' wildcard when it is
-   * set.
+   * set; or a function answering them as they stand now, whose pages may
+   * change while its sandbox and stable origins do not.
    */
-  origins: DeploymentOrigins
+  origins: DeploymentOrigins | (() => DeploymentOrigins)
 }
 
 /**
@@ -153,9 +154,10 @@ async function readOperatorConfig(path: string) {
  */
 export function createWebApp(options: WebAppOptions) {
   const { origins, root } = options
+  const currentOrigins = typeof origins === "function" ? origins : () => origins
   const guest = options.surface === "guest"
   const serveStatic = createStaticHandler({ root })
-  const headers = pageHeaders(options.surface, origins)
+  const headers = pageHeaders(options.surface, currentOrigins())
   const page = (response: Response) => withHeaders(response, headers)
   const sandboxPage = requestedFile(root, MCP_APP_SANDBOX_PATH)
   const sandboxFiles = new Set([
@@ -175,7 +177,7 @@ export function createWebApp(options: WebAppOptions) {
       })
     return json(request, {
       ...config,
-      ...origins,
+      ...currentOrigins(),
       ...(buildId ? { buildId } : {}),
     })
   }
@@ -201,7 +203,7 @@ export function createWebApp(options: WebAppOptions) {
   return async (request: Request): Promise<Response> => {
     const { host, pathname } = new URL(request.url)
     const file = requestedFile(root, pathname)
-    const sandboxed = sandboxAt(origins, host)
+    const sandboxed = sandboxAt(currentOrigins(), host)
     if (sandboxed === "refused") return notFound()
     if (sandboxed !== undefined) return sandbox(request, file, sandboxed)
     if (sandboxFiles.has(file) || namesSandboxFile(pathname))

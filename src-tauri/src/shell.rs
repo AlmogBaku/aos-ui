@@ -16,7 +16,7 @@ use url::Url;
 
 use crate::{
     connect::{self, AddressState, ConnectError, ConnectResult, Fetch, FetchFailure, Host, Mode, Response},
-    connect_proxy::{ConnectProxy, PlainDialer, TailnetDialer},
+    connect_proxy::{ConnectProxy, PlainDialer, Policy, RefuseDialer, Target, TailnetDialer},
     socket::Sockets,
     tailscale::{self, SignIn, Tailnet, TailscaleStatus},
     MAIN_WINDOW, SETTINGS_WINDOW,
@@ -24,6 +24,8 @@ use crate::{
 
 /// The stored address, in the app config directory.
 const ADDRESS_FILE: &str = "deployment-address.json";
+/// The operator's name for the built-in node, in the app config directory.
+const TAILSCALE_FILE: &str = "tailscale-preferences.json";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -74,6 +76,20 @@ pub struct Shell {
     launch: tokio::sync::Mutex<Launch>,
     pub sockets: Sockets,
     pub activity: crate::activity::Activity,
+    probe: ProbeProxy,
+}
+
+/// The gateway probe's own local CONNECT proxy, started on the first probe:
+/// over the tailnet it sends only the peers being probed, on 443, while a
+/// probe runs; every other host is refused. The workspace proxy's policy
+/// (only the stored gateway) is left as it is, and a run whose window has no
+/// proxy can still list its gateways.
+#[derive(Default)]
+struct ProbeProxy {
+    proxy: tokio::sync::OnceCell<ConnectProxy>,
+    policy: Arc<Mutex<Policy>>,
+    /// One probe at a time, so one cannot clear another's peers.
+    one_at_a_time: tokio::sync::Mutex<()>,
 }
 
 impl Default for Shell {
@@ -86,6 +102,7 @@ impl Default for Shell {
             launch: tokio::sync::Mutex::default(),
             sockets: Sockets::default(),
             activity: crate::activity::Activity::default(),
+            probe: ProbeProxy::default(),
         }
     }
 }
@@ -341,10 +358,114 @@ fn start_proxy<R: Runtime>(app: &AppHandle<R>, shell: &Shell) -> Option<String> 
 
 async fn start_node<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let dir = data_dir(app)?;
+    let name = read_node_name(app).name;
     let tailnet = app.state::<Shell>().tailnet.clone();
-    tauri::async_runtime::spawn_blocking(move || tailnet.start(&dir))
+    tauri::async_runtime::spawn_blocking(move || tailnet.start(&dir, &name))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// `TailscaleNodeName` in `src/host/shell-contract.ts`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeName {
+    name: String,
+    default_name: String,
+    custom: bool,
+}
+
+impl NodeName {
+    fn of(stored: Option<String>, default_name: String) -> Self {
+        match stored {
+            Some(name) => Self {
+                name,
+                default_name,
+                custom: true,
+            },
+            None => Self {
+                name: default_name.clone(),
+                default_name,
+                custom: false,
+            },
+        }
+    }
+}
+
+/// `TailscaleNodeNameSet` in `src/host/shell-contract.ts`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeNameSet {
+    #[serde(flatten)]
+    node_name: NodeName,
+    applied: tailscale::NameApplied,
+}
+
+fn read_node_name<R: Runtime>(app: &AppHandle<R>) -> NodeName {
+    let text = config_dir(app)
+        .ok()
+        .and_then(|dir| std::fs::read_to_string(dir.join(TAILSCALE_FILE)).ok());
+    NodeName::of(
+        tailscale::stored_node_name(text.as_deref()),
+        tailscale::device_default_node_name(),
+    )
+}
+
+/// What the operator typed as the node's name: none (blank) is the default;
+/// anything else must be one DNS label.
+fn requested_node_name(name: Option<&str>) -> Result<Option<String>, String> {
+    match name.map(str::trim).filter(|n| !n.is_empty()) {
+        None => Ok(None),
+        Some(n) if tailscale::valid_node_name(n) => Ok(Some(n.to_owned())),
+        Some(_) => Err("a device name is 1 to 63 of a-z, 0-9 and -, not starting or ending with -".into()),
+    }
+}
+
+/// Writes `body` to `path` through a temporary file, readable by this user
+/// only (0600).
+fn write_private(path: &std::path::Path, body: &str) -> Result<(), String> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt, os::unix::fs::PermissionsExt};
+    let temporary = path.with_extension("json.tmp");
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temporary)
+        .map_err(|e| format!("write {}: {e}", temporary.display()))?;
+    std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    file.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
+    std::fs::rename(&temporary, path).map_err(|e| format!("write {}: {e}", path.display()))
+}
+
+/// `tailscale_node_name()`: the built-in node's name on the tailnet, the
+/// default made from the device's host name, and whether the operator set
+/// it.
+#[tauri::command]
+pub async fn tailscale_node_name<R: Runtime>(app: AppHandle<R>) -> Result<NodeName, String> {
+    Ok(read_node_name(&app))
+}
+
+/// `tailscale_set_node_name({ name })`: stores the operator's name for the
+/// built-in node (null or blank: the default) and renames the running node
+/// through its LocalAPI; a node that cannot take it now takes it at the next
+/// start. Never signs the node out.
+#[tauri::command]
+pub async fn tailscale_set_node_name<R: Runtime>(
+    app: AppHandle<R>,
+    shell: State<'_, Shell>,
+    name: Option<String>,
+) -> Result<NodeNameSet, String> {
+    let custom = requested_node_name(name.as_deref())?;
+    let dir = config_dir(&app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create config directory: {e}"))?;
+    write_private(&dir.join(TAILSCALE_FILE), &tailscale::node_name_file_body(custom.as_deref()))?;
+    let node_name = read_node_name(&app);
+    let tailnet = shell.tailnet.clone();
+    let wanted = node_name.name.clone();
+    let applied = tauri::async_runtime::spawn_blocking(move || tailnet.rename(&wanted))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(NodeNameSet { node_name, applied })
 }
 
 /// The stored origin's runtime config: read once at launch (which grants the
@@ -354,10 +475,14 @@ async fn launch_outcome<R: Runtime>(app: &AppHandle<R>, shell: &Shell) -> Launch
     let mut launch = shell.launch.lock().await;
     if !launch.read {
         launch.read = true;
-        launch.outcome = match shell.address_state().stored {
+        let state = shell.address_state();
+        launch.outcome = match state.stored {
             None => None,
             Some(origin) => Some(match NativeFetch::new(shell.proxy_url().as_deref()) {
-                Ok(fetch) => connect::launch(&fetch, &AppHost { app, shell }, &origin).await,
+                Ok(fetch) => match connect::launch(&fetch, &AppHost { app, shell }, &origin).await {
+                    Err(error) => Err(sign_in_failure(shell, error, state.mode).await),
+                    ok => ok,
+                },
                 Err(detail) => Err(ConnectError::new(connect::ConnectErrorCode::ShellError, detail)),
             }),
         };
@@ -432,6 +557,42 @@ async fn node_status(shell: &Shell) -> TailscaleStatus {
         .unwrap_or_else(|_| TailscaleStatus::off())
 }
 
+/// The built-in node's status with its gateways found: once it runs, every
+/// online peer is asked for its health over the tailnet, through the shell's
+/// client and the probe proxy's tailnet dial.
+async fn node_servers(shell: &Shell) -> TailscaleStatus {
+    let status = node_status(shell).await;
+    if status.sign_in != SignIn::Running || status.servers.is_empty() {
+        return status;
+    }
+    let probe = &shell.probe;
+    let _one_at_a_time = probe.one_at_a_time.lock().await;
+    let proxy = probe
+        .proxy
+        .get_or_try_init(|| {
+            let policy = probe.policy.clone();
+            ConnectProxy::start(
+                Arc::new(move || policy.lock().unwrap_or_else(|e| e.into_inner()).clone()),
+                Arc::new(TailnetDialer(shell.tailnet.clone())),
+                Arc::new(RefuseDialer),
+            )
+        })
+        .await;
+    let fetch = match proxy {
+        Ok(proxy) => NativeFetch::new(Some(&proxy.url())),
+        Err(error) => Err(error.to_string()),
+    };
+    let Ok(fetch) = fetch else {
+        // No probe: every node is listed as an ordinary device.
+        return status;
+    };
+    let set = |tailnet: Vec<Target>| *probe.policy.lock().unwrap_or_else(|e| e.into_inner()) = Policy { tailnet };
+    set(status.servers.iter().map(|s| Target::new(&s.name, 443)).collect());
+    let found = tailscale::find_gateways(&fetch, status, tailscale::PROBE_TIMEOUT).await;
+    set(Vec::new());
+    found
+}
+
 #[tauri::command]
 pub async fn connect<R: Runtime>(
     app: AppHandle<R>,
@@ -453,9 +614,21 @@ pub async fn connect<R: Runtime>(
         app: &app,
         shell: &shell,
     };
-    let mut result = connect_and_record(&address, mode, &fetch, &host, &shell.launch).await?;
+    let mut result = match connect_and_record(&address, mode, &fetch, &host, &shell.launch).await {
+        Ok(result) => result,
+        Err(error) => return Err(sign_in_failure(&shell, error, Some(mode)).await),
+    };
     result.proxy_url = shell.proxy_url();
     Ok(result)
+}
+
+/// A failed read in the built-in Tailscale mode, named a sign-in failure when
+/// the node needs a person ([`connect::with_sign_in`]).
+async fn sign_in_failure(shell: &Shell, error: ConnectError, mode: Option<Mode>) -> ConnectError {
+    match mode {
+        Some(mode @ Mode::Tailscale) => connect::with_sign_in(error, mode, node_status(shell).await.sign_in),
+        _ => error,
+    }
 }
 
 /// The connect, and on success its config as the one a reload loads with.
@@ -524,25 +697,30 @@ pub async fn tailscale_start<R: Runtime>(
     shell: State<'_, Shell>,
 ) -> Result<TailscaleStatus, String> {
     start_node(&app).await?;
-    Ok(node_status(&shell).await)
+    Ok(node_servers(&shell).await)
 }
 
 /// `tailscale_status()`: the built-in node's sign-in state, login and the
-/// online nodes of its tailnet, tagged servers first.
+/// online nodes of its tailnet; once it runs, gateways (found by asking each
+/// node) first.
 #[tauri::command]
 pub async fn tailscale_status(shell: State<'_, Shell>) -> Result<TailscaleStatus, String> {
-    Ok(node_status(&shell).await)
+    Ok(node_servers(&shell).await)
 }
 
-/// `tailscale_device_servers()`: on macOS, the servers on the tailnet of the
-/// device's own Tailscale app. iOS has no way to ask it.
+/// `tailscale_device_servers()`: on macOS, the online nodes on the tailnet of
+/// the device's own Tailscale app, gateways first. They are asked over the
+/// system network, which that app routes to the tailnet. iOS has no way to
+/// ask it.
 #[tauri::command]
 pub async fn tailscale_device_servers() -> Result<TailscaleStatus, String> {
     #[cfg(target_os = "macos")]
     {
-        tauri::async_runtime::spawn_blocking(tailscale::device_servers)
+        let status = tauri::async_runtime::spawn_blocking(tailscale::device_servers)
             .await
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())??;
+        let fetch = NativeFetch::new(None)?;
+        Ok(tailscale::find_gateways(&fetch, status, tailscale::PROBE_TIMEOUT).await)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -550,9 +728,10 @@ pub async fn tailscale_device_servers() -> Result<TailscaleStatus, String> {
     }
 }
 
-/// `tailscale_sign_out()`: signs the built-in node out, stops it and deletes
-/// its state. The stored address stays; in the built-in Tailscale mode it
-/// cannot be reached until the node signs in again.
+/// `tailscale_sign_out()`: signs the built-in node out (its key expires at
+/// the coordination server when it can be reached within a few seconds),
+/// stops it and deletes its state. The stored address stays; in the built-in
+/// Tailscale mode it cannot be reached until the node signs in again.
 #[tauri::command]
 pub async fn tailscale_sign_out<R: Runtime>(
     app: AppHandle<R>,
@@ -560,9 +739,12 @@ pub async fn tailscale_sign_out<R: Runtime>(
 ) -> Result<TailscaleStatus, String> {
     let dir = data_dir(&app)?;
     let tailnet = shell.tailnet.clone();
-    tauri::async_runtime::spawn_blocking(move || tailnet.sign_out(&dir))
+    let logged_out = tauri::async_runtime::spawn_blocking(move || tailnet.sign_out(&dir))
         .await
         .map_err(|e| e.to_string())??;
+    if !logged_out {
+        eprintln!("aos-ui shell: Tailscale sign-out: the coordination server did not take the logout; only this device's state was deleted");
+    }
     Ok(TailscaleStatus::off())
 }
 
@@ -645,6 +827,52 @@ mod tests {
             granted["permissions"],
             serde_json::json!([{ "identifier": "http:default", "allow": [{ "url": ORIGIN }], "deny": [] }])
         );
+    }
+
+    #[test]
+    fn a_blank_name_is_the_default_and_anything_else_must_be_a_dns_label() {
+        assert_eq!(requested_node_name(None), Ok(None));
+        assert_eq!(requested_node_name(Some("  ")), Ok(None));
+        assert_eq!(requested_node_name(Some(" dana-mac ")), Ok(Some("dana-mac".into())));
+        assert!(requested_node_name(Some("Dana Mac")).is_err());
+        assert!(requested_node_name(Some("-dana")).is_err());
+    }
+
+    #[test]
+    fn node_names_serialize_as_the_contract_spells_them() {
+        let set = NodeNameSet {
+            node_name: NodeName::of(None, "danas-mbp-aos-app".into()),
+            applied: tailscale::NameApplied::AfterRestart,
+        };
+        assert_eq!(
+            serde_json::to_value(set).unwrap(),
+            serde_json::json!({
+                "name": "danas-mbp-aos-app",
+                "defaultName": "danas-mbp-aos-app",
+                "custom": false,
+                "applied": "after_restart"
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(NodeName::of(Some("dana".into()), "danas-mbp-aos-app".into())).unwrap(),
+            serde_json::json!({ "name": "dana", "defaultName": "danas-mbp-aos-app", "custom": true })
+        );
+        assert_eq!(serde_json::to_value(tailscale::NameApplied::Now).unwrap(), "now");
+    }
+
+    #[test]
+    fn the_preferences_file_is_readable_by_this_user_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("aos-ui-shell-prefs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(TAILSCALE_FILE);
+        write_private(&path, &tailscale::node_name_file_body(Some("dana"))).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            tailscale::stored_node_name(std::fs::read_to_string(&path).ok().as_deref()).as_deref(),
+            Some("dana")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

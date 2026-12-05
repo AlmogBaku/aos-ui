@@ -11,8 +11,6 @@ import { Radio } from "@base-ui/react/radio"
 import { RadioGroup } from "@base-ui/react/radio-group"
 import {
   ChevronDown,
-  Copy,
-  ExternalLink,
   Globe,
   Laptop,
   LoaderCircle,
@@ -46,9 +44,7 @@ import {
   ConnectErrorMessage,
   ServerAddressScreen,
 } from "./server-address-screen"
-
-/** The tag a gateway's Tailscale node carries. */
-const GATEWAY_TAG = "tag:harness-gw"
+import { NodeSignInSteps, useNodeSignIn, Waiting } from "./tailscale-sign-in"
 
 type Copy = Dictionary["nativeApp"]
 
@@ -266,30 +262,6 @@ function OptionRow({
   )
 }
 
-/** A spinner and what is being waited on, announced politely. */
-function Waiting({ children }: { children: string }) {
-  return (
-    <p
-      role="status"
-      className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"
-    >
-      <LoaderCircle
-        aria-hidden
-        className="size-4 flex-none animate-spin motion-reduce:animate-none"
-      />
-      <span>{children}</span>
-    </p>
-  )
-}
-
-/** States while the built-in node is on its way to running. */
-const SIGNING_IN = new Set<TailscaleStatus["signIn"]>([
-  "off",
-  "starting",
-  "needs_login",
-  "needs_approval",
-])
-
 /**
  * "Through Tailscale": starts the app's built-in node, opens its sign-in page
  * in the system browser, follows its state until it runs, then lists its
@@ -310,93 +282,8 @@ function TailscaleSignIn({
   onConnected: (result: ConnectResult) => void
   onBack: () => void
 }) {
-  const signIn = copy.onboarding.signIn
-  const [status, setStatus] = useState<TailscaleStatus>()
-  const [failure, setFailure] = useState<ConnectError>()
-  const [attempt, setAttempt] = useState(0)
-  // Counts reads, so an unchanged answer still schedules the next one.
-  const [reads, setReads] = useState(0)
-  const opened = useRef<string | null>(null)
-
-  useEffect(() => {
-    let active = true
-    host.tailscale.start().then(
-      (next) => {
-        if (active) setStatus(next)
-      },
-      (error: unknown) => {
-        if (active) setFailure(asConnectError(error))
-      }
-    )
-    return () => {
-      active = false
-    }
-  }, [host, attempt])
-
-  // Follow the node until it runs; a failed read is a failed start.
-  useEffect(() => {
-    if (!status || !SIGNING_IN.has(status.signIn)) return
-    let active = true
-    const timer = setTimeout(() => {
-      host.tailscale.status().then(
-        (next) => {
-          if (!active) return
-          setStatus(next)
-          setReads((count) => count + 1)
-        },
-        (error: unknown) => {
-          if (active) setFailure(asConnectError(error))
-        }
-      )
-    }, pollInterval)
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [host, status, reads, pollInterval])
-
-  // The sign-in page opens in the system browser once per link.
-  const signInUrl = status?.signIn === "needs_login" ? status.signInUrl : null
-  useEffect(() => {
-    if (signInUrl && opened.current !== signInUrl) {
-      opened.current = signInUrl
-      host.openExternal(signInUrl)
-    }
-  }, [host, signInUrl])
-
-  const backButton = (
-    <Button variant="ghost" onClick={onBack}>
-      {copy.onboarding.back}
-    </Button>
-  )
-
-  if (failure || status?.signIn === "stopped")
-    return (
-      <NativeScreen locale={locale} title={signIn.failedTitle} focusTitle>
-        <div role="alert" className="mt-3 text-sm leading-6">
-          <p className="text-destructive">{signIn.failedBody}</p>
-          {failure?.detail ? (
-            <p className="mt-1 text-xs text-muted-foreground" dir="auto">
-              {copy.address.details}: {failure.detail}
-            </p>
-          ) : null}
-        </div>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <Button
-            onClick={() => {
-              setStatus(undefined)
-              setFailure(undefined)
-              setAttempt((count) => count + 1)
-            }}
-          >
-            {signIn.retry}
-          </Button>
-          <Button variant="outline" onClick={onBack}>
-            {copy.onboarding.back}
-          </Button>
-        </div>
-      </NativeScreen>
-    )
+  const signIn = useNodeSignIn(host, { pollInterval, openOnce: true })
+  const { status } = signIn
 
   if (status?.signIn === "running")
     return (
@@ -415,73 +302,21 @@ function TailscaleSignIn({
       />
     )
 
-  if (signInUrl)
-    return (
-      <NativeScreen locale={locale} title={signIn.title} focusTitle>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {signIn.body}
-        </p>
-        <SignInLink url={signInUrl} copy={copy} />
-        <Waiting>{signIn.waiting}</Waiting>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            onClick={() => host.openExternal(signInUrl)}
-          >
-            <ExternalLink aria-hidden />
-            {signIn.reopen}
-          </Button>
-          {backButton}
-        </div>
-      </NativeScreen>
-    )
-
-  if (status?.signIn === "needs_approval")
-    return (
-      <NativeScreen locale={locale} title={signIn.approvalTitle} focusTitle>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {signIn.approvalBody}
-        </p>
-        <Waiting>{signIn.approvalWaiting}</Waiting>
-        <div className="mt-5 flex flex-wrap gap-2">{backButton}</div>
-      </NativeScreen>
-    )
-
+  const text = copy.onboarding.signIn
   return (
-    <NativeScreen locale={locale} title={signIn.startingTitle} focusTitle>
-      <Waiting>{signIn.starting}</Waiting>
-      <div className="mt-5 flex flex-wrap gap-2">{backButton}</div>
-    </NativeScreen>
-  )
-}
-
-/** The sign-in link, for opening it on another device. */
-function SignInLink({ url, copy }: { url: string; copy: Copy }) {
-  const signIn = copy.onboarding.signIn
-  const [copied, setCopied] = useState(false)
-  return (
-    <div className="mt-4 flex items-center gap-2 rounded-lg border border-border bg-muted/40 py-1 ps-3 pe-1">
-      <code
-        dir="ltr"
-        className="min-w-0 flex-1 truncate text-xs text-muted-foreground select-text"
-      >
-        {url}
-      </code>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={copied ? signIn.copied : signIn.copyLink}
-        title={copied ? signIn.copied : signIn.copyLink}
-        onClick={() => {
-          void navigator.clipboard
-            ?.writeText(url)
-            .then(() => setCopied(true))
-            .catch(() => undefined)
-        }}
-      >
-        <Copy aria-hidden />
-      </Button>
-    </div>
+    <NodeSignInSteps
+      locale={locale}
+      copy={copy}
+      host={host}
+      signIn={signIn}
+      text={text}
+      opened
+      actions={
+        <Button variant={signIn.failure ? "outline" : "ghost"} onClick={onBack}>
+          {copy.onboarding.back}
+        </Button>
+      }
+    />
   )
 }
 
@@ -601,8 +436,9 @@ const gatewayAddress = (name: string) =>
   /^[a-z][a-z0-9+.-]*:\/\//iu.test(name) ? name : `https://${name}`
 
 /**
- * The servers of a tailnet: tagged gateways first, then the other online
- * nodes behind a disclosure, then a typed address. The pick goes through the
+ * The servers of a tailnet: gateways (nodes that answered the shell as
+ * harness-gw) first, then the other online nodes behind a disclosure, then a
+ * typed address. Refresh asks every node again. The pick goes through the
  * shell's `connect` check.
  */
 function ServerPicker({
@@ -636,13 +472,14 @@ function ServerPicker({
   const fieldId = useId()
   const errorId = useId()
   const [servers, setServers] = useState(initial)
-  const gateways = servers.filter((server) => server.tagged)
-  const others = servers.filter((server) => !server.tagged)
+  const gateways = servers.filter((server) => server.gateway)
+  const others = servers.filter((server) => !server.gateway)
   const [pick, setPick] = useState<string | null>(gateways[0]?.name ?? null)
   const [typing, setTyping] = useState(false)
   const [typed, setTyped] = useState("")
   const [othersOpen, setOthersOpen] = useState(false)
   const [checking, setChecking] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<ConnectError>()
 
   const address = pick ? gatewayAddress(pick) : typed.trim()
@@ -725,15 +562,23 @@ function ServerPicker({
             size="icon-sm"
             aria-label={text.refresh}
             title={text.refresh}
-            disabled={checking}
+            disabled={checking || refreshing}
             onClick={() => {
-              void refresh().then(
-                (next) => setServers(next.servers),
-                () => undefined
-              )
+              setRefreshing(true)
+              void refresh()
+                .then(
+                  (next) => setServers(next.servers),
+                  () => undefined
+                )
+                .finally(() => setRefreshing(false))
             }}
           >
-            <RefreshCw aria-hidden />
+            <RefreshCw
+              aria-hidden
+              className={cn(
+                refreshing && "animate-spin motion-reduce:animate-none"
+              )}
+            />
           </Button>
         </div>
         {gateways.length > 0 ? (
@@ -749,9 +594,7 @@ function ServerPicker({
         ) : (
           <div className={cn(LIST, "px-4 py-5 text-center text-sm")}>
             <p className="font-medium">{text.noneTitle}</p>
-            <p className="mt-1 text-muted-foreground">
-              {text.noneBody} <code dir="ltr">{GATEWAY_TAG}</code>.
-            </p>
+            <p className="mt-1 text-muted-foreground">{text.noneBody}</p>
           </div>
         )}
         {error ? (

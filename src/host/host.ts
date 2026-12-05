@@ -19,6 +19,10 @@ import {
   type ShellStatus,
   type ShellUpdateStatus,
   type ShellUpdateEvent,
+  type SettingsTab,
+  type TailscaleNodeName,
+  type TailscaleNodeNameSet,
+  type TailscaleSignIn,
   type TailscaleStatus,
 } from "./shell-contract"
 import { tauriBridge, type ShellBridge } from "./shell-bridge"
@@ -98,6 +102,8 @@ export type AppHost = {
    * Store updates apps.
    */
   readonly updates: AppUpdates | undefined
+  /** The settings window, on macOS only; undefined on iOS. */
+  readonly settingsWindow: AppSettingsWindow | undefined
   /**
    * Saves `data` through the shell's save dialog: true once saved, false when
    * the operator cancelled.
@@ -172,12 +178,21 @@ export type AppTailscale = {
   /** Its state, login and the online servers of its tailnet. */
   status(): Promise<TailscaleStatus>
   /**
+   * Its state alone, without asking the tailnet's servers (the shell's
+   * status read): cheap enough to poll while the workspace is open.
+   */
+  signIn(): Promise<TailscaleSignIn>
+  /**
    * The servers of the device's own Tailscale app; macOS only, undefined on
    * iOS, where the person types the server's name.
    */
   readonly deviceServers: (() => Promise<TailscaleStatus>) | undefined
   /** Signs the built-in node out and deletes its state. */
   signOut(): Promise<TailscaleStatus>
+  /** The built-in node's name on the tailnet, and its default. */
+  nodeName(): Promise<TailscaleNodeName>
+  /** Sets the node's name; null is the default. */
+  setNodeName(name: string | null): Promise<TailscaleNodeNameSet>
 }
 
 export type AppUpdates = {
@@ -191,6 +206,17 @@ export type AppUpdates = {
   install(onEvent: (event: ShellUpdateEvent) => void): Promise<void>
   /** Turns automatic updates on or off; the settings window only. */
   setAutomatic(automatic: boolean): Promise<ShellUpdateStatus>
+}
+
+/** The macOS settings window, which iOS does not have. */
+export type AppSettingsWindow = {
+  /**
+   * From the workspace window: opens the settings window at `tab`, or brings
+   * the open one forward and moves it there.
+   */
+  open(tab: SettingsTab): Promise<void>
+  /** From the settings window: closes it. */
+  close(): Promise<void>
 }
 
 const browserHost: BrowserHost = {
@@ -247,6 +273,7 @@ const CONNECT_ERROR_CODES = new Set<ConnectErrorCode>([
   "shell_error",
   "no_identity",
   "not_operator",
+  "tailscale_sign_in",
 ])
 
 /**
@@ -314,6 +341,8 @@ export function createAppHost(
         bridge.invoke<TailscaleStatus>(SHELL_COMMANDS.tailscaleStart),
       status: () =>
         bridge.invoke<TailscaleStatus>(SHELL_COMMANDS.tailscaleStatus),
+      signIn: async () =>
+        (await bridge.invoke<ShellStatus>(SHELL_COMMANDS.status)).signIn,
       deviceServers:
         status.os === "macos"
           ? () =>
@@ -323,6 +352,13 @@ export function createAppHost(
           : undefined,
       signOut: () =>
         bridge.invoke<TailscaleStatus>(SHELL_COMMANDS.tailscaleSignOut),
+      nodeName: () =>
+        bridge.invoke<TailscaleNodeName>(SHELL_COMMANDS.tailscaleNodeName),
+      setNodeName: (name) =>
+        bridge.invoke<TailscaleNodeNameSet>(
+          SHELL_COMMANDS.tailscaleSetNodeName,
+          { name }
+        ),
     },
     launch: () => launch,
     async connect(address, connectionMode) {
@@ -387,6 +423,14 @@ export function createAppHost(
                 SHELL_COMMANDS.updateSetAutomatic,
                 { automatic }
               ),
+          }
+        : undefined,
+    settingsWindow:
+      status.os === "macos"
+        ? {
+            open: (tab) =>
+              bridge.invoke<void>(SHELL_COMMANDS.settingsOpen, { tab }),
+            close: () => bridge.invoke<void>(SHELL_COMMANDS.settingsClose),
           }
         : undefined,
     async saveFile(data, name) {

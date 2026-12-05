@@ -83,6 +83,7 @@ import {
 import { createGatewayClient } from "./gateway-client"
 import { createSideQuestions } from "./side-question"
 import { useConnectionOutage, useSessionNotice } from "./use-connection-outage"
+import { onConnectionReady, useTailnetState } from "./tailnet-watch"
 
 /**
  * The operator surface over one ACP connection to the gateway. The connection
@@ -183,6 +184,16 @@ function ReadyAosRuntimeProvider({
     }
   }, [connection])
   const connectionStatus = useConnectionOutage(connection)
+  // The gateway's Tailscale node, read as the connection comes up and back.
+  const readTailnet = useCallback(
+    (signal: AbortSignal) => rest.tailscale(signal),
+    [rest]
+  )
+  const tailnetReady = useCallback(
+    (listener: () => void) => onConnectionReady(connection, listener),
+    [connection]
+  )
+  const tailnet = useTailnetState(readTailnet, tailnetReady)
   const [wireMismatch, setWireMismatch] = useState<OlderSide>()
   useEffect(
     () =>
@@ -704,6 +715,7 @@ function ReadyAosRuntimeProvider({
     push,
     connectionStatus,
     sessionStatus,
+    ...(tailnet ? { tailnet } : {}),
   })
 }
 

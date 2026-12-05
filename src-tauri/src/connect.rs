@@ -22,7 +22,7 @@ use std::future::Future;
 use serde::Serialize;
 use url::Url;
 
-use crate::{address, connect_proxy::Policy};
+use crate::{address, connect_proxy::Policy, tailscale::SignIn};
 
 /// `/runtime-config.json`, served by the aos-ui web server on the deployment.
 pub const RUNTIME_CONFIG_PATH: &str = "/runtime-config.json";
@@ -52,6 +52,10 @@ pub enum ConnectErrorCode {
     NoIdentity,
     /// The gateway answered 403: the login is not an operator.
     NotOperator,
+    /// The built-in Tailscale node needs a person: it was signed out (for
+    /// instance, removed from the tailnet or its key expired) or waits for
+    /// approval, so no tailnet dial is made.
+    TailscaleSignIn,
 }
 
 /// `ConnectionMode` in `src/host/shell-contract.ts`: how the app reaches the
@@ -296,6 +300,19 @@ pub fn sandbox_port(origin: &str, runtime_config: &str) -> Option<u16> {
 /// is created). A stored plain or device mode gets no proxy.
 pub fn main_window_proxied(stored_mode: Option<Mode>) -> bool {
     matches!(stored_mode, None | Some(Mode::Tailscale))
+}
+
+/// A read that could not reach the deployment in the built-in Tailscale mode
+/// while the node needs a person (sign-in or approval) failed for that
+/// reason: the proxy refuses every tailnet dial then. Anything else is left
+/// as it is.
+pub fn with_sign_in(error: ConnectError, mode: Mode, sign_in: SignIn) -> ConnectError {
+    match (error.code, mode, sign_in) {
+        (ConnectErrorCode::Unreachable, Mode::Tailscale, SignIn::NeedsLogin | SignIn::NeedsApproval) => {
+            ConnectError::new(ConnectErrorCode::TailscaleSignIn, error.detail)
+        }
+        _ => error,
+    }
 }
 
 /// The two validation reads, in order. Returns the runtime config text.
@@ -546,16 +563,22 @@ pub(crate) mod fakes {
         }
     }
 
-    /// Answers by full URL; anything unlisted is unreachable. Records calls.
+    /// Answers by full URL; anything unlisted is unreachable, and a URL
+    /// given to [`FakeFetch::hang`] never answers. Records calls.
     #[derive(Default)]
     pub(crate) struct FakeFetch {
         answers: HashMap<String, Result<Response, FetchFailure>>,
+        hanging: Vec<String>,
         calls: Mutex<Vec<String>>,
     }
 
     impl FakeFetch {
         pub(crate) fn with(mut self, url: &str, answer: Result<Response, FetchFailure>) -> Self {
             self.answers.insert(url.into(), answer);
+            self
+        }
+        pub(crate) fn hang(mut self, url: &str) -> Self {
+            self.hanging.push(url.into());
             self
         }
         pub(crate) fn healthy() -> Self {
@@ -575,12 +598,18 @@ pub(crate) mod fakes {
             _limit: usize,
         ) -> impl Future<Output = Result<Response, FetchFailure>> + Send {
             self.calls.lock().unwrap().push(url.to_string());
+            let hangs = self.hanging.iter().any(|h| h == url.as_str());
             let answer = self
                 .answers
                 .get(url.as_str())
                 .cloned()
                 .unwrap_or_else(|| Err(FetchFailure::Unreachable("no route".into())));
-            std::future::ready(answer)
+            async move {
+                if hangs {
+                    std::future::pending::<()>().await;
+                }
+                answer
+            }
         }
     }
 
@@ -976,6 +1005,26 @@ mod tests {
     }
 
     #[test]
+    fn an_unreachable_deployment_is_a_sign_in_only_when_the_built_in_node_needs_a_person() {
+        let unreachable = || ConnectError::new(ConnectErrorCode::Unreachable, "could not connect");
+        for sign_in in [SignIn::NeedsLogin, SignIn::NeedsApproval] {
+            assert_eq!(
+                with_sign_in(unreachable(), Mode::Tailscale, sign_in),
+                ConnectError::new(ConnectErrorCode::TailscaleSignIn, "could not connect")
+            );
+        }
+        // A running or starting node, another mode, or another failure stays.
+        for sign_in in [SignIn::Running, SignIn::Starting, SignIn::Off, SignIn::Stopped] {
+            assert_eq!(with_sign_in(unreachable(), Mode::Tailscale, sign_in), unreachable());
+        }
+        for mode in [Mode::Device, Mode::Address] {
+            assert_eq!(with_sign_in(unreachable(), mode, SignIn::NeedsLogin), unreachable());
+        }
+        let wrong_host = ConnectError::new(ConnectErrorCode::WrongHost, "gateway: HTTP 421");
+        assert_eq!(with_sign_in(wrong_host.clone(), Mode::Tailscale, SignIn::NeedsLogin), wrong_host);
+    }
+
+    #[test]
     fn error_codes_serialize_as_the_contract_spells_them() {
         let codes = [
             (ConnectErrorCode::InvalidAddress, "invalid_address"),
@@ -988,6 +1037,7 @@ mod tests {
             (ConnectErrorCode::ShellError, "shell_error"),
             (ConnectErrorCode::NoIdentity, "no_identity"),
             (ConnectErrorCode::NotOperator, "not_operator"),
+            (ConnectErrorCode::TailscaleSignIn, "tailscale_sign_in"),
         ];
         for (code, text) in codes {
             assert_eq!(serde_json::to_value(code).unwrap(), serde_json::json!(text));

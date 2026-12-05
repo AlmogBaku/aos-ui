@@ -258,14 +258,74 @@ run whose window has no proxy answers `restart_required`.
 The built-in node keeps its state (its keys) in `tailscale/` under the app
 data directory, a directory only this user can enter, its files `0600`. On
 first start it asks for a sign-in; the shell reports the sign-in URL, the
-state, the login once signed in, and the online nodes of the tailnet, servers
-tagged `tag:harness-gw` first. Sign out logs the node out, stops it and
-deletes its state; the stored address stays.
+state, the login once signed in, and the online nodes of the tailnet,
+Harness Gateways first. Sign out logs the node out through its local API
+(as `tailscale logout` does), which expires its key at the coordination
+server, then stops it and deletes its state; the stored address stays. The
+logout is waited for about 5 seconds, so a sign-out without a network still
+completes on the device. Logging out does not delete the device from the
+tailnet: it stays in the admin console's Machines list, logged out, until a
+tailnet admin removes it.
+
+When the node is signed out from elsewhere (an admin removes the device in
+the admin console, or its key expires), it falls to `needs_login` and the
+proxy refuses every tailnet dial. tsnet asks for a sign-in URL only when it
+starts, so once per such episode the shell's status read asks the node's
+local API for one (`POST /localapi/v0/login-interactive`, as `tailscale
+login` does). A launch or connect that fails for this reason reports
+`tailscale_sign_in` instead of `unreachable`, and the app shows **Sign in to
+Tailscale again**: the sign-in button (or the approval wait), then, once the
+node runs, it connects the stored address again, with no change of address.
+While the workspace is open in this mode the app reads the node's state every
+15 seconds (the shell status, which asks no server) and shows the same
+screen over the window, reloading the page once signed in. In any mode, after
+60 seconds of reconnecting the workspace notice says the app still cannot
+reach the server and offers **Server settings** (the macOS Settings window's
+Server tab, or the iOS Settings).
+
+The node's name on the tailnet is the device name the person set, made into
+one DNS label by the gateway's rule with `-aos-app` at the end: apostrophes
+dropped, first label, lowercased, every character outside `[a-z0-9-]` a `-`,
+cut to fit 63 characters, no `-` at either end. On macOS that name is the
+Computer Name (System Settings › General › About), so `Dana’s MacBook Pro`
+becomes `danas-macbook-pro-aos-app`; when it is empty or leaves nothing, the
+host name is used, then `aos-app`. On iOS it is `UIDevice.name`, which gives
+the person's device name only with Apple's
+`com.apple.developer.device-information.user-assigned-device-name`
+entitlement, requested from Apple; until the app has it, iOS answers the model
+name and an iPhone is `iphone-aos-app`. **Device name
+on Tailscale** in Settings → **Server**, shown only in the `tailscale` mode,
+sets another name: one DNS label (1 to 63 of `a-z`, `0-9` and `-`, no `-` at
+either end); empty, or **Use default**, returns to the default. The shell
+stores it with the app's other preferences (`tailscale-preferences.json` in
+the app config directory, `0600`), names the node with it at every start,
+and renames a running node at once through its local API (`PATCH
+/localapi/v0/prefs` with `Hostname`, as `tailscale set --hostname` does),
+which reports it to the coordination server; it never signs the node out to
+rename it. When the running node cannot take the name, Settings says it
+applies after the app restarts. A name a tailnet admin set in the admin
+console is kept by Tailscale over the device's own.
+
+The app finds gateways by asking each device; a gateway's node needs no tag.
+For every online node the shell sends `GET https://<node's MagicDNS
+name>/api/v1/healthz`, all at once, each with about 2 seconds to answer
+(`src-tauri/src/tailscale.rs`, `find_gateways`). A node that answers `200`
+with a JSON object whose `service` is `harness-gw` is a gateway; one that
+refuses, times out, has no HTTPS certificate, or answers anything else is an
+ordinary device and is listed under the other devices. Through the built-in
+node the probe uses the shell's own client and the node's tailnet dial,
+through a second local proxy that sends only the nodes being probed, on port
+443, and only while the probe runs, and refuses every other host; the
+workspace proxy's policy is unchanged. Through the device's own connection
+the probe goes over the system network, which the Tailscale app routes. The
+list shows its loading state while the probe runs, and refresh asks every
+node again.
 
 The device has its own Tailscale connection when one of its addresses is in
 `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. On macOS the shell lists that
-tailnet's servers through the Tailscale app's local API, found the way the
-`tailscale` command finds it; on iOS the person types the server's name.
+tailnet's online nodes through the Tailscale app's local API, found the way
+the `tailscale` command finds it, and probes them as above; on iOS the person
+types the server's name.
 
 1. On first launch the app shows onboarding. In the `address` mode the
    operator enters the `https://` address they open AOS at in a browser.
@@ -300,14 +360,22 @@ out first. Each asks once more before it acts.
 
 On macOS, **Settings…** opens a window with four toolbar tabs: **General**
 (appearance, language, **Updates**, and the app's version), **Server** (the
-deployment, how the app reaches it, **Change address**, **Sign out of
-Tailscale**), **Agents** (which Agents show in the workspace and which may
+deployment, how the app reaches it, **Device name on Tailscale**,
+**Change address**, **Sign out of Tailscale**), **Agents** (which Agents show in the workspace and which may
 notify), and **Notifications** (this Mac's switch, what AOS notifies about,
 and **Open System Settings** while the OS blocks it). The Agents tab opens the
 window's own connection to the gateway the first time it is shown, built as
 the workspace's is, and closes it with the window. Notification changes are
 announced to the workspace window, which holds the device's APNs
-registration. On iOS, Settings is a destination of the navigator with the
+registration. The Server tab also shows **Gateway on Tailscale**, the
+gateway's own node as the gateway reports it: on your tailnet at its address,
+starting, **Waiting for sign-in** with **Sign in to Tailscale**, not on a
+tailnet, or failed and why. While that node waits for a sign-in, the
+workspace shows the same notice a browser does, **Add this workspace to
+your tailnet**; in the app, **Sign in to Tailscale** opens the sign-in link in
+the system browser. See
+[Approve the gateway's Tailscale node](deployment.md#approve-the-gateways-tailscale-node).
+On iOS, Settings is a destination of the navigator with the
 same Server and Notifications rows, an Agents row that opens Manage Agents,
 and appearance and language; there is no Updates, since the App Store updates
 the app.
@@ -354,13 +422,20 @@ or, once automatic updates have installed it, **Restart now**.
   `settings` window (`src-tauri/capabilities/settings.json`). `settings`
   holds `allow-shell-status` (read the stored address and Tailscale login),
   `allow-forget-address` (forget it, which restarts the app),
-  `allow-tailscale-sign-out`, `allow-socket-open`, `allow-socket-send` and
+  `allow-tailscale-sign-out`, `allow-tailscale-node-name` and
+  `allow-tailscale-set-node-name` (the node's name on the tailnet),
+  `allow-socket-open`, `allow-socket-send` and
   `allow-socket-close` (its own connection, which `socket_open` dials only to
   the stored host and port), `allow-update-check`, `allow-update-install` and
-  `allow-update-set-automatic` (below), `core:event:allow-emit-to`, with
-  which it tells `main` the chosen theme, language and notification
-  preferences, the notifications plugin's permission read and request, and
-  the opener for the OS's notification settings URL alone. It has no connect,
+  `allow-update-set-automatic` (below), `allow-settings-close` (it closes
+  itself on Esc), `core:event:allow-emit-to`, with which it tells `main` the
+  chosen theme, language and notification preferences,
+  `core:event:allow-listen` and `core:event:allow-unlisten`, with which it
+  hears the tab `main` asked for, the notifications plugin's permission read
+  and request, and the opener for the OS's notification settings URL alone.
+  `main` holds `allow-settings-open`: Manage agents opens the settings window
+  at its Agents tab through `settings_open`, which takes only a tab name the
+  shell checks against the window's four tabs. It has no connect,
   save, deep-link or APNs-token permission and no static http scope: when
   `connect` or the launch grants the stored origin to `main`, the shell
   (`shell.rs`, `settings_window_grant`) adds a second runtime capability that
@@ -371,8 +446,10 @@ or, once automatic updates have installed it, **Restart now**.
   `socket_close` refuse an id another window opened.
 - Links to other sites open in the system browser.
 - The built-in node runs only through `tailscale_start`, `tailscale_status`,
-  `tailscale_device_servers` and `tailscale_sign_out`, which take no
-  arguments. The page sees the node's state, login and server list, never
+  `tailscale_device_servers`, `tailscale_sign_out` and
+  `tailscale_node_name`, which take no arguments, and
+  `tailscale_set_node_name`, which takes only the name, a DNS label the shell
+  checks. The page sees the node's state, login and server list, never
   its keys or its LocalAPI credential.
 - The local HTTP CONNECT proxy listens on `127.0.0.1` only and takes no
   credential. Any process on the device can use it, and through it reach the

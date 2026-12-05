@@ -154,11 +154,22 @@ describe("the app host", () => {
     await mac.tailscale.status()
     await mac.tailscale.deviceServers?.()
     await mac.tailscale.signOut()
+    await mac.tailscale.nodeName()
+    await expect(mac.tailscale.setNodeName("dana-laptop")).resolves.toEqual({
+      name: "dana-laptop",
+      defaultName: "dana-mac-aos-app",
+      custom: true,
+      applied: "now",
+    })
+    await mac.tailscale.setNodeName(null)
     expect(shell.calls.map(({ command, args }) => [command, args])).toEqual([
       ["tailscale_start", undefined],
       ["tailscale_status", undefined],
       ["tailscale_device_servers", undefined],
       ["tailscale_sign_out", undefined],
+      ["tailscale_node_name", undefined],
+      ["tailscale_set_node_name", { name: "dana-laptop" }],
+      ["tailscale_set_node_name", { name: null }],
     ])
     const ios = createAppHost(shell.bridge, shellStatus({ os: "ios" }))
     expect(ios.tailscale.deviceServers).toBeUndefined()
@@ -386,6 +397,23 @@ describe("native links and saves", () => {
 
     expect(
       createAppHost(fakeShell().bridge, shellStatus({ os: "ios" })).updates
+    ).toBeUndefined()
+  })
+
+  it("opens the settings window at a tab and closes it through the shell on macOS, and has none on iOS", async () => {
+    const shell = fakeShell()
+    const host = createAppHost(shell.bridge, shellStatus())
+
+    await host.settingsWindow?.open("agents")
+    await host.settingsWindow?.close()
+    expect(shell.calls).toEqual([
+      { command: "settings_open", args: { tab: "agents" } },
+      { command: "settings_close" },
+    ])
+
+    expect(
+      createAppHost(fakeShell().bridge, shellStatus({ os: "ios" }))
+        .settingsWindow
     ).toBeUndefined()
   })
 

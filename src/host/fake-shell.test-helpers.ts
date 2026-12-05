@@ -12,6 +12,7 @@ import type {
   ShellUpdateStatus,
   ShellUpdateEvent,
   ConnectionMode,
+  TailscaleNodeName,
   TailscaleStatus,
 } from "./shell-contract"
 import {
@@ -82,7 +83,8 @@ export function fakeShell({
     token: "ab".repeat(32),
   },
 }: {
-  status?: ShellStatus
+  /** What `shell_status` answers; a function answers each read afresh. */
+  status?: ShellStatus | (() => ShellStatus)
   agent?: () => AgentApp
   connect?: (address: string, mode: ConnectionMode) => Promise<ConnectResult>
   forget?: () => Promise<"restarting" | "restart_required">
@@ -116,6 +118,11 @@ export function fakeShell({
   }
 } = {}) {
   let isAutomatic = automatic
+  let nodeName: TailscaleNodeName = {
+    name: "dana-mac-aos-app",
+    defaultName: "dana-mac-aos-app",
+    custom: false,
+  }
   const answers = [update, ...checks]
   const updateStatus = (): ShellUpdateStatus => ({
     automatic: isAutomatic,
@@ -182,7 +189,7 @@ export function fakeShell({
       const named = (args ?? {}) as Record<string, unknown>
       switch (command) {
         case SHELL_COMMANDS.status:
-          return status as T
+          return (typeof status === "function" ? status() : status) as T
         case SHELL_COMMANDS.connect:
           return (await connect(
             String(named.address),
@@ -228,6 +235,17 @@ export function fakeShell({
               ? await tailscale(command)
               : tailscale
           ) as T
+        case SHELL_COMMANDS.tailscaleNodeName:
+          return nodeName as T
+        case SHELL_COMMANDS.tailscaleSetNodeName: {
+          const name = (named.name as string | null) || null
+          nodeName = {
+            name: name ?? nodeName.defaultName,
+            defaultName: nodeName.defaultName,
+            custom: name !== null,
+          }
+          return { ...nodeName, applied: "now" } as T
+        }
         case NOTIFICATION_COMMANDS.permission:
           return notifications.granted as T
         case NOTIFICATION_COMMANDS.requestPermission:
@@ -235,6 +253,8 @@ export function fakeShell({
         case NOTIFICATION_COMMANDS.deviceToken:
           return notifications.token as T
         case NOTIFICATION_COMMANDS.tapListenerActive:
+        case SHELL_COMMANDS.settingsOpen:
+        case SHELL_COMMANDS.settingsClose:
           return undefined as T
         case SHELL_COMMANDS.updateInstall: {
           const channel = named.onEvent as {

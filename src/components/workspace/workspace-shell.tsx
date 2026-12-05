@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils"
 import type {
   SessionActionCapabilities,
   SessionPlatform,
+  TailnetState,
 } from "@/runtime-adapters/contracts"
 
 import {
@@ -49,6 +50,7 @@ import {
   type AgentRowMenuHandlers,
 } from "./agent-row-menu"
 import { WorkspacePreferences } from "./workspace-preferences"
+import { TailnetNotice } from "./tailnet-notice"
 import styles from "./workspace-shell.module.css"
 import { currentHost } from "@/host"
 import {
@@ -94,6 +96,7 @@ import { useRestHint } from "./use-rest-hint"
 import { WorkspaceAgentTile } from "./workspace-agent-tile"
 import { AttentionBadge } from "./attention-badge"
 import { agentRowCopy, agentRowLabel } from "./agent-row-label"
+import { OpenAppSettingsContext } from "./workspace-status-notice"
 import { attentionLevel, type AttentionLevel } from "@/lib/attention-level"
 import { draftSessionId } from "@/runtime-adapters/draft-agents"
 
@@ -179,6 +182,8 @@ export type WorkspaceShellProps = {
   agentBuilderAvailable?: boolean
   /** What AOS owes the operator about an Agent the creator just made. */
   creatorNotice?: string
+  /** The gateway's Tailscale node, on an operator surface that reports it. */
+  tailnet?: TailnetState
   /** The selected Agent is an unfinished interview, not a provider Agent. */
   selectedAgentIsDraft?: boolean
   onSelectAgent: (agentId: string) => WorkspaceActionResult
@@ -1157,6 +1162,7 @@ export function WorkspaceShell({
   environmentLabel,
   agentBuilderAvailable = true,
   creatorNotice,
+  tailnet,
   selectedAgentIsDraft = false,
   onSelectAgent,
   onPrepareAgent,
@@ -1277,6 +1283,7 @@ export function WorkspaceShell({
           dictionary={dictionary}
           settings={browserSettings}
           host={host}
+          tailnet={tailnet}
           onManageAgents={
             onManageAgents
               ? () => {
@@ -1288,6 +1295,10 @@ export function WorkspaceShell({
         />
       </Suspense>
     ) : undefined
+  // The status notice's way to the server settings on iOS.
+  const openAppSettings = appSettings
+    ? () => dispatchMobileNavigator({ type: "OPEN_SETTINGS" })
+    : undefined
   // One bell per layout. Closing Activity returns focus to the one on screen,
   // since the notice that may have opened it is gone by then.
   const headerBellRef = useRef<HTMLButtonElement>(null)
@@ -1791,6 +1802,15 @@ export function WorkspaceShell({
               <SystemNotice tone="info" title={creatorNotice} locale={locale} />
             </div>
           ) : null}
+          {tailnet?.state === "needs_login" ? (
+            <div className={cn("px-4 pt-3", styles.conversationNotice)}>
+              <TailnetNotice
+                tailnet={tailnet}
+                locale={locale}
+                dictionary={dictionary}
+              />
+            </div>
+          ) : null}
           {/* The ask persists until answered, so it sits above the conversation
               instead of over the composer. */}
           {!navigationHidden && !modalDrawerOpen ? (
@@ -1813,7 +1833,9 @@ export function WorkspaceShell({
               }
               tabIndex={-1}
             >
-              {children}
+              <OpenAppSettingsContext.Provider value={openAppSettings}>
+                {children}
+              </OpenAppSettingsContext.Provider>
             </div>
           </main>
         </div>

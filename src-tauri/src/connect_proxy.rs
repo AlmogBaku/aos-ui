@@ -9,6 +9,11 @@
 //! address. Every other host goes over the normal network, as it would
 //! without the proxy.
 //!
+//! The gateway probe (`tailscale::find_gateways`) runs its own instance of
+//! this proxy (`shell.rs`, `ProbeProxy`): it sends only the online peers being
+//! probed, on port 443, over the tailnet, only while the probe runs, and
+//! refuses every other host.
+//!
 //! The proxy takes no credential: any process on the device can use it, and
 //! through it reach the gateway host as this device's Tailscale identity.
 //! That is accepted on a personal device (`docs/native-app.md`).
@@ -126,6 +131,16 @@ impl Dialer for PlainDialer {
                 .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timed out"))??;
             Ok(Box::new(stream) as Box<dyn Stream>)
         })
+    }
+}
+
+/// No network: refuses every dial. The gateway probe's proxy routes every
+/// host it was not told to probe here, so it is never an open proxy.
+pub struct RefuseDialer;
+
+impl Dialer for RefuseDialer {
+    fn dial(&self, _host: String, _port: u16) -> Dialing {
+        Box::pin(async { Err(io::Error::new(io::ErrorKind::PermissionDenied, "not a probed peer")) })
     }
 }
 

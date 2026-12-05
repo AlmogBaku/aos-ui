@@ -64,6 +64,11 @@ const SettingsWindow = lazy(() =>
 const AppLinks = lazy(() =>
   import("./native-app").then(({ AppLinks }) => ({ default: AppLinks }))
 )
+const AppSignInWatch = lazy(() =>
+  import("./native-app").then(({ AppSignInWatch }) => ({
+    default: AppSignInWatch,
+  }))
+)
 
 const invalidConfig: RuntimeConfiguration = {
   status: "unavailable",
@@ -343,7 +348,12 @@ function Application() {
       <DocumentLocale locale={locale} />
       <RuntimeErrorBoundary locale={locale}>
         <Suspense fallback={<LoadingWorkspace locale={locale} />}>
-          {inApp ? <AppLinks dictionary={dictionary} /> : null}
+          {inApp ? (
+            <>
+              <AppLinks dictionary={dictionary} />
+              <AppSignInWatch locale={locale} dictionary={dictionary} />
+            </>
+          ) : null}
           <Routes>
             <Route
               path="/en/*"

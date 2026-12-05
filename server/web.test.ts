@@ -3,7 +3,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { MCP_APP_SANDBOX_PATH } from "@harness-gw/sdk/protocol"
 
@@ -12,6 +12,7 @@ import {
   MCP_APP_SANDBOX_SCRIPT_PATH,
   sandboxPageUrl,
 } from "../shared/mcp-app-sandbox"
+import { useFakeClock } from "../test/support/fake-clock"
 import { readWebServerConfig, startWebServer } from "./cli"
 import { createWebApp } from "./web"
 
@@ -416,12 +417,86 @@ describe("web server settings", () => {
   })
 
   it.each([
+    [
+      "adds the gateway's tailnet address to the operator listener alone, after the configured origins",
+      "https://agents.tail1234.ts.net",
+      [
+        "https://agents.example.com",
+        "https://aos.tail1234.ts.net",
+        "https://agents.tail1234.ts.net",
+      ],
+    ],
+    [
+      "ignores a tailnet address the settings could not list, and logs it",
+      "https://mcp-apps.example.com",
+      ["https://agents.example.com", "https://aos.tail1234.ts.net"],
+    ],
+  ])("%s", async (_case, url, operatorPages) => {
+    const clock = useFakeClock()
+    const { root, runtimeConfigFile } = await builtApp()
+    const configured = [
+      "https://agents.example.com",
+      "https://aos.tail1234.ts.net",
+    ]
+    const apps: WebApp[] = []
+    const log = vi.fn()
+    const readJson = vi.fn(async () => ({ state: "running", url }))
+    startWebServer(
+      readWebServerConfig(
+        env({
+          AOS_UI_PUBLIC_ORIGIN: configured.join(","),
+          AOS_UI_MCP_APP_SANDBOX_ORIGIN: "https://mcp-apps.example.com",
+          AOS_UI_GATEWAY_TARGET: "http://gateway:4100",
+          AOS_UI_GUEST_WEB_PORT: "3001",
+          AOS_UI_STATIC_ROOT: root,
+          AOS_UI_RUNTIME_CONFIG_FILE: runtimeConfigFile,
+        })
+      ),
+      ({ fetch }) => {
+        apps.push(fetch)
+        return { stop() {} }
+      },
+      { readJson, log }
+    )
+    await clock.advance(0)
+
+    expect(readJson).toHaveBeenCalledWith(
+      "http://gateway:4100/api/v1/tailscale"
+    )
+    const [operator, guest] = apps
+    const pages = async (app: WebApp) =>
+      (
+        (await (await get(app, "/runtime-config.json")).json()) as {
+          publicOrigins: string[]
+        }
+      ).publicOrigins
+    expect(await pages(operator!)).toEqual(operatorPages)
+    expect(await pages(guest!)).toEqual(configured)
+    const sandbox = await get(
+      operator!,
+      MCP_APP_SANDBOX_PATH,
+      "https://mcp-apps.example.com"
+    )
+    expect(
+      directives(
+        sandbox.headers.get("content-security-policy"),
+        "frame-ancestors"
+      )
+    ).toEqual([`frame-ancestors ${operatorPages.join(" ")}`])
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(url))
+  })
+
+  it.each([
     [{ AOS_UI_WEB_HOST: "0.0.0.0" }, /AOS_UI_WEB_EXPOSURE=private-container/u],
     [
       { AOS_UI_GUEST_WEB_HOST: "::", AOS_UI_GUEST_WEB_PORT: "3001" },
       /AOS_UI_WEB_EXPOSURE=private-container/u,
     ],
     [{ AOS_UI_WEB_HOST: "192.0.2.10" }, /must be 127\.0\.0\.1/u],
+    [
+      { AOS_UI_GATEWAY_TARGET: "http://gateway:4100/api" },
+      /^AOS_UI_GATEWAY_TARGET: .* is not an exact origin/u,
+    ],
     [{ AOS_UI_WEB_PORT: "0" }, /port between/u],
     [{ AOS_UI_PUBLIC_ORIGIN: undefined }, /^AOS_UI_PUBLIC_ORIGIN must list/u],
     [

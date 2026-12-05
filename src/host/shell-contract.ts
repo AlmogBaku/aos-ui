@@ -47,15 +47,20 @@ export type TailnetServer = {
   /** The MagicDNS name, without the trailing dot (`aos.tail1234.ts.net`). */
   name: string
   hostName: string
-  /** Carries `tag:harness-gw`, the tag a gateway's node has. */
-  tagged: boolean
+  /**
+   * A Harness Gateway: it answered the shell's `GET /api/v1/healthz` with
+   * `service: "harness-gw"`. No tag is needed.
+   */
+  gateway: boolean
   os: string
 }
 
 /**
  * `tailscale_start()`, `tailscale_status()`, `tailscale_device_servers()`
  * and `tailscale_sign_out()` answer this. `servers` holds online nodes only:
- * tagged servers first, then the other nodes, each by name.
+ * gateways first, then the other nodes, each by name. The shell finds the
+ * gateways by asking each online node, so a running status takes up to a
+ * couple of seconds.
  */
 export type TailscaleStatus = {
   signIn: TailscaleSignIn
@@ -64,6 +69,31 @@ export type TailscaleStatus = {
   /** The signed-in login (`dana@example.com`). */
   login: string | null
   servers: TailnetServer[]
+}
+
+/**
+ * `tailscale_node_name()` answers this: the built-in node's name on the
+ * tailnet. Unless the operator set one, it is `defaultName`, made from the
+ * device's host name by the gateway's rule with `-aos-app` at the end
+ * (`danas-macbook-pro-aos-app`; `iphone-aos-app` on iOS, which names no
+ * device to apps).
+ */
+export type TailscaleNodeName = {
+  name: string
+  defaultName: string
+  /** The operator set `name`; false while it is `defaultName`. */
+  custom: boolean
+}
+
+/**
+ * `tailscale_set_node_name({ name })` answers this. `now`: the running node
+ * took the name (its LocalAPI prefs edit, reported to the coordination
+ * server at once), or the node is not started and starts with it.
+ * `after_restart`: the running node could not take it; it does when the app
+ * restarts. The shell never signs the node out to rename it.
+ */
+export type TailscaleNodeNameSet = TailscaleNodeName & {
+  applied: "now" | "after_restart"
 }
 
 /** `shell_status`: what the shell knows at launch. */
@@ -136,6 +166,14 @@ export type ConnectErrorCode =
   | "no_identity"
   /** The gateway answered 403: the signed-in login is not an operator. */
   | "not_operator"
+  /**
+   * In the `tailscale` mode, the deployment could not be reached because the
+   * built-in node needs a person: it was signed out (removed from the
+   * tailnet, its key expired; `TailscaleSignIn` `needs_login`) or waits for
+   * approval (`needs_approval`). The UI signs it in again and keeps the
+   * stored address.
+   */
+  | "tailscale_sign_in"
 
 export type ConnectError = {
   code: ConnectErrorCode
@@ -253,11 +291,41 @@ export const SHELL_COMMANDS = {
    */
   tailscaleDeviceServers: "tailscale_device_servers",
   /**
-   * `tailscale_sign_out()`: signs the built-in node out and deletes its
+   * `tailscale_sign_out()`: signs the built-in node out (its key expires at
+   * the coordination server, waited for a few seconds; the device stays in
+   * the tailnet's machine list until an admin removes it) and deletes its
    * state. The stored address stays here; the Settings UI forgets it next.
    */
   tailscaleSignOut: "tailscale_sign_out",
+  /** `tailscale_node_name()`: the built-in node's name on the tailnet. */
+  tailscaleNodeName: "tailscale_node_name",
+  /**
+   * `tailscale_set_node_name({ name })`: stores the operator's name for the
+   * built-in node, one DNS label (1 to 63 of `a-z`, `0-9` and `-`, no `-` at
+   * either end), or null for the default; the shell refuses anything else.
+   */
+  tailscaleSetNodeName: "tailscale_set_node_name",
+  /**
+   * `settings_open({ tab })`, macOS workspace window: opens the settings
+   * window at `tab`, or brings the open one forward and sends it
+   * `SETTINGS_TAB_EVENT`.
+   */
+  settingsOpen: "settings_open",
+  /** `settings_close()`, macOS settings window: closes it. */
+  settingsClose: "settings_close",
 } as const
+
+/** The settings window's tabs, as `settings_open` and its page name them. */
+export const SETTINGS_TABS = [
+  "general",
+  "server",
+  "agents",
+  "notifications",
+] as const
+export type SettingsTab = (typeof SETTINGS_TABS)[number]
+
+/** The shell's event that moves the open settings window to a tab. */
+export const SETTINGS_TAB_EVENT = "aos-settings-tab"
 
 /**
  * The notifications plugin (`tauri-plugin-notifications`, registered in

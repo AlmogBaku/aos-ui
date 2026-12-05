@@ -60,3 +60,26 @@ pub(crate) fn pin_page_scroll<R: Runtime>(app: &AppHandle<R>) {
         }
     });
 }
+
+/// `UIDevice.currentDevice.name`, which UIKit answers on the main thread
+/// only: the name the person gave the device when the app holds Apple's
+/// `com.apple.developer.device-information.user-assigned-device-name`
+/// entitlement, otherwise the model (`iPhone`).
+pub(crate) fn remember_device_name() {
+    // SAFETY: called from the app's setup, on the main thread; both
+    // selectors are UIDevice's and NSString's plain accessors, and the
+    // autorelease pool outlives the copied text.
+    let name = objc2::rc::autoreleasepool(|_| unsafe {
+        let device: *mut AnyObject = msg_send![objc2::class!(UIDevice), currentDevice];
+        if device.is_null() {
+            return None;
+        }
+        let name: *mut AnyObject = msg_send![device, name];
+        if name.is_null() {
+            return None;
+        }
+        let text: *const std::ffi::c_char = msg_send![name, UTF8String];
+        (!text.is_null()).then(|| std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned())
+    });
+    crate::tailscale::remember_device_name(name);
+}

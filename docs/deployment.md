@@ -40,11 +40,11 @@ The `Dockerfile`'s `web` target builds the image: it runs
 and `4201`. Outside a container, `bun run web:serve` runs the same server
 against `AOS_UI_STATIC_ROOT`.
 
-| Listener        | Bind and port                                         | Default            | Runs                                |
-| --------------- | ----------------------------------------------------- | ------------------ | ----------------------------------- |
-| Operator        | `AOS_UI_WEB_HOST`, `AOS_UI_WEB_PORT`                  | `127.0.0.1:3000`   | always                              |
-| Guest           | `AOS_UI_GUEST_WEB_HOST`, `AOS_UI_GUEST_WEB_PORT`      | `127.0.0.1`, unset | only when `AOS_UI_GUEST_WEB_PORT` is set |
-| MCP App sandbox | none of its own: the operator listener answers it     | —                  | always                              |
+| Listener        | Bind and port                                     | Default            | Runs                                     |
+| --------------- | ------------------------------------------------- | ------------------ | ---------------------------------------- |
+| Operator        | `AOS_UI_WEB_HOST`, `AOS_UI_WEB_PORT`              | `127.0.0.1:3000`   | always                                   |
+| Guest           | `AOS_UI_GUEST_WEB_HOST`, `AOS_UI_GUEST_WEB_PORT`  | `127.0.0.1`, unset | only when `AOS_UI_GUEST_WEB_PORT` is set |
+| MCP App sandbox | none of its own: the operator listener answers it | —                  | always                                   |
 
 The operator listener answers the `AOS_UI_MCP_APP_SANDBOX_ORIGIN` host and
 port, and each [stable host](#stable-origins-optional), with the sandbox page
@@ -104,10 +104,12 @@ path:
   its own listener's direct port: the gateway's guest listener alone accepts a
   guest signed URL. Without it the server reads every address through the
   reverse proxy or tailnet in front, so a guest's file hairpins out and back,
-  and a tailnet origin is unreachable from a host that is not on the tailnet:
+  and a tailnet origin is unreachable from a host that is not on the tailnet.
+  The server also learns the gateway's operator `ts.net` origin at these base
+  URLs, so it needs no entry; a guest tailnet origin does:
 
   ```bash
-  AOS_UI_TOOLS_MCP_UPSTREAMS=https://agents.example.com=http://127.0.0.1:4100,https://guests.example.com=http://127.0.0.1:4101,https://aos.tail1234.ts.net=http://127.0.0.1:4100,https://aos.tail1234.ts.net:10000=http://127.0.0.1:4101
+  AOS_UI_TOOLS_MCP_UPSTREAMS=https://agents.example.com=http://127.0.0.1:4100,https://guests.example.com=http://127.0.0.1:4101,https://aos.tail1234.ts.net:10000=http://127.0.0.1:4101
   ```
 
 With `AOS_UI_PUBLIC_ORIGIN` unset, the server refuses all file reads and logs
@@ -197,14 +199,37 @@ for the fields and its
 for the tag, the operator app-capability grant, HTTPS certificates, and the
 `funnel` attribute.
 
+### Approve the gateway's Tailscale node
+
+A node with no auth key, or whose key was refused or expired, waits until
+someone approves (signs in) it once. Either:
+
+- run `harness-gw tailscale login` on the gateway's host (in its container,
+  `docker exec <gateway container> harness-gw tailscale login`). It prints the
+  sign-in link, waits until the node is on the tailnet, and prints its
+  address, such as `https://aos.tail1234.ts.net`;
+  `harness-gw tailscale status` prints the state once; or
+- open the workspace on the direct path: while the node waits, an operator
+  sees **Add this workspace to your tailnet** with **Sign in to
+  Tailscale**, which opens the sign-in link. Guests never see it.
+
+Whoever signs the node in chooses the tailnet it joins. The direct path works
+whatever the node's state. See harness-gw's
+[Approve the node](https://github.com/AlmogBaku/harness-gw/blob/main/docs/tailscale.md#approve-the-node)
+for the states and who may approve.
+
 On the operator tailnet path, Serve vouches for the login: a login with the
 operator app capability, such as `dana@example.com`, is the principal
 `operator:dana@example.com`; a login without it gets 403 (authorization); a
 request with no login, which includes every Funnel request, gets 401
 (authentication). The node serves the operator listener on `443`, the guest
 listener on `10000`, and the MCP App sandbox on `8443`, whose upstream is the
-operator `web`. List the tailnet origins in the web server's settings as
-[Configuration](configuration.md#origins-with-a-tailnet-path) describes.
+operator `web`. You do not list the operator's `ts.net` origin: with
+`AOS_UI_GATEWAY_TARGET` naming the gateway's operator direct port, the web
+server learns it from the gateway every 30 s, and the tools MCP server from
+its upstreams, so renaming the node needs no edit; see
+[Configuration](configuration.md#origins-with-a-tailnet-path). A guest
+listener on the tailnet (`…:10000`) is still listed by hand.
 
 The operator tailnet endpoint trusts the identity headers because it listens
 on loopback inside the gateway's own network namespace. Where the gateway
@@ -241,10 +266,15 @@ The matching settings:
 
 ```bash
 AOS_UI_GUEST_WEB_PORT=3001
-AOS_UI_PUBLIC_ORIGIN=https://aos.tail1234.ts.net,https://agents.example.com,https://guests.example.com
+AOS_UI_GATEWAY_TARGET=http://127.0.0.1:4100
+AOS_UI_PUBLIC_ORIGIN=https://agents.example.com,https://guests.example.com
 AOS_UI_MCP_APP_SANDBOX_ORIGIN=https://mcp-apps.example.com
-AOS_UI_TOOLS_MCP_UPSTREAMS=https://aos.tail1234.ts.net=http://127.0.0.1:4100,https://agents.example.com=http://127.0.0.1:4100,https://guests.example.com=http://127.0.0.1:4101
+AOS_UI_TOOLS_MCP_UPSTREAMS=https://agents.example.com=http://127.0.0.1:4100,https://guests.example.com=http://127.0.0.1:4101
 ```
+
+The web server's operator listener and the tools MCP server add
+`https://aos.tail1234.ts.net` themselves, read from the gateway, while the
+node runs.
 
 and, in the gateway configuration, `publicOrigin: https://agents.example.com`
 for the operator listener (the gateway adds `https://aos.tail1234.ts.net`
@@ -265,10 +295,10 @@ the page origins. Both listeners' views load from it.
 Two settings hold the addresses. The web server refuses to start without
 them, naming each one it rejects:
 
-| Setting | Form | Description |
-| --- | --- | --- |
-| `AOS_UI_PUBLIC_ORIGIN` | Comma-separated exact origins | Every origin people open AOS UI at, operator and guest alike |
-| `AOS_UI_MCP_APP_SANDBOX_ORIGIN` | Single exact origin | The one address every listener's views load from; its host and port differ from every origin in `AOS_UI_PUBLIC_ORIGIN`, it is `https:` when any of them is, and loopback exactly when they are |
+| Setting                         | Form                          | Description                                                                                                                                                                                    |
+| ------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AOS_UI_PUBLIC_ORIGIN`          | Comma-separated exact origins | Every origin people open AOS UI at, operator and guest alike                                                                                                                                   |
+| `AOS_UI_MCP_APP_SANDBOX_ORIGIN` | Single exact origin           | The one address every listener's views load from; its host and port differ from every origin in `AOS_UI_PUBLIC_ORIGIN`, it is `https:` when any of them is, and loopback exactly when they are |
 
 Each value is an [exact origin](configuration.md#exact-origins):
 `https://agents.example.com` is exact; `https://agents.example.com/` is not.

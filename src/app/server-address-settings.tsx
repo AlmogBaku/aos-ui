@@ -1,13 +1,16 @@
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import type { ConnectionMode, ForgetResult } from "@/host"
+import type { AppTailscale, ConnectionMode, ForgetResult } from "@/host"
 import type { Dictionary } from "@/lib/i18n/dictionary"
+
+import { TailscaleNodeNameRow } from "./tailscale-node-name"
 
 /**
  * The deployment address as rows of a settings group, how the app reaches
  * it, and the ways to leave it: **Change address**, and, through the built-in
- * Tailscale node, **Sign out of Tailscale**. Each asks first; then the shell
+ * Tailscale node, its name on the tailnet and **Sign out of Tailscale**.
+ * Each way out asks first; then the shell
  * forgets the address (signing the node out before) and restarts the app,
  * which drops the old grant; the next launch asks how to connect. Where the
  * app cannot restart itself, it says to close and reopen it. Text takes the
@@ -20,6 +23,7 @@ export function ServerAddressSettings({
   mode = null,
   login = null,
   signOut,
+  tailscale,
 }: {
   dictionary: Dictionary
   origin: string
@@ -30,6 +34,8 @@ export function ServerAddressSettings({
   login?: string | null
   /** Signs the built-in Tailscale node out. */
   signOut?: () => Promise<unknown>
+  /** The built-in Tailscale node's name on the tailnet. */
+  tailscale?: Pick<AppTailscale, "nodeName" | "setNodeName">
 }) {
   const copy = dictionary.nativeApp.settings
   const [step, setStep] = useState<
@@ -103,6 +109,9 @@ export function ServerAddressSettings({
             {via}
           </span>
         </div>
+      ) : null}
+      {mode === "tailscale" && tailscale ? (
+        <TailscaleNodeNameRow dictionary={dictionary} tailscale={tailscale} />
       ) : null}
       {asking ? (
         <div className="px-3 py-3">

@@ -538,11 +538,18 @@ export function useWorkspaceNavigation({
     sessions,
   ])
 
+  /**
+   * Re-reads the roster after a write. A runtime with a management catalog is
+   * read through it, which knows what a roster read does not, such as which
+   * Agents are archived; resolves undefined when that read failed, which the
+   * catalog reports as its own error.
+   */
   const refreshAgentCatalog = useCallback(async () => {
+    if (workspace.listAgentCatalog) return reloadCatalog()
     const next = await workspace.refreshAgents()
     setAgents(next)
     return next
-  }, [setAgents, workspace])
+  }, [reloadCatalog, setAgents, workspace])
 
   /** Forgets the open local draft, leaving provider-owned selection alone. */
   const clearLocalDraft = useCallback(() => {
@@ -1583,8 +1590,8 @@ export function useWorkspaceNavigation({
   }
 
   async function refreshAfterVisibilityChange() {
-    const nextAgents = await workspace.refreshAgents()
-    setAgents(nextAgents)
+    const nextAgents = await refreshAgentCatalog()
+    if (!nextAgents) return
     // An interview is never left for a roster change; neither is an Agent
     // that stays.
     if (

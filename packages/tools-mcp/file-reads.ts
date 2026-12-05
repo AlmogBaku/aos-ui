@@ -14,6 +14,11 @@ import {
 
 import { listedPublicOrigins } from "../../shared/listener-origins"
 import {
+  watchTailnetOrigin,
+  type LearnedTailnetOrigin,
+  type TailnetWatchPlatform,
+} from "../../shared/tailnet-origin"
+import {
   refusalReason,
   type FileReadReason,
 } from "../../shared/presentation/file-reads"
@@ -47,6 +52,12 @@ export type FileReadOptions = {
   origins: readonly string[]
   /** The base URL an origin's listener is reached at, when not its own. */
   upstreams?: ReadonlyMap<string, string>
+  /**
+   * The gateway's tailnet origin as it stands now, and the upstream that named
+   * it: one more origin a file address may name, read at that upstream unless
+   * `upstreams` maps it already.
+   */
+  tailnet?: () => LearnedTailnetOrigin | undefined
   limit?: number
   timeoutMs?: number
   concurrency?: number
@@ -237,7 +248,10 @@ export function fileReadSettings(
   if (origins.length === 0)
     return {
       options: { origins, upstreams },
-      note: "The artifact view's file reads are refused: AOS_UI_PUBLIC_ORIGIN is unset.",
+      note:
+        upstreams.size > 0
+          ? "The artifact view's file reads are answered only at the gateway's tailnet address, once learned: AOS_UI_PUBLIC_ORIGIN is unset."
+          : "The artifact view's file reads are refused: AOS_UI_PUBLIC_ORIGIN is unset.",
     }
   const answered = origins.map((origin) => {
     const upstream = upstreams.get(origin)
@@ -247,6 +261,82 @@ export function fileReadSettings(
     options: { origins, upstreams },
     note: `The artifact view's file reads are answered at ${answered.join(", ")}.`,
   }
+}
+
+/** Seams for reading the gateway's tailnet address; production uses defaults. */
+export type TailnetReadOptions = Partial<
+  Pick<TailnetWatchPlatform, "readJson" | "log">
+> & { intervalMs?: number }
+
+/** How long one read of the gateway's Tailscale state may take. */
+const TAILNET_READ_TIMEOUT_MS = 5_000
+
+/**
+ * The platform a tailnet watch runs on here: `fetch` with a timeout,
+ * following no redirect, the global timers, which keep no process alive, and
+ * the console; `read` replaces the read and the log.
+ */
+function tailnetPlatform(read: TailnetReadOptions): TailnetWatchPlatform {
+  return {
+    async readJson(url) {
+      const response = await fetch(url, {
+        headers: { accept: "application/json" },
+        redirect: "manual",
+        signal: AbortSignal.timeout(TAILNET_READ_TIMEOUT_MS),
+      })
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined)
+        throw new Error(`HTTP ${response.status}`)
+      }
+      return response.json()
+    },
+    setTimer(run, ms) {
+      const timer = setTimeout(run, ms)
+      ;(timer as { unref?: () => void }).unref?.()
+      return timer
+    },
+    clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    log: read.log ?? ((message) => console.warn(message)),
+    ...(read.readJson ? { readJson: read.readJson } : {}),
+  }
+}
+
+/**
+ * Learns the gateway's tailnet origin for file reads: reads it at every
+ * distinct upstream, of which only the operator listener's answers, now and
+ * on an interval, and answers it, mapped to the upstream that named it, while
+ * it is an exact origin, as a listed one must be. An origin that is not is
+ * logged and left out. No upstreams, nothing is learned.
+ */
+export function learnTailnetOrigin(
+  upstreams: ReadonlyMap<string, string>,
+  read: TailnetReadOptions = {}
+): (() => LearnedTailnetOrigin | undefined) | undefined {
+  const bases = [...new Set(upstreams.values())]
+  if (bases.length === 0) return undefined
+  const platform = tailnetPlatform(read)
+  const { log } = platform
+  let current: LearnedTailnetOrigin | undefined
+  watchTailnetOrigin({
+    ...platform,
+    ...(read.intervalMs ? { intervalMs: read.intervalMs } : {}),
+    bases,
+    onChange(learned) {
+      current = undefined
+      if (!learned) return
+      if (!isMcpAppPolicyOrigin(learned.origin)) {
+        log(
+          `aos-ui: ignoring the gateway's tailnet address ${learned.origin}: it is not an exact origin`
+        )
+        return
+      }
+      current = learned
+      log(
+        `aos-ui: the artifact view's file reads are also answered at ${learned.origin} (at ${learned.base}), the gateway's tailnet address`
+      )
+    },
+  })
+  return () => current
 }
 
 /** A read of one file address, or of anything else, which is not found. */
@@ -272,6 +362,7 @@ export function fileReader({
   queue = FILE_READ_QUEUE,
   waitMs = FILE_READ_WAIT_MS,
   fetch: fetchFile = fetch,
+  tailnet = () => undefined,
 }: FileReadOptions): FileReader {
   const take = turns(concurrency, queue, waitMs)
   const refuse = (address: URL, reason: FileReadReason) => {
@@ -285,11 +376,19 @@ export function fileReader({
     )
   }
   return async (uri) => {
-    const address = fileAddress(uri.href, origins)
+    const learned = tailnet()
+    const address = fileAddress(
+      uri.href,
+      learned && !origins.includes(learned.origin)
+        ? [...origins, learned.origin]
+        : origins
+    )
     if (!address) throw new ResourceNotFoundError(withoutQuery(uri))
     const giveBack = await take()
     if (!giveBack) throw refuse(address, "unreachable")
-    const upstream = upstreams.get(address.origin)
+    const upstream =
+      upstreams.get(address.origin) ??
+      (address.origin === learned?.origin ? learned.base : undefined)
     const read = await readFile(
       fetchFile,
       upstream

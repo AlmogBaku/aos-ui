@@ -220,6 +220,10 @@ export class FixtureWorkspace implements WorkspaceAdapter {
   readonly #hiddenAgents: Set<string>
   /** Kept for a hidden Agent too, so it holds once the Agent is shown again. */
   readonly #mutedAgents = new Set<string>()
+  /** Archived in memory for the life of the preview. */
+  readonly #archivedAgents = new Set<string>()
+  /** Where the operator placed each Agent, as a provider stores it. */
+  readonly #positions = new Map<string, number>()
   readonly #sessions: SessionMetadata[]
   readonly #todos: Map<string, TodoItem[]>
   readonly #todoListeners = new Map<string, Set<(todos: TodoItem[]) => void>>()
@@ -297,6 +301,9 @@ export class FixtureWorkspace implements WorkspaceAdapter {
           ? ("hidden" as const)
           : (agent.visibility ?? ("visible" as const)),
         ...(this.#mutedAgents.has(agent.id) ? { muted: true as const } : {}),
+        ...(this.#positions.has(agent.id)
+          ? { position: this.#positions.get(agent.id) }
+          : {}),
       }))
     )
   }
@@ -311,13 +318,29 @@ export class FixtureWorkspace implements WorkspaceAdapter {
         editable: managed,
         avatarEditable: managed,
         muteEditable: managed,
+        positionEditable: managed,
+        displayNameEditable: managed,
+        descriptionEditable: managed,
+        archiveEditable: managed,
+        ...(this.#archivedAgents.has(summary.id) ? { archived: true } : {}),
+        ...(summary.position === undefined
+          ? {}
+          : { position: summary.position }),
       }
     })
   }
 
   async updateAgent(
     agentId: string,
-    { visibility, avatar, muted }: AgentUpdate
+    {
+      visibility,
+      avatar,
+      muted,
+      position,
+      displayName,
+      description,
+      archived,
+    }: AgentUpdate
   ) {
     if (agentId === this.agentCreator?.id)
       throw new Error("The creator is managed by the provider")
@@ -325,10 +348,33 @@ export class FixtureWorkspace implements WorkspaceAdapter {
       (agent) => agent.id === agentId && agent.kind === "ready"
     )
     if (!agent) throw new Error("Agent cannot be changed")
+    if (archived !== undefined) {
+      // Archival travels alone, as the gateway takes it.
+      if (
+        [visibility, avatar, muted, position, displayName, description].some(
+          (field) => field !== undefined
+        )
+      )
+        throw new Error("Archival is sent alone")
+      if (archived) this.#archivedAgents.add(agentId)
+      else this.#archivedAgents.delete(agentId)
+      this.#publishCatalog()
+      return
+    }
+    if (position !== undefined && (!Number.isInteger(position) || position < 0))
+      throw new Error("Invalid Agent position")
     if (visibility === "hidden") this.#hiddenAgents.add(agentId)
     else if (visibility === "visible") this.#hiddenAgents.delete(agentId)
     else if (visibility !== undefined)
       throw new Error("Invalid Agent visibility")
+    if (displayName !== undefined && !displayName.trim())
+      throw new Error("An Agent's name cannot be blank")
+    if (position !== undefined) this.#positions.set(agentId, position)
+    if (displayName !== undefined) agent.name = displayName.trim()
+    if (description !== undefined) {
+      if (description.trim()) agent.description = description.trim()
+      else delete agent.description
+    }
     if (avatar === null) delete agent.avatar
     else if (avatar !== undefined) agent.avatar = avatar
     if (muted === true) this.#mutedAgents.add(agentId)

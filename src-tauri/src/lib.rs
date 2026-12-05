@@ -99,6 +99,9 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // Before the launch can start the node, which is named from it.
+            #[cfg(target_os = "ios")]
+            ios::remember_device_name();
             let proxy_url = shell::restore_at_launch(app.handle());
             create_main_window(app.handle(), proxy_url.as_deref())?;
             #[cfg(desktop)]
@@ -127,6 +130,12 @@ pub fn run() {
             shell::tailscale_status,
             shell::tailscale_device_servers,
             shell::tailscale_sign_out,
+            shell::tailscale_node_name,
+            shell::tailscale_set_node_name,
+            #[cfg(desktop)]
+            menu::settings_open,
+            #[cfg(desktop)]
+            menu::settings_close,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the aos-ui shell");

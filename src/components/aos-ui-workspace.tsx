@@ -687,6 +687,18 @@ function WorkspaceContent({
     [capabilities.todos, locale, retryTodos, selectedAgent, todoError, todos]
   )
 
+  // The Mac app manages Agents in its Settings window, as a Mac app keeps
+  // its preferences; the browser and iOS open the dialog.
+  const manageAgents = () => {
+    const host = currentHost()
+    const settingsWindow = host.kind === "app" ? host.settingsWindow : undefined
+    if (settingsWindow)
+      void settingsWindow
+        .open("agents")
+        .catch((reason: unknown) => setActionError(toError(reason)))
+    else setManagementOpen(true)
+  }
+
   // In the app the switch asks the OS, whose alerts arrive through APNs, and
   // the settings window's changes arrive through the shell.
   const [appNotifications] = useState(() => {
@@ -759,6 +771,7 @@ function WorkspaceContent({
         environmentLabel={environmentLabel}
         agentBuilderAvailable={Boolean(agentCreator)}
         creatorNotice={creatorNotice}
+        tailnet={bundle.tailnet}
         selectedAgentIsDraft={selectedAgentIsDraft}
         onSelectAgent={selectAgent}
         onPrepareAgent={bundle.prepareNewSession}
@@ -785,7 +798,7 @@ function WorkspaceContent({
         commands={commands}
         surface={surface}
         onOpenAgentBuilder={openAgentBuilder}
-        onManageAgents={() => setManagementOpen(true)}
+        onManageAgents={manageAgents}
         onConversationObscuredChange={setConversationObscured}
         onActionError={(reason) => setActionError(toError(reason))}
       >

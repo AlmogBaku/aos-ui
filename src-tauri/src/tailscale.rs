@@ -1,10 +1,15 @@
 //! Tailscale in the app: the built-in node (libtailscale, linked by
-//! `build.rs`), what the shell reads from its status, whether the device has
-//! its own Tailscale connection, and on macOS the server list of the device's
-//! Tailscale app.
+//! `build.rs`), what the shell reads from its status, which online peers are
+//! Harness Gateways, whether the device has its own Tailscale connection, and
+//! on macOS the server list of the device's Tailscale app.
+//!
+//! A gateway needs no tag: the app asks each online peer for
+//! `/api/v1/healthz` ([`find_gateways`]), and a peer that answers as
+//! harness-gw is one.
 //!
 //! The node sits behind [`Node`], so everything above the C calls (status,
-//! servers, sign-in state, waiting for the node to run) is tested with a fake.
+//! servers, sign-in state, waiting for the node to run) is tested with a fake,
+//! and the probe is generic over [`Fetch`].
 //! Its state (machine and node keys) lives under the app data directory, in a
 //! directory only this user can enter, its files 0600.
 
@@ -19,15 +24,32 @@ use std::{
 
 use base64::Engine;
 use serde::Serialize;
+use url::Url;
 
-/// The tag a gateway's node carries (harness-gw's Tailscale setup).
-pub const SERVER_TAG: &str = "tag:harness-gw";
+use crate::connect::{Fetch, Response};
+
+/// What the app asks each online peer to learn whether it is a gateway.
+pub const HEALTH_PATH: &str = "/api/v1/healthz";
+/// The `service` a gateway's health answer names.
+pub const GATEWAY_SERVICE: &str = "harness-gw";
+/// How long one peer has to answer the health probe.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// The largest health answer read.
+const HEALTH_LIMIT: usize = 64 * 1024;
 /// The state directory's name under the app data directory.
 pub const STATE_DIR: &str = "tailscale";
-/// The built-in node's host name on the tailnet.
-pub const HOSTNAME: &str = "aos-app";
+/// What every default node name ends with.
+const NAME_SUFFIX: &str = "-aos-app";
+/// The longest DNS label.
+const LABEL_MAX: usize = 63;
+/// The node's name when the device's host name leaves nothing to use.
+pub const FALLBACK_NAME: &str = "aos-app";
 /// How long a tailnet dial waits for a starting node.
 pub const RUNNING_WAIT: Duration = Duration::from_secs(15);
+/// How long one LocalAPI answer may take.
+const LOCAL_API_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a sign-out waits for the coordination server to take the logout.
+const LOGOUT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// `TailscaleSignIn` in `src/host/shell-contract.ts`: the built-in node's
 /// state, from tsnet's `BackendState`.
@@ -52,8 +74,8 @@ pub struct TailnetServer {
     /// The MagicDNS name, without the trailing dot (`aos.tail1234.ts.net`).
     pub name: String,
     pub host_name: String,
-    /// Carries [`SERVER_TAG`].
-    pub tagged: bool,
+    /// Answered the health probe as harness-gw ([`find_gateways`]).
+    pub gateway: bool,
     pub os: String,
 }
 
@@ -66,7 +88,8 @@ pub struct TailscaleStatus {
     pub sign_in_url: Option<String>,
     /// The signed-in login (`dana@example.com`).
     pub login: Option<String>,
-    /// Online nodes: tagged servers first, then the others, each by name.
+    /// Online nodes by name; after [`find_gateways`], gateways first, then
+    /// the others, each by name.
     pub servers: Vec<TailnetServer>,
 }
 
@@ -79,6 +102,159 @@ impl TailscaleStatus {
             servers: Vec::new(),
         }
     }
+}
+
+/// A name made into a node name by the gateway's rule (harness-gw
+/// `defaultNodeName`) with this app's suffix: apostrophes (`'` and `’`)
+/// dropped, so `Dana’s` is `danas`; then the first DNS label, lowercased,
+/// every character outside `[a-z0-9-]` a `-`, cut short so the name with
+/// `-aos-app` fits one DNS label, no `-` at either end. A name that leaves
+/// nothing is `aos-app`.
+pub fn default_node_name(device_name: &str) -> String {
+    let device_name: String = device_name.chars().filter(|c| !matches!(c, '\'' | '\u{2019}')).collect();
+    let first = device_name.split('.').next().unwrap_or("");
+    let label: String = first
+        .chars()
+        .map(|c| match c.to_ascii_lowercase() {
+            c @ ('a'..='z' | '0'..='9' | '-') => c,
+            _ => '-',
+        })
+        .take(LABEL_MAX - NAME_SUFFIX.len())
+        .collect();
+    let label = label.trim_matches('-');
+    if label.is_empty() {
+        FALLBACK_NAME.to_owned()
+    } else {
+        format!("{label}{NAME_SUFFIX}")
+    }
+}
+
+/// Whether `name` is a node name the operator may set: one DNS label, 1 to 63
+/// of `[a-z0-9-]`, no `-` at either end.
+pub fn valid_node_name(name: &str) -> bool {
+    (1..=LABEL_MAX).contains(&name.len())
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The operator's node name in the stored preferences (`{"nodeName": ...}`),
+/// when the text holds a valid one.
+pub fn stored_node_name(text: Option<&str>) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text?).ok()?;
+    let name = value.get("nodeName")?.as_str()?;
+    valid_node_name(name).then(|| name.to_owned())
+}
+
+/// The stored preferences' text for the operator's node name, or none.
+pub fn node_name_file_body(name: Option<&str>) -> String {
+    serde_json::json!({ "nodeName": name }).to_string()
+}
+
+/// The host name a device name is made from: the system host name, except
+/// where the system names no device (`localhost`, as iOS answers apps),
+/// where `fallback` stands in.
+pub fn device_host_name_or(system: &str, fallback: &str) -> String {
+    let first = system.split('.').next().unwrap_or("").trim();
+    if first.is_empty() || first.eq_ignore_ascii_case("localhost") {
+        fallback.to_owned()
+    } else {
+        system.to_owned()
+    }
+}
+
+/// The built-in node's name on the tailnet when the operator set none: the
+/// device name the person gave it (`device_name`; the Mac's Computer Name),
+/// or, when there is none or it leaves nothing, the host name, then
+/// `aos-app` ([`default_node_name`]).
+pub fn default_node_name_from(device_name: Option<&str>, host_name: &str) -> String {
+    device_name
+        .map(default_node_name)
+        .filter(|name| name != FALLBACK_NAME)
+        .unwrap_or_else(|| default_node_name(host_name))
+}
+
+/// This device's default node name ([`default_node_name_from`]).
+pub fn device_default_node_name() -> String {
+    default_node_name_from(device_name().as_deref(), &device_host_name())
+}
+
+/// The device name the person set: on macOS the Computer Name (System
+/// Settings › General › About), from `SCDynamicStoreCopyComputerName`.
+#[cfg(target_os = "macos")]
+pub fn device_name() -> Option<String> {
+    use std::ffi::{c_char, c_void, CStr};
+    type CFStringRef = *const c_void;
+    const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
+    #[link(name = "SystemConfiguration", kind = "framework")]
+    extern "C" {
+        fn SCDynamicStoreCopyComputerName(store: *const c_void, encoding: *mut u32) -> CFStringRef;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFStringGetCString(string: CFStringRef, buffer: *mut c_char, size: isize, encoding: u32) -> u8;
+        fn CFRelease(value: *const c_void);
+    }
+    // SAFETY: a null store asks the system store; the answer is null or a
+    // CFString this function owns and releases. The buffer is writable for
+    // its length and CFStringGetCString NUL-terminates on success.
+    unsafe {
+        let name = SCDynamicStoreCopyComputerName(std::ptr::null(), std::ptr::null_mut());
+        if name.is_null() {
+            return None;
+        }
+        let mut buf = [0 as c_char; 1024];
+        let read = CFStringGetCString(name, buf.as_mut_ptr(), buf.len() as isize, UTF8);
+        CFRelease(name);
+        (read != 0)
+            .then(|| CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
+            .filter(|name| !name.trim().is_empty())
+    }
+}
+
+/// The device name the person set: on iOS `UIDevice.name`, read on the main
+/// thread at launch ([`remember_device_name`]). Without Apple's
+/// user-assigned-device-name entitlement iOS answers the model (`iPhone`).
+#[cfg(target_os = "ios")]
+pub fn device_name() -> Option<String> {
+    DEVICE_NAME.get().cloned().flatten()
+}
+
+#[cfg(target_os = "ios")]
+static DEVICE_NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// Keeps the device name for [`device_name`]; UIKit answers it only on the
+/// main thread, so the shell reads it there at launch.
+#[cfg(target_os = "ios")]
+pub fn remember_device_name(name: Option<String>) {
+    let _ = DEVICE_NAME.set(name.filter(|n| !n.trim().is_empty()));
+}
+
+/// This device's host name (`gethostname`): the Mac's local host name
+/// (`Danas-MacBook-Pro.local`); iOS answers apps no device name, so an
+/// iPhone is `iphone`.
+pub fn device_host_name() -> String {
+    let mut buf = [0u8; 256];
+    // SAFETY: buf is writable for its length; gethostname NUL-terminates
+    // within it on success (the last byte is kept for that below).
+    let system = if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len() - 1) } == 0 {
+        let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        String::from_utf8_lossy(&buf[..end]).into_owned()
+    } else {
+        String::new()
+    };
+    device_host_name_or(&system, if cfg!(target_os = "ios") { "iphone" } else { "mac" })
+}
+
+/// Whether a running node took a new name, or takes it when it next starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameApplied {
+    /// In effect: the running node took it, or the node is not started and
+    /// starts with it.
+    Now,
+    /// The running node could not take it; it does when the app restarts.
+    AfterRestart,
 }
 
 fn sign_in_of(backend_state: &str) -> SignIn {
@@ -128,27 +304,62 @@ pub fn parse_status(json: &str) -> Result<TailscaleStatus, String> {
                     if name.is_empty() {
                         return None;
                     }
-                    let tagged = peer
-                        .get("Tags")
-                        .and_then(|t| t.as_array())
-                        .is_some_and(|tags| tags.iter().any(|t| t.as_str() == Some(SERVER_TAG)));
                     Some(TailnetServer {
                         name,
                         host_name: text(peer, "HostName").unwrap_or_default(),
-                        tagged,
+                        gateway: false,
                         os: text(peer, "OS").unwrap_or_default(),
                     })
                 })
                 .collect()
         })
         .unwrap_or_default();
-    servers.sort_by(|a, b| b.tagged.cmp(&a.tagged).then_with(|| a.name.cmp(&b.name)));
+    servers.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(TailscaleStatus {
         sign_in,
         sign_in_url,
         login,
         servers,
     })
+}
+
+/// Whether a health answer is a gateway's: 200 with a JSON object whose
+/// `service` is [`GATEWAY_SERVICE`].
+pub fn is_gateway_health(response: &Response) -> bool {
+    response.status == 200
+        && serde_json::from_slice::<serde_json::Value>(&response.body)
+            .ok()
+            .and_then(|v| v.get("service").and_then(|s| s.as_str()).map(|s| s == GATEWAY_SERVICE))
+            .unwrap_or(false)
+}
+
+/// Asks `https://<name>/api/v1/healthz`, waiting at most `timeout`. A refusal,
+/// a timeout, a TLS failure (no certificate) or any other answer is no
+/// gateway.
+pub async fn probe_gateway<F: Fetch>(fetch: &F, name: &str, timeout: Duration) -> bool {
+    let Ok(url) = Url::parse(&format!("https://{name}{HEALTH_PATH}")) else {
+        return false;
+    };
+    matches!(
+        tokio::time::timeout(timeout, fetch.get(&url, HEALTH_LIMIT)).await,
+        Ok(Ok(response)) if is_gateway_health(&response)
+    )
+}
+
+/// Probes every listed (online) node at once, each for at most `timeout`,
+/// marks the gateways, and orders them first, each group by name.
+pub async fn find_gateways<F: Fetch>(fetch: &F, mut status: TailscaleStatus, timeout: Duration) -> TailscaleStatus {
+    let answers = futures_util::future::join_all(
+        status.servers.iter().map(|server| probe_gateway(fetch, &server.name, timeout)),
+    )
+    .await;
+    for (server, gateway) in status.servers.iter_mut().zip(answers) {
+        server.gateway = gateway;
+    }
+    status
+        .servers
+        .sort_by(|a, b| b.gateway.cmp(&a.gateway).then_with(|| a.name.cmp(&b.name)));
+    status
 }
 
 /// Whether `ip` is a Tailscale address: `100.64.0.0/10` (CGNAT, which
@@ -233,6 +444,9 @@ pub trait Node: Send + Sync {
 pub struct Tailnet {
     node: Box<dyn Node>,
     state_dir: Mutex<Option<PathBuf>>,
+    /// A fresh sign-in URL was asked for in this episode of `NeedsLogin`
+    /// ([`Self::status`]); cleared once the node leaves it.
+    login_requested: Mutex<bool>,
 }
 
 impl Tailnet {
@@ -240,6 +454,7 @@ impl Tailnet {
         Self {
             node,
             state_dir: Mutex::new(None),
+            login_requested: Mutex::new(false),
         }
     }
 
@@ -247,15 +462,15 @@ impl Tailnet {
         self.state_dir.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Starts the node with its state in `<app data>/tailscale`. Does
-    /// nothing once started.
-    pub fn start(&self, app_data: &Path) -> Result<(), String> {
+    /// Starts the node with its state in `<app data>/tailscale`, named
+    /// `name` on the tailnet. Does nothing once started.
+    pub fn start(&self, app_data: &Path, name: &str) -> Result<(), String> {
         if self.node.started() {
             return Ok(());
         }
         let dir = app_data.join(STATE_DIR);
         create_private_dir(&dir)?;
-        self.node.start(&dir, HOSTNAME)?;
+        self.node.start(&dir, name)?;
         restrict_state(&dir)?;
         *self.dir() = Some(dir);
         Ok(())
@@ -268,13 +483,49 @@ impl Tailnet {
         if let Some(dir) = self.dir().as_deref() {
             let _ = restrict_state(dir);
         }
-        match self.node.status_json().and_then(|json| parse_status(&json)) {
+        let status = match self.node.status_json().and_then(|json| parse_status(&json)) {
             Ok(status) => status,
             Err(_) => TailscaleStatus {
                 sign_in: SignIn::Starting,
                 ..TailscaleStatus::off()
             },
+        };
+        self.ask_for_sign_in_url(&status);
+        status
+    }
+
+    /// tsnet asks the coordination server for a sign-in URL only when it
+    /// starts (`tsnet.Server.start` calls `StartLoginInteractive`), so a node
+    /// that falls to `NeedsLogin` later (removed from the tailnet, its key
+    /// expired) reports no URL. Once per such episode this asks for one, as
+    /// `tailscale login` does (the LocalAPI's `login-interactive`); the URL
+    /// shows in a later status. A request that fails is asked again on the
+    /// next status read; one that another read is already making is not.
+    fn ask_for_sign_in_url(&self, status: &TailscaleStatus) {
+        let mut requested = match self.login_requested.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return,
+        };
+        if status.sign_in != SignIn::NeedsLogin {
+            *requested = false;
+            return;
         }
+        if *requested || status.sign_in_url.is_some() {
+            return;
+        }
+        let asked = self.node.local_api().and_then(|api| {
+            local_api_request(
+                &api.address,
+                "POST",
+                "/localapi/v0/login-interactive",
+                &api.credential,
+                true,
+                &[],
+                LOCAL_API_TIMEOUT,
+            )
+        });
+        *requested = matches!(asked, Ok((200..=299, _)));
     }
 
     /// Waits until the node runs, up to `wait`; refuses at once when it is
@@ -302,20 +553,64 @@ impl Tailnet {
         self.node.dial(&format!("{host}:{port}"))
     }
 
-    /// Signs the node out of its tailnet (best effort: the LocalAPI's
-    /// logout), shuts it down, and deletes its state, so the next start asks
-    /// for a sign-in again.
-    pub fn sign_out(&self, app_data: &Path) -> Result<(), String> {
+    /// Renames the running node on its tailnet: the LocalAPI's prefs edit
+    /// (`Hostname`, as `tailscale set --hostname` sends it), which the node
+    /// reports to the coordination server at once. A node that is not
+    /// started takes `name` when it starts ([`Self::start`]). Never signs the
+    /// node out.
+    pub fn rename(&self, name: &str) -> NameApplied {
+        if !self.node.started() {
+            return NameApplied::Now;
+        }
+        let body = serde_json::json!({ "Hostname": name, "HostnameSet": true }).to_string();
+        let renamed = self.node.local_api().and_then(|api| {
+            local_api_request(
+                &api.address,
+                "PATCH",
+                "/localapi/v0/prefs",
+                &api.credential,
+                true,
+                body.as_bytes(),
+                LOCAL_API_TIMEOUT,
+            )
+        });
+        match renamed {
+            Ok((200, _)) => NameApplied::Now,
+            _ => NameApplied::AfterRestart,
+        }
+    }
+
+    /// Signs the node out of its tailnet, shuts it down, and deletes its
+    /// state, so the next start asks for a sign-in again. The sign-out is the
+    /// LocalAPI's logout (as `tailscale logout`), which expires the node's key
+    /// at the coordination server; it is waited for at most
+    /// [`LOGOUT_TIMEOUT`], so a sign-out without a network still completes
+    /// here. The device stays in the tailnet's machine list, expired, until
+    /// an admin removes it. Answers whether the coordination server took the
+    /// logout.
+    pub fn sign_out(&self, app_data: &Path) -> Result<bool, String> {
+        let mut logged_out = false;
         if self.node.started() {
             if let Ok(api) = self.node.local_api() {
-                let _ = local_api_request(&api.address, "POST", "/localapi/v0/logout", &api.credential, true);
+                logged_out = matches!(
+                    local_api_request(
+                        &api.address,
+                        "POST",
+                        "/localapi/v0/logout",
+                        &api.credential,
+                        true,
+                        &[],
+                        LOGOUT_TIMEOUT,
+                    ),
+                    Ok((200..=299, _))
+                );
             }
             self.node.close();
         }
         *self.dir() = None;
         match std::fs::remove_dir_all(app_data.join(STATE_DIR)) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Ok(()) => Ok(logged_out),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(logged_out),
             Err(e) => Err(format!("could not delete the Tailscale state: {e}")),
         }
     }
@@ -350,25 +645,31 @@ pub fn restrict_state(dir: &Path) -> Result<(), String> {
 }
 
 /// One LocalAPI request over plain HTTP/1.0 (no chunked answer), with the
-/// credential as the basic-auth password. Returns the status and body.
+/// credential as the basic-auth password and `body` as JSON. Each read waits
+/// at most `timeout`. Returns the status and body.
 fn local_api_request(
     address: &SocketAddr,
     method: &str,
     path: &str,
     credential: &str,
     tsnet: bool,
+    body: &[u8],
+    timeout: Duration,
 ) -> Result<(u16, Vec<u8>), String> {
     const LIMIT: usize = 8 * 1024 * 1024;
     let mut stream = TcpStream::connect_timeout(address, Duration::from_secs(2)).map_err(|e| e.to_string())?;
-    stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
+    stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
     let auth = base64::engine::general_purpose::STANDARD.encode(format!(":{credential}"));
     // tsnet's loopback server wants `Sec-Tailscale`; tailscaled's own
     // LocalAPI is reached by the name its client uses.
     let extra = if tsnet { "Sec-Tailscale: localapi\r\n" } else { "" };
+    let content_type = if body.is_empty() { "" } else { "Content-Type: application/json\r\n" };
     let request = format!(
-        "{method} {path} HTTP/1.0\r\nHost: local-tailscaled.sock\r\nAuthorization: Basic {auth}\r\n{extra}Content-Length: 0\r\n\r\n"
+        "{method} {path} HTTP/1.0\r\nHost: local-tailscaled.sock\r\nAuthorization: Basic {auth}\r\n{extra}{content_type}Content-Length: {}\r\n\r\n",
+        body.len()
     );
     stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+    stream.write_all(body).map_err(|e| e.to_string())?;
     let mut answer = Vec::new();
     stream
         .take(LIMIT as u64 + 1)
@@ -411,7 +712,8 @@ pub fn parse_lsof_proof(output: &str) -> Option<(u16, String)> {
     })
 }
 
-/// The servers on the tailnet of the device's own Tailscale app (macOS):
+/// The online nodes on the tailnet of the device's own Tailscale app (macOS),
+/// not yet probed ([`find_gateways`]):
 /// its LocalAPI's status, found the way the `tailscale` CLI finds it. The
 /// standalone app publishes `/Library/Tailscale/ipnport` and a token file
 /// beside it; the App Store app's token is in the name of a file it holds
@@ -423,7 +725,7 @@ pub fn parse_lsof_proof(output: &str) -> Option<(u16, String)> {
 pub fn device_servers() -> Result<TailscaleStatus, String> {
     let (port, token) = macsys_proof().or_else(|_| app_store_proof())?;
     let address = SocketAddr::from(([127, 0, 0, 1], port));
-    let (status, body) = local_api_request(&address, "GET", "/localapi/v0/status", &token, false)?;
+    let (status, body) = local_api_request(&address, "GET", "/localapi/v0/status", &token, false, &[], LOCAL_API_TIMEOUT)?;
     if status != 200 {
         return Err(format!("the Tailscale app answered HTTP {status}"));
     }
@@ -621,10 +923,13 @@ pub(crate) mod fakes {
         pub(crate) status: Arc<Mutex<Option<String>>>,
         pub(crate) started_in: Arc<Mutex<Option<PathBuf>>>,
         pub(crate) dials: Arc<Mutex<Vec<String>>>,
+        pub(crate) named: Arc<Mutex<Option<String>>>,
+        pub(crate) local_api: Arc<Mutex<Option<LocalApi>>>,
     }
 
     impl Node for FakeNode {
-        fn start(&self, dir: &Path, _hostname: &str) -> Result<(), String> {
+        fn start(&self, dir: &Path, hostname: &str) -> Result<(), String> {
+            *self.named.lock().unwrap() = Some(hostname.to_owned());
             std::fs::write(dir.join("tailscaled.state"), "{}").map_err(|e| e.to_string())?;
             *self.started_in.lock().unwrap() = Some(dir.to_owned());
             Ok(())
@@ -640,7 +945,7 @@ pub(crate) mod fakes {
             UnixStream::pair().map(|(a, _)| a).map_err(|e| e.to_string())
         }
         fn local_api(&self) -> Result<LocalApi, String> {
-            Err("no loopback in tests".into())
+            self.local_api.lock().unwrap().clone().ok_or_else(|| "no loopback in tests".into())
         }
         fn close(&self) {
             *self.started_in.lock().unwrap() = None;
@@ -656,6 +961,7 @@ pub(crate) mod fakes {
 mod tests {
     use super::fakes::*;
     use super::*;
+    use crate::connect::fakes::{ok, status as answer, FakeFetch};
     use std::{os::unix::fs::PermissionsExt, sync::Arc};
 
     const STATUS: &str = r#"{
@@ -672,24 +978,90 @@ mod tests {
         }
     }"#;
 
+    const GATEWAY: &str = r#"{"service":"harness-gw","version":"0.4.0","status":"ok"}"#;
+
+    fn health(name: &str) -> String {
+        format!("https://{name}/api/v1/healthz")
+    }
+
+    fn listed(status: &TailscaleStatus) -> Vec<(&str, bool)> {
+        status.servers.iter().map(|s| (s.name.as_str(), s.gateway)).collect()
+    }
+
     #[test]
-    fn servers_list_tagged_online_nodes_first_and_leave_offline_ones_out() {
+    fn servers_list_online_nodes_by_name_and_leave_offline_ones_out() {
         let status = parse_status(STATUS).unwrap();
         assert_eq!(status.sign_in, SignIn::Running);
         assert_eq!(status.login.as_deref(), Some("dana@example.com"));
         assert_eq!(status.sign_in_url, None);
-        let listed: Vec<(&str, bool)> = status.servers.iter().map(|s| (s.name.as_str(), s.tagged)).collect();
+        // A tag makes no node a gateway; only the probe does.
         assert_eq!(
-            listed,
+            listed(&status),
             vec![
-                ("agents.tail1234.ts.net", true),
-                ("aos.tail1234.ts.net", true),
+                ("agents.tail1234.ts.net", false),
+                ("aos.tail1234.ts.net", false),
                 ("build.tail1234.ts.net", false),
                 ("laptop.tail1234.ts.net", false),
             ]
         );
         assert!(!status.servers.iter().any(|s| s.name.ends_with('.')), "trailing dot kept");
         assert!(!status.servers.iter().any(|s| s.name.starts_with("old-aos")), "offline node listed");
+    }
+
+    #[test]
+    fn a_peer_is_a_gateway_only_when_its_health_names_harness_gw() {
+        let fetch = FakeFetch::default()
+            .with(&health("aos.tail1234.ts.net"), Ok(ok(GATEWAY)))
+            .with(&health("agents.tail1234.ts.net"), Ok(ok(r#"{"service":"other","status":"ok"}"#)))
+            .with(&health("build.tail1234.ts.net"), Ok(ok("<html>ok</html>")))
+            .with(&health("laptop.tail1234.ts.net"), Ok(answer(404)));
+        let found = tauri::async_runtime::block_on(find_gateways(
+            &fetch,
+            parse_status(STATUS).unwrap(),
+            Duration::from_secs(5),
+        ));
+        assert_eq!(
+            listed(&found),
+            vec![
+                ("aos.tail1234.ts.net", true),
+                ("agents.tail1234.ts.net", false),
+                ("build.tail1234.ts.net", false),
+                ("laptop.tail1234.ts.net", false),
+            ]
+        );
+        let mut asked = fetch.calls();
+        asked.sort();
+        assert_eq!(
+            asked,
+            ["agents", "aos", "build", "laptop"].map(|n| health(&format!("{n}.tail1234.ts.net"))),
+            "an offline peer was probed, or an online one was not"
+        );
+    }
+
+    #[test]
+    fn gateways_lead_by_name_and_a_silent_or_refusing_peer_is_an_ordinary_device() {
+        let fetch = FakeFetch::default()
+            .with(&health("laptop.tail1234.ts.net"), Ok(ok(GATEWAY)))
+            .with(&health("agents.tail1234.ts.net"), Ok(ok(GATEWAY)))
+            .with(
+                &health("build.tail1234.ts.net"),
+                Err(crate::connect::FetchFailure::Unreachable("connection refused".into())),
+            )
+            .hang(&health("aos.tail1234.ts.net"));
+        let found = tauri::async_runtime::block_on(find_gateways(
+            &fetch,
+            parse_status(STATUS).unwrap(),
+            Duration::from_millis(20),
+        ));
+        assert_eq!(
+            listed(&found),
+            vec![
+                ("agents.tail1234.ts.net", true),
+                ("laptop.tail1234.ts.net", true),
+                ("aos.tail1234.ts.net", false),
+                ("build.tail1234.ts.net", false),
+            ]
+        );
     }
 
     #[test]
@@ -756,6 +1128,207 @@ mod tests {
     }
 
     #[test]
+    fn the_default_node_name_is_the_device_host_name_as_one_dns_label() {
+        let long = "a".repeat(80);
+        let cut = format!("{}-aos-app", "a".repeat(55));
+        for (host_name, expected) in [
+            ("Danas-MacBook-Pro.local", "danas-macbook-pro-aos-app"),
+            ("danas-mbp", "danas-mbp-aos-app"),
+            ("Dana's MacBook Pro", "danas-macbook-pro-aos-app"),
+            ("Dana\u{2019}s MacBook Pro 21", "danas-macbook-pro-21-aos-app"),
+            ("’'’", "aos-app"),
+            ("iphone", "iphone-aos-app"),
+            ("_build_box_.lan", "build-box-aos-app"),
+            ("--x--", "x-aos-app"),
+            ("מק.local", "aos-app"),
+            ("", "aos-app"),
+            (".local", "aos-app"),
+            ("---", "aos-app"),
+            (long.as_str(), cut.as_str()),
+        ] {
+            let name = default_node_name(host_name);
+            assert_eq!(name, expected, "{host_name:?}");
+            assert!(valid_node_name(&name), "{name:?} is no DNS label");
+        }
+        // Cut before the ends are trimmed, as the gateway does: a `-` at the
+        // cut leaves the label.
+        let dash_at_cut = format!("{}-zzz", "b".repeat(54));
+        assert_eq!(default_node_name(&dash_at_cut), format!("{}-aos-app", "b".repeat(54)));
+    }
+
+    #[test]
+    fn the_device_name_the_person_set_leads_then_the_host_name_then_aos_app() {
+        for (device_name, host_name, expected) in [
+            (Some("Dana’s MacBook Pro 21"), "Danas-MacBook-Pro-89.local", "danas-macbook-pro-21-aos-app"),
+            (Some("iPhone"), "iphone", "iphone-aos-app"),
+            (None, "Danas-MacBook-Pro-89.local", "danas-macbook-pro-89-aos-app"),
+            (Some(""), "danas-mbp.local", "danas-mbp-aos-app"),
+            (Some("מק של דנה"), "danas-mbp.local", "danas-mbp-aos-app"),
+            (None, "", "aos-app"),
+            (Some("’"), "---", "aos-app"),
+        ] {
+            assert_eq!(default_node_name_from(device_name, host_name), expected, "{device_name:?} {host_name:?}");
+        }
+    }
+
+    #[test]
+    fn a_system_that_names_no_device_gets_the_platform_name() {
+        for (system, expected) in [
+            ("localhost", "iphone"),
+            ("LOCALHOST.localdomain", "iphone"),
+            ("", "iphone"),
+            ("Danas-iPhone.local", "Danas-iPhone.local"),
+        ] {
+            assert_eq!(device_host_name_or(system, "iphone"), expected, "{system:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_dns_label_is_a_node_name_and_only_a_valid_stored_one_is_read() {
+        for name in ["a", "dana-mac", "x1", &"a".repeat(63)] {
+            assert!(valid_node_name(name), "{name:?}");
+            assert_eq!(stored_node_name(Some(&node_name_file_body(Some(name)))).as_deref(), Some(name));
+        }
+        for name in ["", "-dana", "dana-", "Dana", "dana mac", "dana.mac", "dana_mac", "דנה", &"a".repeat(64)] {
+            assert!(!valid_node_name(name), "{name:?}");
+            assert_eq!(stored_node_name(Some(&node_name_file_body(Some(name)))), None, "{name:?}");
+        }
+        assert_eq!(stored_node_name(Some(&node_name_file_body(None))), None);
+        assert_eq!(stored_node_name(Some("not json")), None);
+        assert_eq!(stored_node_name(None), None);
+    }
+
+    #[test]
+    fn a_node_starts_with_its_name_and_a_rename_never_signs_it_out() {
+        let app_data = temporary_dir("rename");
+        let node = FakeNode::default();
+        let named = node.named.clone();
+        let started_in = node.started_in.clone();
+        let tailnet = Tailnet::new(Box::new(node));
+        // Not started: it takes the name when it starts.
+        assert_eq!(tailnet.rename("first-aos-app"), NameApplied::Now);
+        tailnet.start(&app_data, "first-aos-app").unwrap();
+        assert_eq!(named.lock().unwrap().as_deref(), Some("first-aos-app"));
+        // Started, and its LocalAPI cannot take the edit: next start.
+        assert_eq!(tailnet.rename("second-aos-app"), NameApplied::AfterRestart);
+        assert!(started_in.lock().unwrap().is_some(), "a rename stopped the node");
+        assert!(app_data.join(STATE_DIR).join("tailscaled.state").exists(), "a rename deleted the state");
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// A LocalAPI that answers each request with `answer`, and the requests
+    /// it got.
+    fn fake_local_api(answer: &'static str) -> (LocalApi, std::sync::mpsc::Receiver<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sent, got) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                stream.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = stream.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&request);
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+                    let length = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("Content-Length: "))
+                        .and_then(|v| v.parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break;
+                    }
+                }
+                let _ = sent.send(String::from_utf8_lossy(&request).into_owned());
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        (
+            LocalApi {
+                address,
+                credential: "synthetic".into(),
+            },
+            got,
+        )
+    }
+
+    #[test]
+    fn a_running_node_is_renamed_through_its_local_api() {
+        let app_data = temporary_dir("rename-live");
+        let node = FakeNode::default();
+        let (api, got) = fake_local_api("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{}");
+        *node.local_api.lock().unwrap() = Some(api);
+        let tailnet = Tailnet::new(Box::new(node));
+        tailnet.start(&app_data, "old-aos-app").unwrap();
+        assert_eq!(tailnet.rename("dana-aos-app"), NameApplied::Now);
+        let request = got.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(request.starts_with("PATCH /localapi/v0/prefs HTTP/1.0\r\n"), "{request}");
+        assert!(request.contains("Sec-Tailscale: localapi\r\n"));
+        let body: serde_json::Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body, serde_json::json!({ "Hostname": "dana-aos-app", "HostnameSet": true }));
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    #[test]
+    fn sign_out_logs_out_at_the_coordination_server_before_deleting_the_state() {
+        let app_data = temporary_dir("logout");
+        let node = FakeNode::default();
+        let (api, got) = fake_local_api("HTTP/1.0 204 No Content\r\n\r\n");
+        *node.local_api.lock().unwrap() = Some(api);
+        let tailnet = Tailnet::new(Box::new(node));
+        tailnet.start(&app_data, "dana-aos-app").unwrap();
+        assert!(tailnet.sign_out(&app_data).unwrap(), "the logout was not taken");
+        assert!(got.recv_timeout(Duration::from_secs(2)).unwrap().starts_with("POST /localapi/v0/logout "));
+        assert!(!app_data.join(STATE_DIR).exists());
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    #[test]
+    fn a_node_that_falls_to_needs_login_asks_for_a_sign_in_url_once_per_episode() {
+        let app_data = temporary_dir("relogin");
+        let node = FakeNode::default();
+        let status = node.status.clone();
+        let (api, got) = fake_local_api("HTTP/1.0 204 No Content\r\n\r\n");
+        *node.local_api.lock().unwrap() = Some(api);
+        let tailnet = Tailnet::new(Box::new(node));
+        tailnet.start(&app_data, "dana-aos-app").unwrap();
+        let asked = || got.try_iter().collect::<Vec<_>>();
+
+        *status.lock().unwrap() = Some(status_json("Running"));
+        tailnet.status();
+        assert!(asked().is_empty(), "a running node asked to sign in");
+
+        // Removed from the tailnet: NeedsLogin, and tsnet gives no URL.
+        *status.lock().unwrap() = Some(status_json("NeedsLogin"));
+        tailnet.status();
+        let requests = asked();
+        assert_eq!(requests.len(), 1, "{requests:?}");
+        assert!(requests[0].starts_with("POST /localapi/v0/login-interactive HTTP/1.0\r\n"));
+        assert!(requests[0].contains("Sec-Tailscale: localapi\r\n"));
+        tailnet.status();
+        assert!(asked().is_empty(), "asked again in the same episode");
+
+        // The URL arrives and shows.
+        let url = "https://login.tailscale.com/a/synthetic";
+        *status.lock().unwrap() = Some(serde_json::json!({ "BackendState": "NeedsLogin", "AuthURL": url }).to_string());
+        assert_eq!(tailnet.status().sign_in_url.as_deref(), Some(url));
+        assert!(asked().is_empty());
+
+        // Signed in, then signed out again: a new episode asks again.
+        *status.lock().unwrap() = Some(status_json("Running"));
+        tailnet.status();
+        *status.lock().unwrap() = Some(status_json("NeedsLogin"));
+        tailnet.status();
+        assert_eq!(asked().len(), 1, "a new episode did not ask");
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    #[test]
     fn http_answers_are_split_into_status_and_body() {
         assert_eq!(
             parse_http_answer(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{}"),
@@ -780,7 +1353,7 @@ mod tests {
         let node = FakeNode::default();
         let started_in = node.started_in.clone();
         let tailnet = Tailnet::new(Box::new(node));
-        tailnet.start(&app_data).unwrap();
+        tailnet.start(&app_data, FALLBACK_NAME).unwrap();
 
         let dir = app_data.join(STATE_DIR);
         assert_eq!(started_in.lock().unwrap().as_deref(), Some(dir.as_path()));
@@ -793,7 +1366,7 @@ mod tests {
         tailnet.status();
         assert_eq!(mode(&dir.join("derpmap.cached.json")), 0o600);
 
-        tailnet.sign_out(&app_data).unwrap();
+        assert!(!tailnet.sign_out(&app_data).unwrap(), "a node without a LocalAPI logged out");
         assert!(!dir.exists(), "sign out left the state behind");
         assert_eq!(tailnet.status(), TailscaleStatus::off());
         let _ = std::fs::remove_dir_all(&app_data);
@@ -808,7 +1381,7 @@ mod tests {
         let tailnet = Arc::new(Tailnet::new(Box::new(node)));
 
         assert!(tailnet.wait_running(Duration::ZERO, Duration::ZERO).is_err(), "dialed before start");
-        tailnet.start(&app_data).unwrap();
+        tailnet.start(&app_data, FALLBACK_NAME).unwrap();
 
         *status.lock().unwrap() = Some(status_json("NeedsLogin"));
         assert!(tailnet.dial("aos.tail1234.ts.net", 443).is_err());
@@ -837,7 +1410,7 @@ mod tests {
             servers: vec![TailnetServer {
                 name: "aos.tail1234.ts.net".into(),
                 host_name: "aos".into(),
-                tagged: true,
+                gateway: true,
                 os: "linux".into(),
             }],
         };
@@ -847,7 +1420,7 @@ mod tests {
                 "signIn": "needs_approval",
                 "signInUrl": null,
                 "login": "dana@example.com",
-                "servers": [{ "name": "aos.tail1234.ts.net", "hostName": "aos", "tagged": true, "os": "linux" }]
+                "servers": [{ "name": "aos.tail1234.ts.net", "hostName": "aos", "gateway": true, "os": "linux" }]
             })
         );
         for (state, text) in [

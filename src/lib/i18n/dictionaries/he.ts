@@ -82,6 +82,10 @@ export const he = {
     fixtureLabel: "סביבת הדגמה",
     signInRefused:
       "הספק דחה את ההתחברות של AOS. בדקו את פרטי ההתחברות ש-AOS משתמש בהם עבורו ונסו שוב.",
+    tailnetNotice: "הוספת סביבת העבודה ל-tailnet שלך",
+    tailnetNoticeNote:
+      "יש להתחבר ל-Tailscale פעם אחת כדי לפתוח את AOS מכל מכשיר ב-tailnet שלך. גם הכתובת הזו ממשיכה לעבוד.",
+    tailnetConnect: "התחברות ל-Tailscale",
   },
   mobileNavigation: {
     backToAgents: "חזרה לסוכנים",
@@ -381,9 +385,11 @@ export const he = {
     skipToConversation: "דילוג לשיחה",
   },
   agentManagement: {
-    description: "בחרו אילו סוכנים יופיעו בסביבת העבודה.",
+    description: "בחרו אילו סוכנים יופיעו בסביבת העבודה ובאיזה סדר.",
     showInWorkspace: "הצגה בסביבת העבודה",
     notifications: "התראות",
+    visibleColumn: "מוצג",
+    notificationsColumn: "התראות",
     managedByProvider: "מנוהל על ידי הספק",
     shownInWorkspace: "מוצג בסביבת העבודה",
     hiddenFromWorkspace: "מוסתר מסביבת העבודה",
@@ -391,7 +397,40 @@ export const he = {
     loadFailed: "לא ניתן לטעון את הסוכנים. נסו שוב.",
     updateFailed: "לא ניתן לשמור את ההצגה בסביבת העבודה. נסו שוב.",
     muteFailed: "לא ניתן לשמור את הגדרת ההתראות. נסו שוב.",
+    reorderFailed: "לא ניתן לשמור את הסדר החדש. נסו שוב.",
     retry: "ניסיון חוזר",
+    reorderHandle: (name) => `שינוי המיקום של ${name}`,
+    reorderRole: "סוכן שניתן לסדר",
+    reorderInstructions:
+      "כדי להרים סוכן, הקישו על רווח או Enter. הזיזו אותו בעזרת מקשי החצים למעלה ולמטה, הקישו שוב על רווח או Enter כדי להניח אותו, או על Escape כדי לבטל.",
+    reorderPickedUp: (name, position, count) =>
+      `${name} הורם, מיקום ${position} מתוך ${count}.`,
+    reorderMoved: (name, position, count) =>
+      `${name} הועבר למיקום ${position} מתוך ${count}.`,
+    reorderDropped: (name, position, count) =>
+      `${name} הונח במיקום ${position} מתוך ${count}.`,
+    reorderCancelled: (name) => `שינוי הסדר בוטל. ${name} חזר למקומו.`,
+    hiddenGroup: "מוסתרים",
+    editName: (name) => `שינוי השם של ${name}`,
+    editDescription: (name) => `עריכת התיאור של ${name}`,
+    nameField: (name) => `שם: ${name}`,
+    descriptionField: (name) => `תיאור: ${name}`,
+    addDescription: "הוספת תיאור",
+    nameRequired: "יש להזין שם.",
+    charactersLeft: (count) =>
+      count === 1 ? "נותר תו אחד" : `נותרו ${count} תווים`,
+    nameFailed: "לא ניתן לשמור את השם. נסו שוב.",
+    descriptionFailed: "לא ניתן לשמור את התיאור. נסו שוב.",
+    agentActions: (name) => `פעולות נוספות עבור ${name}`,
+    archive: "העברה לארכיון",
+    archiveAgent: (name) => `העברת ${name} לארכיון`,
+    unarchive: "הוצאה מהארכיון",
+    unarchiveAgent: (name) => `הוצאת ${name} מהארכיון`,
+    archivedGroup: (count) => `בארכיון (${count})`,
+    archived: (name) => `${name} הועבר לארכיון.`,
+    unarchived: (name) => `${name} הוצא מהארכיון.`,
+    archiveFailed: "לא ניתן להעביר את הסוכן לארכיון. נסו שוב.",
+    unarchiveFailed: "לא ניתן להוציא את הסוכן מהארכיון. נסו שוב.",
   },
   creator: {
     kickoff: "בוא ניצור סוכן חדש.",
@@ -433,6 +472,8 @@ export const he = {
         "השער לא זיהה את המשתמש. יש להתחבר דרך Tailscale, או להיכנס ל-tailnet שבו נמצא השער.",
       not_operator:
         "חשבון ה-Tailscale שלך אינו מפעיל של השער הזה. יש לבקש ממנהל ה-tailnet להעניק לך את הרשאת המפעיל של AOS, או להתחבר ל-tailnet אחר.",
+      tailscale_sign_in:
+        "המכשיר הזה נותק מ-Tailscale. יש להתחבר שוב ל-Tailscale כדי להגיע לשרת.",
     },
     launch: {
       title: "אין גישה לפריסה",
@@ -461,6 +502,7 @@ export const he = {
         body: "הדפדפן פתח את דף ההתחברות של Tailscale. יש לחזור לכאן אחרי ההתחברות.",
         copyLink: "העתקת קישור",
         copied: "הקישור הועתק",
+        open: "פתיחת דף ההתחברות",
         reopen: "פתיחת דף ההתחברות שוב",
         waiting: "ממתין להתחברות…",
         approvalTitle: "ממתין לאישור",
@@ -484,12 +526,19 @@ export const he = {
         checking: "בבדיקה…",
         connect: "התחברות",
         noneTitle: "לא נמצא שער Harness",
-        noneBody: "שער מופיע כאן כשלצומת ה-Tailscale שלו יש את התג",
+        noneBody: "שער מופיע כאן כשהוא מחובר ל-tailnet שלך.",
         nameTitle: "הזנת שם השער",
         nameBody:
           "יש להזין את שם השער ב-tailnet, כפי שהוא מופיע באפליקציית Tailscale.",
         nameLabel: "שם השער",
       },
+    },
+    signInAgain: {
+      title: "התחברות מחדש ל-Tailscale",
+      body: "המכשיר הזה נותק מ-Tailscale, למשל כי הוסר מה-tailnet שלך. יש להתחבר שוב כדי לחזור לשרת.",
+      starting: "מתקבל קישור התחברות…",
+      connecting: "מתבצעת התחברות מחדש לשרת…",
+      useOther: "שימוש בשרת אחר",
     },
     copiedTurns: { user: "אני", assistant: "סוכן" },
     settings: {
@@ -509,8 +558,19 @@ export const he = {
       signOutAction: "התנתקות והפעלה מחדש",
       signOutFailed: "לא ניתן להתנתק מ-Tailscale. יש לנסות שוב.",
       signInAgain: "אפשר להתחבר שוב מאוחר יותר כדי להגיע לאותו שער.",
+      nodeName: {
+        label: "שם המכשיר ב-Tailscale",
+        hint: "כך המכשיר מופיע ב-tailnet שלכם. השאירו ריק כדי להשתמש בשם המוצג.",
+        save: "שמירה",
+        reset: "ברירת מחדל",
+        invalid:
+          "יש להשתמש ב-1 עד 63 אותיות לטיניות קטנות, ספרות או מקפים, בלי מקף בהתחלה או בסוף.",
+        saved: "נשמר.",
+        afterRestart: "השם החדש ייכנס לתוקף אחרי ש-AOS יופעל מחדש.",
+        failed: "לא ניתן לשמור את השם. יש לנסות שוב.",
+      },
       agentsDescription:
-        "בחרו אילו סוכנים יופיעו בסביבת העבודה ואילו יכולים לשלוח לכם התראות.",
+        "בחרו אילו סוכנים יופיעו בסביבת העבודה, באיזה סדר, ואילו יכולים לשלוח לכם התראות.",
       agentsUnavailable: "יש להתחבר לפריסה כדי לנהל את הסוכנים שלה.",
       thisDevice: { macos: "המק הזה", ios: "האייפון הזה" },
       notificationsOn: "מופעל במכשיר הזה.",
@@ -534,6 +594,14 @@ export const he = {
       restartRequired:
         "הכתובת נמחקה. יש לסגור את AOS ולפתוח אותו מחדש כדי להזין כתובת חדשה.",
       forgetFailed: "לא ניתן למחוק את הכתובת. יש לנסות שוב.",
+      tailnet: "השער ב-Tailscale",
+      tailnetRunning: "ב-tailnet שלך: {url}",
+      tailnetRunningBare: "ב-tailnet שלך",
+      tailnetStarting: "מופעל…",
+      tailnetWaiting: "בהמתנה להתחברות",
+      tailnetOff: "לא נמצא ב-tailnet",
+      tailnetFailed: "Tailscale נכשל: {error}",
+      tailnetFailedBare: "Tailscale נכשל",
     },
     update: {
       title: "יש לעדכן את האפליקציה",

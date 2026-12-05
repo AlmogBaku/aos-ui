@@ -88,6 +88,10 @@ export const en = {
     fixtureLabel: "Demo workspace",
     signInRefused:
       "The provider refused AOS's sign-in. Check the credential AOS uses for it, then try again.",
+    tailnetNotice: "Add this workspace to your tailnet",
+    tailnetNoticeNote:
+      "Sign in to Tailscale once to open AOS from any device on your tailnet. This address keeps working too.",
+    tailnetConnect: "Sign in to Tailscale",
   },
   mobileNavigation: {
     backToAgents: "Back to Agents",
@@ -388,9 +392,12 @@ export const en = {
     skipToConversation: "Skip to conversation",
   },
   agentManagement: {
-    description: "Choose which Agents appear in your workspace.",
+    description:
+      "Choose which Agents appear in your workspace, and in what order.",
     showInWorkspace: "Show in workspace",
     notifications: "Notifications",
+    visibleColumn: "Visible",
+    notificationsColumn: "Notify",
     managedByProvider: "Managed by provider",
     shownInWorkspace: "Shown in workspace",
     hiddenFromWorkspace: "Hidden from workspace",
@@ -398,7 +405,41 @@ export const en = {
     loadFailed: "Agents could not be loaded. Try again.",
     updateFailed: "Visibility could not be saved. Try again.",
     muteFailed: "Notifications could not be saved. Try again.",
+    reorderFailed: "The new order could not be saved. Try again.",
     retry: "Try again",
+    reorderHandle: (name) => `Reorder ${name}`,
+    reorderRole: "reorderable Agent",
+    reorderInstructions:
+      "To pick up an Agent, press Space or Enter. Move it with the Up and Down arrow keys, press Space or Enter again to drop it, or press Escape to cancel.",
+    reorderPickedUp: (name, position, count) =>
+      `Picked up ${name}, position ${position} of ${count}.`,
+    reorderMoved: (name, position, count) =>
+      `${name} moved to position ${position} of ${count}.`,
+    reorderDropped: (name, position, count) =>
+      `${name} dropped at position ${position} of ${count}.`,
+    reorderCancelled: (name) =>
+      `Reordering cancelled. ${name} is back in its place.`,
+    hiddenGroup: "Hidden",
+    editName: (name) => `Rename ${name}`,
+    editDescription: (name) => `Edit the description of ${name}`,
+    nameField: (name) => `Name: ${name}`,
+    descriptionField: (name) => `Description: ${name}`,
+    addDescription: "Add description",
+    nameRequired: "Enter a name.",
+    charactersLeft: (count) =>
+      count === 1 ? "1 character left" : `${count} characters left`,
+    nameFailed: "The name could not be saved. Try again.",
+    descriptionFailed: "The description could not be saved. Try again.",
+    agentActions: (name) => `More actions for ${name}`,
+    archive: "Archive",
+    archiveAgent: (name) => `Archive ${name}`,
+    unarchive: "Unarchive",
+    unarchiveAgent: (name) => `Unarchive ${name}`,
+    archivedGroup: (count) => `Archived (${count})`,
+    archived: (name) => `${name} archived.`,
+    unarchived: (name) => `${name} unarchived.`,
+    archiveFailed: "The Agent could not be archived. Try again.",
+    unarchiveFailed: "The Agent could not be unarchived. Try again.",
   },
   creator: {
     kickoff: "Let's create a new Agent.",
@@ -442,6 +483,8 @@ export const en = {
         "The gateway did not see who you are. Connect through Tailscale, or sign in to the tailnet the gateway is on.",
       not_operator:
         "Your Tailscale account is not an operator of this gateway. Ask your tailnet admin to grant you the AOS operator capability, or sign in to another tailnet.",
+      tailscale_sign_in:
+        "This device was signed out of Tailscale. Sign in to Tailscale again to reach your server.",
     },
     launch: {
       title: "AOS could not reach your deployment",
@@ -472,6 +515,7 @@ export const en = {
         body: "Your browser opened Tailscale's sign-in page. Come back here when you are signed in.",
         copyLink: "Copy link",
         copied: "Link copied",
+        open: "Open sign-in page",
         reopen: "Open sign-in page again",
         waiting: "Waiting for sign-in…",
         approvalTitle: "Waiting for approval",
@@ -495,12 +539,19 @@ export const en = {
         checking: "Checking…",
         connect: "Connect",
         noneTitle: "No Harness Gateway found",
-        noneBody: "A gateway shows here when its Tailscale node has the tag",
+        noneBody: "A gateway shows here when it's online on your tailnet.",
         nameTitle: "Enter your gateway's name",
         nameBody:
           "Enter the gateway's name on your tailnet, as the Tailscale app shows it.",
         nameLabel: "Gateway name",
       },
+    },
+    signInAgain: {
+      title: "Sign in to Tailscale again",
+      body: "This device was signed out of Tailscale, for example because it was removed from your tailnet. Sign in again to get back to your server.",
+      starting: "Getting a sign-in link…",
+      connecting: "Reconnecting to your server…",
+      useOther: "Use a different server",
     },
     copiedTurns: { user: "Me", assistant: "Agent" },
     settings: {
@@ -520,8 +571,19 @@ export const en = {
       signOutAction: "Sign out and restart",
       signOutFailed: "AOS could not sign out of Tailscale. Try again.",
       signInAgain: "Sign in again later to reach the same gateway.",
+      nodeName: {
+        label: "Device name on Tailscale",
+        hint: "How this device appears on your tailnet. Leave it empty to use the name shown.",
+        save: "Save",
+        reset: "Use default",
+        invalid:
+          "Use 1 to 63 lowercase letters, digits, or hyphens, not starting or ending with a hyphen.",
+        saved: "Saved.",
+        afterRestart: "The new name applies after AOS restarts.",
+        failed: "AOS could not save the name. Try again.",
+      },
       agentsDescription:
-        "Choose which Agents appear in your workspace and which can notify you.",
+        "Choose which Agents appear in your workspace, in what order, and which can notify you.",
       agentsUnavailable: "Connect to a deployment to manage its Agents.",
       thisDevice: { macos: "This Mac", ios: "This iPhone" },
       notificationsOn: "On for this device.",
@@ -546,6 +608,14 @@ export const en = {
       restartRequired:
         "The address is cleared. Close AOS and open it again to enter a new address.",
       forgetFailed: "The address could not be cleared. Try again.",
+      tailnet: "Gateway on Tailscale",
+      tailnetRunning: "On your tailnet: {url}",
+      tailnetRunningBare: "On your tailnet",
+      tailnetStarting: "Starting…",
+      tailnetWaiting: "Waiting for sign-in",
+      tailnetOff: "Not on a tailnet",
+      tailnetFailed: "Tailscale failed: {error}",
+      tailnetFailedBare: "Tailscale failed",
     },
     update: {
       title: "Update the app",

@@ -222,7 +222,9 @@ nav.list {
   padding-block-end: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
 
-.footer button {
+/* The footer's own rows (New Agent, Manage Agents, Preferences) read as a
+   list; the preference controls nested beside them keep their own layout. */
+.footer > button {
   min-block-size: 2.75rem;
   justify-content: flex-start;
 }
@@ -262,7 +264,7 @@ nav.list {
   .navigationRow,
   .iconButton,
   .backButton,
-  .footer button {
+  .footer > button {
     min-block-size: 2.75rem;
   }
 }

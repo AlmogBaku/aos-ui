@@ -6,12 +6,14 @@ export {
   type AppHost,
   type AppNotificationPermission,
   type AppNotifications,
+  type AppSettingsWindow,
   type AppTailscale,
   type AppUpdates,
   type BrowserHost,
   type Host,
 } from "./host"
 export { resolveAppLink } from "./app-links"
+export { onSettingsTabRequested, requestedSettingsTab } from "./settings-tab"
 export type { Fetcher } from "./native-fetch"
 export { subscribeWireVersionMismatch, type OlderSide } from "./wire-version"
 export type {
@@ -20,8 +22,11 @@ export type {
   ConnectErrorCode,
   ConnectResult,
   ForgetResult,
+  SettingsTab,
   ShellUpdateStatus,
   TailnetServer,
+  TailscaleNodeName,
+  TailscaleNodeNameSet,
   TailscaleSignIn,
   TailscaleStatus,
 } from "./shell-contract"

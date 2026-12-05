@@ -14,7 +14,11 @@ import {
 
 import { ARTIFACT_VIEW_HOST_META } from "../../shared/presentation/views"
 import { useFakeClock } from "../../test/support/fake-clock"
-import { fileReadSettings, type FileReadOptions } from "./file-reads"
+import {
+  fileReadSettings,
+  learnTailnetOrigin,
+  type FileReadOptions,
+} from "./file-reads"
 import { toolsServerFactory } from "./server"
 
 const client = new Client({ name: "tools-mcp-test", version: "0.0.0" })
@@ -305,6 +309,8 @@ describe("file reads", () => {
   const TOKEN = "token-secret-1"
   const ROUTE = "/api/v1/agents/a1/sessions/s1/tool-calls/c1/app/files/path"
   const address = `${ORIGIN}${ROUTE}?token=${TOKEN}`
+  const GATEWAY_BASE = "http://gateway:4100"
+  const TAILNET = "https://aos.tail1234.ts.net"
 
   /** A client of a server `factory` makes. */
   async function connect(factory: ReturnType<typeof toolsServerFactory>) {
@@ -577,6 +583,56 @@ describe("file reads", () => {
     expect(upstreamInit?.headers).toEqual({ host: "localhost:3000" })
     expect(String(direct)).toBe(`${guest}${ROUTE}?token=${TOKEN}`)
     expect(directInit?.headers).toBeUndefined()
+  })
+
+  it.each([
+    ["at the upstream that named it", new Map<string, string>(), GATEWAY_BASE],
+    [
+      "at its configured upstream when one maps it",
+      new Map([[TAILNET, "http://configured:4100"]]),
+      "http://configured:4100",
+    ],
+  ])(
+    "reads the gateway's tailnet address, learned from the upstreams, %s",
+    async (_case, mapped, base) => {
+      useFakeClock()
+      const upstreams = new Map([
+        [ORIGIN, GATEWAY_BASE],
+        ["http://localhost:3001", "http://gateway:4101"],
+        ...mapped,
+      ])
+      const readJson = vi.fn(async (url: string) => {
+        if (url.startsWith("http://gateway:4101")) throw new Error("HTTP 404")
+        return { state: "running", url: `${TAILNET}/` }
+      })
+      const tailnet = learnTailnetOrigin(upstreams, {
+        readJson,
+        log: () => undefined,
+      })
+      const { client: reading, fetch } = await reader({ upstreams, tailnet })
+      const onTailnet = `${TAILNET}${ROUTE}?token=${TOKEN}`
+
+      await reading.readResource({ uri: onTailnet })
+
+      const [[target, init]] = fetch.mock.calls
+      expect(String(target)).toBe(`${base}${ROUTE}?token=${TOKEN}`)
+      expect(init?.headers).toEqual({ host: "aos.tail1234.ts.net" })
+    }
+  )
+
+  it("learns nothing while the gateway's node is not running, so its old address finds no file", async () => {
+    useFakeClock()
+    const tailnet = learnTailnetOrigin(new Map([[ORIGIN, GATEWAY_BASE]]), {
+      readJson: async () => ({ state: "needs_login" }),
+      log: () => undefined,
+    })
+    const { client: reading, fetch } = await reader({ tailnet })
+
+    await expect(
+      reading.readResource({ uri: `${TAILNET}${ROUTE}?token=${TOKEN}` })
+    ).rejects.toThrow(/Resource not found/u)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(learnTailnetOrigin(new Map())).toBeUndefined()
   })
 
   it("takes the origins from AOS_UI_PUBLIC_ORIGIN and their upstreams from AOS_UI_TOOLS_MCP_UPSTREAMS", () => {

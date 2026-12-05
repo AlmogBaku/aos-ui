@@ -61,7 +61,7 @@ the OpenClaw and OpenCode equivalents), and, with `compose.tailscale.yaml`,
 
 **Before configuring addresses, ask for:**
 
-1. Every exact origin the browser will open AOS UI at, operator and guest alike, comma-separated, for the one `AOS_UI_PUBLIC_ORIGIN` list. A harness overlay turns the guest listener on, so list the guest listener's origins too unless `compose.operator-only.yaml` is added; a listener on the tailnet adds `https://<hostname>.<tailnet>.ts.net` (guests `…:10000`), such as `https://aos.tail1234.ts.net`. Every origin in the list must sit on the same side of loopback: a loopback operator origin beside a public guest origin is unsupported with one shared sandbox.
+1. Every exact origin the browser will open AOS UI at, operator and guest alike, comma-separated, for the one `AOS_UI_PUBLIC_ORIGIN` list. A harness overlay turns the guest listener on, so list the guest listener's origins too unless `compose.operator-only.yaml` is added; do not list the operator's tailnet origin (`https://<hostname>.<tailnet>.ts.net`, such as `https://aos.tail1234.ts.net`): the harness overlays set `AOS_UI_GATEWAY_TARGET` to the gateway's operator direct port, and the web server and tools MCP server learn it from the gateway every 30 s, so a renamed node needs no edit; a guest listener on the tailnet still lists `…:10000`. Listing it anyway still works. Every origin in the list must sit on the same side of loopback: a loopback operator origin beside a public guest origin is unsupported with one shared sandbox.
 2. One MCP App sandbox address for the whole deployment, for `AOS_UI_MCP_APP_SANDBOX_ORIGIN`. It must be reachable from every path that loads pages: `https://<hostname>.<tailnet>.ts.net:8443` only when every such path is a tailnet path, otherwise the sandbox host the reverse proxy or tunnel gives. The MCP Apps spec only requires its origin to differ from every page's, so any separate name (`https://sandbox.agents.example.com`, `https://mcp-apps.example.com`) or a page's name on another port (`https://agents.example.com:8443`) works; with stable origins, it may be their wildcard's domain itself (`https://mcp-apps.example.com` beside `https://*.mcp-apps.example.com`). State the trade-off without steering: a registrable domain of its own is a different site, optional extra isolation; a sibling name or a port is the same site as the page and its views' requests to the page's origin carry its `SameSite=Strict` cookies; the port form also shares the page's whole cookie jar, since cookies ignore ports, so its views can read the page's cookies that are not `HttpOnly` and set host-only cookies the page receives. With public guests, the sandbox address must be publicly reachable too; it serves only the sandbox page and its script, and the operator's own views then load it over that public route and stop showing while it is down. Its page's header lists every page origin to whoever requests it, so the operator's origins must be names the operator is fine publishing. Whatever terminates TLS issues its certificate; see `docs/deployment.md#dns-and-certificate`.
 
 Set both in `/etc/aos-ui/aos-ui.env` (or `compose/.env` for a Compose-only deployment). Both listeners share the one sandbox. The web server refuses to start if either is missing or not an exact origin, or if the sandbox shares a host and port with an origin in `AOS_UI_PUBLIC_ORIGIN`, is loopback while one of them is not or the reverse, is `http:` under an `https:` one, or is loopback but not a `*.localhost` name.
@@ -118,7 +118,16 @@ boundary. For Tailscale, follow harness-gw's `docs/tailscale.md` (tag, operator
 app-capability grant, HTTPS, and the `funnel` attribute) and add
 `-f compose.tailscale.yaml` after any push overlay; under
 `compose.host.yaml`, state the accepted risk that every local process
-can reach the operator tailnet endpoint and claim any login.
+can reach the operator tailnet endpoint and claim any login. After the first
+start with `tailscale:` configured and no accepted auth key, the node waits
+for approval: run `docker exec <gateway container> harness-gw tailscale login`,
+hand the printed sign-in link to the operator (whoever signs in chooses the
+tailnet), and wait for it to print the node's `https://…ts.net` address.
+`docker exec <gateway container> harness-gw tailscale status` prints the state
+once; expect `running` before handoff. The operator workspace also offers
+**Sign in to Tailscale** while the node waits, and the direct port works
+throughout. See
+[Approve the gateway's Tailscale node](../../../docs/deployment.md#approve-the-gateways-tailscale-node).
 
 ## Stable origins (optional)
 
@@ -215,11 +224,10 @@ For file reads, the `tools-mcp` service fetches from the gateway's file route
 server to server; Compose passes it `AOS_UI_PUBLIC_ORIGIN`, the origins it
 accepts, and `AOS_UI_TOOLS_MCP_UPSTREAMS`, the gateway listener's direct
 port it reads each origin's addresses at. The defaults cover only the loopback
-default origins. Whenever the origins are not those, a tailnet origin
-included, set `AOS_UI_TOOLS_MCP_UPSTREAMS` in `.env`, or the server reads
+default origins. Whenever the origins are not those, set `AOS_UI_TOOLS_MCP_UPSTREAMS` in `.env`, or the server reads
 through whatever is in front of the gateway and a guest's file hairpins out
 through it: in a bridged shape,
-`https://agents.example.com=http://gateway:4100,https://guests.example.com=http://gateway:4101,https://aos.tail1234.ts.net=http://gateway:4100`;
+`https://agents.example.com=http://gateway:4100,https://guests.example.com=http://gateway:4101` (the operator's learned tailnet origin needs no entry);
 under host networking, the same origins to `http://127.0.0.1:4100` and
 `http://127.0.0.1:4101`. Map each origin to its own listener's direct port,
 since only the guest listener accepts a guest signed URL. Install the `aos-invite-link` and `aos-agent-creator` skills
@@ -282,7 +290,6 @@ These go to the gateway operator listener's direct port, in every Compose shape.
 Open a browser window at the aos-test Agent only (never at an Agent that holds real work). An existing tab should reconnect and continue its Session normally; it reloads once only when the web server's `buildId` in `/runtime-config.json` changed. Do not proceed until the tab is stable.
 
 ## Verify before handoff
-
 
 Run the relevant repository checks and service-manager validation. Check the
 private operator endpoint from its intended private network and the guest root

@@ -44,6 +44,11 @@ export type ReadyAgentSummary = {
   creatorSessionId?: string
   /** The operator silenced this Agent's notifications; absent when not. */
   muted?: true
+  /**
+   * Where the operator placed this Agent, a non-negative integer, lower
+   * first; absent when unplaced, which lists it after every placed Agent.
+   */
+  position?: number
 }
 
 export type AgentSummary = ReadyAgentSummary
@@ -63,6 +68,21 @@ export type AgentCatalogEntry = {
   avatarEditable: boolean
   /** Whether the runtime can store a mute for this Agent. */
   muteEditable: boolean
+  /** Whether the runtime can store where the operator places this Agent. */
+  positionEditable: boolean
+  /** Whether the runtime can store a display name the operator gives this Agent. */
+  displayNameEditable: boolean
+  /** Whether the runtime can store a description the operator writes. */
+  descriptionEditable: boolean
+  /**
+   * The operator archived this Agent: it stays listed here, flagged, and
+   * leaves the workspace whatever its visibility. Its Sessions are untouched.
+   */
+  archived?: true
+  /** Whether the runtime can archive this Agent and unarchive it. */
+  archiveEditable: boolean
+  /** The summary's `position`, where the operator placed this Agent. */
+  position?: number
 }
 
 /** Fields an operator changes on an Agent; `avatar: null` clears it. */
@@ -71,6 +91,14 @@ export type AgentUpdate = {
   avatar?: string | null
   /** Mutes the Agent's notifications, or with `false` unmutes them. */
   muted?: boolean
+  /** Places the Agent; a reorder writes each Agent whose place changed. */
+  position?: number
+  /** The Agent's display name, never blank. */
+  displayName?: string
+  /** The Agent's description; an empty one clears it. */
+  description?: string
+  /** Archives the Agent, or with `false` unarchives it; sent alone. */
+  archived?: boolean
 }
 
 // Actionable Agent update refusals; all other failures remain ordinary Errors.
@@ -419,6 +447,18 @@ export type SideQuestion = {
   keep(): Promise<{ sessionId: string }>
 }
 
+/**
+ * The gateway's own Tailscale node: off, starting, waiting for a person to
+ * approve it at `loginUrl`, on the tailnet at `url`, or failed with a short
+ * `error`. It describes the gateway, never this device's connection to it.
+ */
+export type TailnetState =
+  | { state: "off" }
+  | { state: "starting" }
+  | { state: "needs_login"; loginUrl?: string }
+  | { state: "running"; url?: string }
+  | { state: "failed"; error?: string }
+
 /** The complete provider-neutral browser interface consumed by the workspace. */
 export type HarnessRuntime = {
   assistantRuntime: AssistantRuntime
@@ -481,6 +521,11 @@ export type HarnessRuntime = {
    * rejoins past the connection notice's grace; the runtime keeps retrying.
    */
   sessionStatus?: "unavailable" | "reconnecting"
+  /**
+   * The gateway's Tailscale node, present only on an operator surface whose
+   * gateway has reported it; a guest's runtime never carries it.
+   */
+  tailnet?: TailnetState
 }
 
 export type WorkspaceCapabilities = {

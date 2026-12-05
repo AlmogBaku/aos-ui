@@ -47,6 +47,10 @@ fn main() {
             "tailscale_status",
             "tailscale_device_servers",
             "tailscale_sign_out",
+            "tailscale_node_name",
+            "tailscale_set_node_name",
+            "settings_open",
+            "settings_close",
         ]),
     ))
     .expect("tauri-build failed");

@@ -21,14 +21,18 @@ import { ManageAgentsList } from "@/components/workspace/manage-agents"
 import {
   announceLocale,
   announceTheme,
+  onSettingsTabRequested,
+  requestedSettingsTab,
   startAppHost,
   type AppHost,
   type AppTheme,
+  type SettingsTab,
 } from "@/host"
 import { setPreferredLocale } from "@/lib/i18n/client"
 import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 import {
+  useGatewayTailnet,
   useSettingsWorkspace,
   type SettingsConnection,
 } from "@/runtime-adapters/aos"
@@ -39,10 +43,16 @@ import {
   type SettingsGroup,
 } from "./app-notification-settings"
 import { AppUpdateSettings } from "./app-update"
+import { GatewayTailnetRow } from "./gateway-tailnet-row"
 import { ServerAddressSettings } from "./server-address-settings"
 
-const TABS = ["general", "server", "agents", "notifications"] as const
-type Tab = (typeof TABS)[number]
+const TABS = [
+  "general",
+  "server",
+  "agents",
+  "notifications",
+] as const satisfies readonly SettingsTab[]
+type Tab = SettingsTab
 
 const TAB_ICONS = {
   general: SlidersHorizontal,
@@ -60,13 +70,17 @@ const TAB_ICONS = {
  * this window's own connection to the gateway, opened the first time the tab
  * is shown. **Notifications**: this Mac's switch and what AOS notifies about.
  * A choice made here is applied to this window and announced to the
- * workspace window, which is another web view.
+ * workspace window, which is another web view. It opens at the tab the shell
+ * names (the workspace's Manage agents asks for Agents), and Esc closes it
+ * unless something inside it took the key first.
  */
 export function SettingsWindow({
   locale,
   dictionary,
   startHost = startAppHost,
   connectWorkspace,
+  initialTab = requestedSettingsTab(globalThis.location?.search ?? ""),
+  subscribeTab = onSettingsTabRequested,
 }: {
   locale: Locale
   dictionary: Dictionary
@@ -74,17 +88,23 @@ export function SettingsWindow({
   startHost?: () => Promise<AppHost>
   /** Opens this window's own gateway connection; tests hand in a fake. */
   connectWorkspace?: () => SettingsConnection
+  /** The tab it opens at: the one the shell's page address names. */
+  initialTab?: Tab
+  /** Each tab asked for while it is open; tests hand in a fake. */
+  subscribeTab?: (handler: (tab: Tab) => void) => () => void
 }) {
   const copy = dictionary.nativeApp.settings
   const [host, setHost] = useState<AppHost>()
-  const [tab, setTab] = useState<Tab>("general")
-  const [agentsShown, setAgentsShown] = useState(false)
+  const [tab, setTab] = useState<Tab>(initialTab ?? "general")
+  const [agentsShown, setAgentsShown] = useState(tab === "agents")
   const origin = host?.deploymentOrigin() ?? null
   const workspace = useSettingsWorkspace(
     agentsShown && origin !== null,
     connectWorkspace
   )
   const notifications = useAppNotificationSettings(host?.notifications)
+  // Read while the Server tab shows a deployment.
+  const tailnet = useGatewayTailnet(tab === "server" && origin !== null)
   const prefix = useId()
   const tabRefs = useRef(new Map<Tab, HTMLButtonElement>())
 
@@ -104,6 +124,31 @@ export function SettingsWindow({
   useEffect(() => {
     document.title = copy.title
   }, [copy.title])
+
+  useEffect(
+    () =>
+      subscribeTab((next) => {
+        setTab(next)
+        if (next === "agents") setAgentsShown(true)
+      }),
+    [subscribeTab]
+  )
+
+  // Esc closes the window, as a Mac settings window does. Listening on the
+  // window, after the document, lets an open popup or menu take the key first:
+  // Base UI's dismissal cancels the event and stops it at the document.
+  const settingsWindow = host?.settingsWindow
+  useEffect(() => {
+    if (!settingsWindow) return
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      if (event.isComposing) return
+      event.preventDefault()
+      void settingsWindow.close().catch(() => undefined)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [settingsWindow])
 
   const labels: Record<Tab, string> = {
     general: copy.general,
@@ -215,14 +260,22 @@ export function SettingsWindow({
               }
             >
               {host && origin !== null ? (
-                <ServerAddressSettings
-                  dictionary={dictionary}
-                  origin={origin}
-                  forget={host.forget}
-                  mode={host.mode()}
-                  login={host.tailscaleAtLaunch.login}
-                  signOut={host.tailscale.signOut}
-                />
+                <>
+                  <ServerAddressSettings
+                    dictionary={dictionary}
+                    origin={origin}
+                    forget={host.forget}
+                    mode={host.mode()}
+                    login={host.tailscaleAtLaunch.login}
+                    signOut={host.tailscale.signOut}
+                    tailscale={host.tailscale}
+                  />
+                  <GatewayTailnetRow
+                    tailnet={tailnet}
+                    origin={origin}
+                    dictionary={dictionary}
+                  />
+                </>
               ) : (
                 <p className="px-3 py-3 text-muted-foreground">
                   {host ? copy.noAddress : " "}
@@ -230,18 +283,22 @@ export function SettingsWindow({
               )}
             </Group>
           ) : tab === "agents" ? (
-            <section aria-label={copy.agents}>
+            <section
+              aria-label={copy.agents}
+              className="flex min-h-0 flex-1 flex-col"
+            >
               <p className="mb-3 px-1 leading-5 text-pretty text-muted-foreground">
                 {copy.agentsDescription}
               </p>
               {workspace ? (
-                <div className="rounded-xl border border-border bg-card px-3 pt-3">
-                  <ManageAgentsList
-                    workspace={workspace}
-                    dictionary={dictionary}
-                    onVisibilityChanged={async () => undefined}
-                  />
-                </div>
+                // The list scrolls inside its card, so the column header
+                // stays at the card's top edge and the description stays put.
+                <ManageAgentsList
+                  className="min-h-0 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card px-3"
+                  workspace={workspace}
+                  dictionary={dictionary}
+                  onVisibilityChanged={async () => undefined}
+                />
               ) : host && origin === null ? (
                 <p className="px-1 text-muted-foreground">
                   {copy.agentsUnavailable}
