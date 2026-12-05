@@ -172,14 +172,15 @@ Pushing a tag `app-v<version>`, where `<version>` is `version` in
 has not run yet. Each release needs a version higher than the last.
 
 1. `release-build` builds the app with read access only and no secret,
-   ad-hoc signed, under the public release identity, and packs it into
-   `aos-macos-aarch64.app.tar.gz`. Install scripts do not run.
+   ad-hoc signed, under the public release identity, and packs it twice:
+   `aos-macos-aarch64.app.tar.gz` for the updater and `aos-macos-aarch64.dmg`
+   for a first install. Install scripts do not run.
 2. `release-publish` waits for a reviewer to approve the `app-release`
    environment. It never installs the project: it installs only the Tauri CLI
    at the version `bun.lock` pins and checks it against `bun.lock`'s hash. It
    signs the archive with the update key, bound to the release's version,
-   writes `latest.json` pointing at this tag's download, attests the archive's
-   build provenance, and publishes the GitHub release.
+   writes `latest.json` pointing at this tag's download, attests both files'
+   build provenance, and publishes the GitHub release with them.
 
 Before the first release:
 
@@ -200,8 +201,10 @@ Before the first release:
 | `APP_PUBLIC_NAME`                    | repository variable  | The app's name                                    |
 | `APP_PUBLIC_IDENTIFIER`              | repository variable  | The app's bundle id, published with every release |
 
-A release is ad-hoc signed and not notarized, so a first install from the
-browser needs right-click, **Open**. After that, the app updates itself:
+A first install opens the release's `aos-macos-aarch64.dmg` and drags AOS
+to Applications. A release is ad-hoc signed and not notarized, so macOS
+blocks its first open: allow it in **System Settings → Privacy & Security →
+Open Anyway**. After that, the app updates itself:
 by default it installs a new release on its own and restarts into it once
 nobody is using it. **Settings… → General → Updates** turns that off, and offers
 **Update now** or **Restart now**, as does the "update the app" screen.
