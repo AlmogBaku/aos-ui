@@ -53,6 +53,13 @@ pub(crate) fn pin_page_scroll<R: Runtime>(app: &AppHandle<R>) {
             if scroll_view.is_null() {
                 return;
             }
+            // The page keeps clear of the notch and the home indicator itself
+            // (`env(safe-area-inset-*)`, with `viewport-fit=cover`). Left to
+            // adjust, the scroll view takes both insets out of the visible
+            // height too, and the page, pinned to that height, stops short
+            // of the bottom of the screen.
+            // UIScrollViewContentInsetAdjustmentNever.
+            let _: () = msg_send![scroll_view, setContentInsetAdjustmentBehavior: 2isize];
             let pin: Retained<ScrollPin> = msg_send![ScrollPin::class(), new];
             let _: () = msg_send![scroll_view, setDelegate: &*pin];
             let _: () = msg_send![scroll_view, setBounces: false];
