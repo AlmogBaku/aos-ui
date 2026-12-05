@@ -763,7 +763,7 @@ export function ManageAgentsList({
                         ) : (
                           <p
                             className={cn(
-                              "text-sm leading-5 font-medium wrap-anywhere",
+                              "max-w-full truncate text-sm leading-5 font-medium",
                               hidden && "text-muted-foreground"
                             )}
                           >
@@ -785,7 +785,7 @@ export function ManageAgentsList({
                             className="text-muted-foreground"
                           />
                         ) : description ? (
-                          <p className="line-clamp-2 text-sm leading-5 wrap-anywhere text-muted-foreground">
+                          <p className="line-clamp-1 text-sm leading-5 wrap-anywhere text-muted-foreground @md:line-clamp-2">
                             <bdi>{description}</bdi>
                           </p>
                         ) : null}
@@ -1375,11 +1375,18 @@ function InlineText({
       )}
     >
       {value ? (
-        <bdi className={cn("min-w-0", multiline && "line-clamp-2")}>
+        <bdi
+          className={cn(
+            "min-w-0",
+            // A phone-wide list keeps each row to one line of each; the full
+            // text is in the field the pencil opens.
+            multiline ? "line-clamp-1 @md:line-clamp-2" : "truncate"
+          )}
+        >
           {value}
         </bdi>
       ) : (
-        <span className="text-muted-foreground/80">{placeholder}</span>
+        <span className="truncate text-muted-foreground/80">{placeholder}</span>
       )}
       <Pencil
         aria-hidden="true"

@@ -273,6 +273,58 @@ function useStableSessionSections(
   }
 }
 
+/** The event a page's back button sends; the Agent list has no back. */
+function backEventOf(
+  state: MobileNavigatorState
+): "BACK_TO_AGENTS" | "LEAVE_AGENT_SETTINGS" | null {
+  switch (state.view) {
+    case "sessions":
+    case "settings":
+      return "BACK_TO_AGENTS"
+    case "agentSettings":
+      return "LEAVE_AGENT_SETTINGS"
+    default:
+      return null
+  }
+}
+
+/** How far a finger travels before the swipe is read as sideways or not. */
+const BACK_SWIPE_CLAIM_DISTANCE = 10
+/** The share of the width past which a released swipe goes back. */
+const BACK_SWIPE_COMPLETE_SHARE = 0.35
+/** A flick toward the end goes back however short it was, in px per ms. */
+const BACK_SWIPE_FLICK_VELOCITY = 0.5
+const BACK_SWIPE_SETTLE_MS = 250
+/** The page beneath starts this share of the width toward the start edge. */
+const BACK_SWIPE_PARALLAX = 0.3
+
+/**
+ * A back swipe is a mostly horizontal movement toward the inline end: to the
+ * right in English, to the left in Hebrew, the same way the drawer opened.
+ * It waits until the finger has moved far enough to tell.
+ */
+function readBackSwipe(
+  dx: number,
+  dy: number,
+  direction: "ltr" | "rtl"
+): "wait" | "claim" | "ignore" {
+  if (Math.hypot(dx, dy) < BACK_SWIPE_CLAIM_DISTANCE) return "wait"
+  const toward = direction === "ltr" ? dx : -dx
+  return toward > 0 && toward > Math.abs(dy) * 2 ? "claim" : "ignore"
+}
+
+/** A released back swipe goes back past a third of the width or on a flick. */
+export function completesBackSwipe(
+  offset: number,
+  width: number,
+  velocity: number
+): boolean {
+  return (
+    offset > width * BACK_SWIPE_COMPLETE_SHARE ||
+    (offset > 0 && velocity > BACK_SWIPE_FLICK_VELOCITY)
+  )
+}
+
 function normalizeSearch(value: string, locale: "en" | "he") {
   return value.trim().toLocaleLowerCase(locale)
 }
@@ -333,9 +385,154 @@ export function MobileNavigator({
   useLayoutEffect(() => {
     if (state.view === "closed") return
     navigatorRef.current
-      ?.querySelector<HTMLElement>("[data-mobile-navigator-heading]")
+      ?.querySelector<HTMLElement>(
+        "[data-mobile-navigator-heading]:not([inert] *)"
+      )
       ?.focus()
   }, [state])
+
+  // On any page with a back button, swiping the same way the drawer opened
+  // drags the page off and shows the one it goes back to beneath, as iOS
+  // does; released past a third of the width, or flicked, it goes back, else
+  // it springs back. The drawer claims a sideways move with a capturing
+  // document listener, so this listens on the window, which captures first,
+  // and keeps a claimed swipe from the drawer and from scrolling.
+  const backEvent = backEventOf(state)
+  const swipeDirection = locale === "he" ? "rtl" : "ltr"
+  const pageRef = useRef<HTMLDivElement>(null)
+  const underPageRef = useRef<HTMLDivElement>(null)
+  const [backSwiping, setBackSwiping] = useState(false)
+  useEffect(() => {
+    if (!backEvent) return
+    const sign = swipeDirection === "ltr" ? 1 : -1
+    let gesture: {
+      x: number
+      y: number
+      target: EventTarget
+      dragging: boolean
+      offset: number
+      time: number
+      velocity: number
+    } | null = null
+    let settling: number | undefined
+    // A claimed swipe stops its moves at the window, so a row waiting for a
+    // long press never sees the finger move; a touchcancel sent to where the
+    // touch began ends that wait, and this listener lets its own one pass.
+    let cancellingTouch = false
+    const cancelTouch = (target: EventTarget) => {
+      if (typeof TouchEvent !== "function") return
+      cancellingTouch = true
+      try {
+        target.dispatchEvent(
+          new TouchEvent("touchcancel", { bubbles: true, cancelable: false })
+        )
+      } finally {
+        cancellingTouch = false
+      }
+    }
+    const width = () =>
+      navigatorRef.current?.clientWidth || window.innerWidth || 1
+    const place = (offset: number, animate: boolean) => {
+      const transition = animate
+        ? `transform ${BACK_SWIPE_SETTLE_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1)`
+        : ""
+      const page = pageRef.current
+      if (page) {
+        page.style.transition = transition
+        page.style.transform = offset ? `translateX(${sign * offset}px)` : ""
+      }
+      const underPage = underPageRef.current
+      if (underPage) {
+        underPage.style.transition = transition
+        underPage.style.transform = `translateX(${
+          sign * (offset - width()) * BACK_SWIPE_PARALLAX
+        }px)`
+      }
+    }
+    const onStart = (event: TouchEvent) => {
+      const touch = event.touches[0]
+      const target = event.target instanceof Node ? event.target : null
+      const inside = target && navigatorRef.current?.contains(target)
+      gesture =
+        settling === undefined && inside && event.touches.length === 1 && touch
+          ? {
+              target,
+              x: touch.clientX,
+              y: touch.clientY,
+              dragging: false,
+              offset: 0,
+              time: event.timeStamp,
+              velocity: 0,
+            }
+          : null
+    }
+    const onMove = (event: TouchEvent) => {
+      const touch = event.touches[0]
+      if (!gesture || !touch) return
+      const dx = touch.clientX - gesture.x
+      if (!gesture.dragging) {
+        const reading = readBackSwipe(
+          dx,
+          touch.clientY - gesture.y,
+          swipeDirection
+        )
+        if (reading === "wait") return
+        if (reading === "ignore") {
+          gesture = null
+          return
+        }
+        gesture.dragging = true
+        cancelTouch(gesture.target)
+        setBackSwiping(true)
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      const offset = Math.max(0, sign * dx)
+      gesture.velocity =
+        (offset - gesture.offset) / Math.max(1, event.timeStamp - gesture.time)
+      gesture.offset = offset
+      gesture.time = event.timeStamp
+      place(offset, false)
+    }
+    const onEnd = (event: TouchEvent) => {
+      if (cancellingTouch) return
+      const released = gesture
+      gesture = null
+      if (!released?.dragging) return
+      event.stopPropagation()
+      const back = completesBackSwipe(
+        released.offset,
+        width(),
+        released.velocity
+      )
+      const animate = !window.matchMedia?.("(prefers-reduced-motion: reduce)")
+        .matches
+      place(back ? width() : 0, animate)
+      settling = window.setTimeout(
+        () => {
+          settling = undefined
+          setBackSwiping(false)
+          // The page wrapper is keyed by view, so the page gone back to
+          // starts in place; only a page that stays needs its offset cleared.
+          if (back) onStateChange({ type: backEvent })
+          else place(0, false)
+        },
+        animate ? BACK_SWIPE_SETTLE_MS : 0
+      )
+    }
+    const options = { capture: true, passive: false }
+    window.addEventListener("touchstart", onStart, options)
+    window.addEventListener("touchmove", onMove, options)
+    window.addEventListener("touchend", onEnd, options)
+    window.addEventListener("touchcancel", onEnd, options)
+    return () => {
+      window.clearTimeout(settling)
+      window.removeEventListener("touchstart", onStart, options)
+      window.removeEventListener("touchmove", onMove, options)
+      window.removeEventListener("touchend", onEnd, options)
+      window.removeEventListener("touchcancel", onEnd, options)
+    }
+  }, [backEvent, swipeDirection, onStateChange])
 
   /** A draft owns one interview Session, so its row selects that Session. */
   const draftThreadOf = (agentId: string) => {
@@ -365,29 +562,24 @@ export function MobileNavigator({
 
   const direction = locale === "he" ? "rtl" : "ltr"
 
-  return (
-    <div
-      ref={navigatorRef}
-      className={cn(styles.navigator, className)}
-      dir={direction}
-      data-mobile-navigator
-    >
-      {state.view === "agents" ? (
-        <>
-          <header className={styles.header}>
-            <h2 tabIndex={-1} data-mobile-navigator-heading>
-              {copy.agents}
-            </h2>
-            <Button
-              variant="ghost"
-              className={styles.iconButton}
-              type="button"
-              aria-label={copy.close}
-              onClick={() => onStateChange({ type: "DISMISS" })}
-            >
-              <X />
-            </Button>
-          </header>
+  const renderPage = (view: MobileNavigatorState): ReactNode =>
+    view.view === "closed" ? null : view.view === "agents" ? (
+      <>
+        <header className={styles.header}>
+          <h2 tabIndex={-1} data-mobile-navigator-heading>
+            {copy.agents}
+          </h2>
+          <Button
+            variant="ghost"
+            className={styles.iconButton}
+            type="button"
+            aria-label={copy.close}
+            onClick={() => onStateChange({ type: "DISMISS" })}
+          >
+            <X />
+          </Button>
+        </header>
+        <div className={styles.searchRow}>
           <label className={styles.searchField}>
             <Search aria-hidden="true" />
             <span className={styles.srOnly}>{copy.searchAgents}</span>
@@ -399,232 +591,275 @@ export function MobileNavigator({
               onChange={(event) => setAgentQuery(event.currentTarget.value)}
             />
           </label>
-          <nav className={styles.list} aria-label={copy.agents}>
-            {visibleAgents.length ? (
-              visibleAgents.map((agent) => {
-                const selected = agent.id === selectedAgentId
-                return (
-                  <AgentRowContextMenu
-                    key={agent.id}
-                    agentId={agent.id}
-                    locale={locale}
-                    copy={copy.agentMenu}
-                    {...agentMenu?.(agent)}
+          {onNewAgent ? (
+            <Button
+              variant="ghost"
+              className={styles.iconButton}
+              type="button"
+              aria-label={copy.newAgent}
+              title={copy.newAgent}
+              onClick={onNewAgent}
+            >
+              <Plus aria-hidden="true" />
+            </Button>
+          ) : null}
+        </div>
+        <nav className={styles.list} aria-label={copy.agents}>
+          {visibleAgents.length ? (
+            visibleAgents.map((agent) => {
+              const selected = agent.id === selectedAgentId
+              return (
+                <AgentRowContextMenu
+                  key={agent.id}
+                  agentId={agent.id}
+                  locale={locale}
+                  copy={copy.agentMenu}
+                  {...agentMenu?.(agent)}
+                >
+                  <button
+                    type="button"
+                    className={styles.navigationRow}
+                    aria-label={agentRowLabel(agent, selected, copy.agentRow)}
+                    aria-current={selected ? "true" : undefined}
+                    onClick={() => {
+                      // A draft owns one interview and no Session list, so its
+                      // row opens that interview, or closes onto the row it
+                      // already selected while the interview has no Session yet.
+                      if (isDraftAgentId(agent.id)) {
+                        const draftThreadId = draftThreadOf(agent.id)
+                        onStateChange({ type: "DISMISS" })
+                        if (draftThreadId)
+                          onOpenSession(agent.id, draftThreadId)
+                        return
+                      }
+                      onStateChange({
+                        type: "BROWSE_AGENT",
+                        agentId: agent.id,
+                      })
+                    }}
                   >
-                    <button
-                      type="button"
-                      className={styles.navigationRow}
-                      aria-label={agentRowLabel(agent, selected, copy.agentRow)}
-                      aria-current={selected ? "true" : undefined}
-                      onClick={() => {
-                        // A draft owns one interview and no Session list, so its
-                        // row opens that interview, or closes onto the row it
-                        // already selected while the interview has no Session yet.
-                        if (isDraftAgentId(agent.id)) {
-                          const draftThreadId = draftThreadOf(agent.id)
-                          onStateChange({ type: "DISMISS" })
-                          if (draftThreadId)
-                            onOpenSession(agent.id, draftThreadId)
-                          return
-                        }
-                        onStateChange({
-                          type: "BROWSE_AGENT",
-                          agentId: agent.id,
-                        })
-                      }}
-                    >
-                      <span className={styles.agentIcon}>
-                        {renderAgentIcon?.(agent) ?? (
-                          <Bot aria-hidden="true" size={20} />
-                        )}
-                        <AttentionBadge
-                          level={agent.attention}
-                          runningLabel={copy.agentRow.running}
-                          muted={agent.muted}
-                        />
-                      </span>
-                      <span className={styles.rowText}>
-                        <span className={styles.rowTitleLine}>
-                          <bdi className={styles.rowTitle}>{agent.name}</bdi>
-                          {agent.muted ? (
-                            <BellOff
-                              className={styles.mutedMark}
-                              aria-hidden="true"
-                            />
-                          ) : null}
-                        </span>
-                        {agent.description ? (
-                          <bdi className={styles.rowDescription}>
-                            {agent.description}
-                          </bdi>
+                    <span className={styles.agentIcon}>
+                      {renderAgentIcon?.(agent) ?? (
+                        <Bot aria-hidden="true" size={20} />
+                      )}
+                      <AttentionBadge
+                        level={agent.attention}
+                        runningLabel={copy.agentRow.running}
+                        muted={agent.muted}
+                      />
+                    </span>
+                    <span className={styles.rowText}>
+                      <span className={styles.rowTitleLine}>
+                        <bdi className={styles.rowTitle}>{agent.name}</bdi>
+                        {agent.muted ? (
+                          <BellOff
+                            className={styles.mutedMark}
+                            aria-hidden="true"
+                          />
                         ) : null}
                       </span>
-                      <ChevronRight
-                        className={styles.chevron}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </AgentRowContextMenu>
-                )
-              })
-            ) : (
-              <p className={styles.empty}>{copy.noAgents}</p>
-            )}
-          </nav>
-          <footer className={styles.footer}>
-            {onNewAgent ? (
-              <Button variant="ghost" onClick={onNewAgent}>
-                <Plus data-icon="inline-start" />
-                {copy.newAgent}
-              </Button>
-            ) : null}
-            {agentSettings || onManageAgents ? (
-              <Button
-                variant="ghost"
-                onClick={
-                  agentSettings
-                    ? () =>
-                        onStateChange({
-                          type: "OPEN_AGENT_SETTINGS",
-                          from: "agents",
-                        })
-                    : onManageAgents
-                }
-              >
-                <Settings2 data-icon="inline-start" />
-                {copy.manageAgents}
-              </Button>
-            ) : null}
-            {settings ? (
-              <Button
-                variant="ghost"
-                onClick={() => onStateChange({ type: "OPEN_SETTINGS" })}
-              >
-                <SlidersHorizontal data-icon="inline-start" />
-                {copy.preferences}
-              </Button>
-            ) : (
-              preferences
-            )}
-          </footer>
-        </>
-      ) : state.view === "settings" ? (
-        <>
-          <header className={styles.header}>
+                      {agent.description ? (
+                        <bdi className={styles.rowDescription}>
+                          {agent.description}
+                        </bdi>
+                      ) : null}
+                    </span>
+                    <ChevronRight
+                      className={styles.chevron}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </AgentRowContextMenu>
+              )
+            })
+          ) : (
+            <p className={styles.empty}>{copy.noAgents}</p>
+          )}
+        </nav>
+        <footer className={styles.footer}>
+          {/* With a Settings page (the iPhone app), Manage Agents lives
+                inside it, so the footer offers only Settings. */}
+          {!settings && (agentSettings || onManageAgents) ? (
             <Button
               variant="ghost"
-              className={styles.backButton}
-              type="button"
-              aria-label={copy.backToAgents}
-              onClick={() => onStateChange({ type: "BACK_TO_AGENTS" })}
-            >
-              <ArrowLeft aria-hidden="true" />
-              <span>{copy.agents}</span>
-            </Button>
-            <Button
-              variant="ghost"
-              className={styles.iconButton}
-              type="button"
-              aria-label={copy.close}
-              onClick={() => onStateChange({ type: "DISMISS" })}
-            >
-              <X />
-            </Button>
-          </header>
-          <h2
-            className={styles.settingsHeading}
-            tabIndex={-1}
-            data-mobile-navigator-heading
-          >
-            {copy.preferences}
-          </h2>
-          <div className={styles.settings}>{settings}</div>
-        </>
-      ) : state.view === "agentSettings" ? (
-        <>
-          <header className={styles.header}>
-            <Button
-              variant="ghost"
-              className={styles.backButton}
-              type="button"
-              aria-label={
-                state.from === "settings" ? copy.preferences : copy.backToAgents
+              onClick={
+                agentSettings
+                  ? () =>
+                      onStateChange({
+                        type: "OPEN_AGENT_SETTINGS",
+                        from: "agents",
+                      })
+                  : onManageAgents
               }
-              onClick={() => onStateChange({ type: "LEAVE_AGENT_SETTINGS" })}
             >
-              <ArrowLeft aria-hidden="true" />
-              <span>
-                {state.from === "settings" ? copy.preferences : copy.agents}
-              </span>
+              <Settings2 data-icon="inline-start" />
+              {copy.manageAgents}
             </Button>
+          ) : null}
+          {settings ? (
             <Button
               variant="ghost"
-              className={styles.iconButton}
-              type="button"
-              aria-label={copy.close}
-              onClick={() => onStateChange({ type: "DISMISS" })}
+              onClick={() => onStateChange({ type: "OPEN_SETTINGS" })}
             >
-              <X />
+              <SlidersHorizontal data-icon="inline-start" />
+              {copy.preferences}
             </Button>
-          </header>
-          <h2
-            className={styles.settingsHeading}
-            tabIndex={-1}
-            data-mobile-navigator-heading
+          ) : (
+            preferences
+          )}
+        </footer>
+      </>
+    ) : view.view === "settings" ? (
+      <>
+        <header className={styles.header}>
+          <Button
+            variant="ghost"
+            className={styles.backButton}
+            type="button"
+            aria-label={copy.backToAgents}
+            onClick={() => onStateChange({ type: "BACK_TO_AGENTS" })}
           >
-            {copy.manageAgents}
-          </h2>
-          <div className={styles.settings}>{agentSettings}</div>
-        </>
-      ) : (
-        <SessionsView
-          agent={browsedAgent!}
-          threadListRuntime={threadListRuntime}
-          pagedAgentId={pagedAgentId}
-          activeThreadId={activeThreadId}
-          lastSelectedThreadId={catalog!.lastSelectedThreadId}
-          openSessions={stableSections.openSessions}
-          historySessions={stableSections.historySessions}
-          archivedSessions={catalog!.archivedSessions}
-          otherAgentsUnread={otherAgentsUnread}
-          query={sessionQueries[state.agentId] ?? ""}
-          locale={locale}
-          copy={copy}
-          availability={availability}
-          sessionMenu={sessionMenu}
-          renderAgentIcon={renderAgentIcon}
-          onQueryChange={(query) =>
-            setSessionQueries((current) => ({
-              ...current,
-              [state.agentId]: query,
-            }))
-          }
-          onBack={() => onStateChange({ type: "BACK_TO_AGENTS" })}
-          onDismiss={() => onStateChange({ type: "DISMISS" })}
-          onOpenSession={(sessionId) => {
-            onStateChange({ type: "DISMISS" })
-            if (sessionId !== activeThreadId) {
-              onOpenSession(state.agentId, sessionId)
+            <ArrowLeft aria-hidden="true" />
+            <span>{copy.agents}</span>
+          </Button>
+          <Button
+            variant="ghost"
+            className={styles.iconButton}
+            type="button"
+            aria-label={copy.close}
+            onClick={() => onStateChange({ type: "DISMISS" })}
+          >
+            <X />
+          </Button>
+        </header>
+        <h2
+          className={styles.settingsHeading}
+          tabIndex={-1}
+          data-mobile-navigator-heading
+        >
+          {copy.preferences}
+        </h2>
+        <div className={styles.settings}>{settings}</div>
+      </>
+    ) : view.view === "agentSettings" ? (
+      <>
+        <header className={styles.header}>
+          <Button
+            variant="ghost"
+            className={styles.backButton}
+            type="button"
+            aria-label={
+              view.from === "settings" ? copy.preferences : copy.backToAgents
             }
-          }}
-          onCreateSession={() => {
-            onStateChange({ type: "DISMISS" })
-            onCreateSession(state.agentId)
-          }}
-          onRemoveOpenSession={
-            onRemoveOpenSession
-              ? (sessionId) => {
-                  onStateChange({ type: "DISMISS" })
-                  onRemoveOpenSession(state.agentId, sessionId)
-                }
-              : undefined
+            onClick={() => onStateChange({ type: "LEAVE_AGENT_SETTINGS" })}
+          >
+            <ArrowLeft aria-hidden="true" />
+            <span>
+              {view.from === "settings" ? copy.preferences : copy.agents}
+            </span>
+          </Button>
+          <Button
+            variant="ghost"
+            className={styles.iconButton}
+            type="button"
+            aria-label={copy.close}
+            onClick={() => onStateChange({ type: "DISMISS" })}
+          >
+            <X />
+          </Button>
+        </header>
+        <h2
+          className={styles.settingsHeading}
+          tabIndex={-1}
+          data-mobile-navigator-heading
+        >
+          {copy.manageAgents}
+        </h2>
+        <div className={styles.settings}>{agentSettings}</div>
+      </>
+    ) : (
+      <SessionsView
+        agent={browsedAgent!}
+        threadListRuntime={threadListRuntime}
+        pagedAgentId={pagedAgentId}
+        activeThreadId={activeThreadId}
+        lastSelectedThreadId={catalog!.lastSelectedThreadId}
+        openSessions={stableSections.openSessions}
+        historySessions={stableSections.historySessions}
+        archivedSessions={catalog!.archivedSessions}
+        otherAgentsUnread={otherAgentsUnread}
+        query={sessionQueries[view.agentId] ?? ""}
+        locale={locale}
+        copy={copy}
+        availability={availability}
+        sessionMenu={sessionMenu}
+        renderAgentIcon={renderAgentIcon}
+        onQueryChange={(query) =>
+          setSessionQueries((current) => ({
+            ...current,
+            [view.agentId]: query,
+          }))
+        }
+        onBack={() => onStateChange({ type: "BACK_TO_AGENTS" })}
+        onDismiss={() => onStateChange({ type: "DISMISS" })}
+        onOpenSession={(sessionId) => {
+          onStateChange({ type: "DISMISS" })
+          if (sessionId !== activeThreadId) {
+            onOpenSession(view.agentId, sessionId)
           }
-          onAgentDetails={
-            onAgentDetails ? () => onAgentDetails(state.agentId) : undefined
-          }
-          onActionError={onActionError}
-          onSearchSessions={onSearchSessions}
-        />
+        }}
+        onCreateSession={() => {
+          onStateChange({ type: "DISMISS" })
+          onCreateSession(view.agentId)
+        }}
+        onRemoveOpenSession={
+          onRemoveOpenSession
+            ? (sessionId) => {
+                onStateChange({ type: "DISMISS" })
+                onRemoveOpenSession(view.agentId, sessionId)
+              }
+            : undefined
+        }
+        onAgentDetails={
+          onAgentDetails ? () => onAgentDetails(view.agentId) : undefined
+        }
+        onActionError={onActionError}
+        onSearchSessions={onSearchSessions}
+      />
+    )
+
+  const page = renderPage(state)
+
+  return (
+    <div
+      ref={navigatorRef}
+      className={cn(styles.navigator, className)}
+      dir={direction}
+      data-mobile-navigator
+    >
+      {backEvent ? (
+        <div
+          className={styles.pageStack}
+          data-back-swiping={backSwiping ? "" : undefined}
+        >
+          {/* While a back swipe drags the page off, the page it goes back
+              to shows beneath; it is only a picture until the swipe ends. */}
+          {backSwiping ? (
+            <div
+              ref={underPageRef}
+              className={styles.underPage}
+              inert
+              aria-hidden="true"
+            >
+              {renderPage(mobileNavigatorReducer(state, { type: backEvent }))}
+            </div>
+          ) : null}
+          <div key={state.view} ref={pageRef} className={styles.page}>
+            {page}
+          </div>
+        </div>
+      ) : (
+        page
       )}
     </div>
   )

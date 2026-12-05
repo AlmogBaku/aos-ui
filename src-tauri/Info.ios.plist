@@ -2,12 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- An iPhone holds the app upright: sideways, the conversation would run
-	     under the sensor housing. An iPad keeps every orientation
+	<!-- An iPhone turns sideways too, never upside down (the iPhone default);
+	     the page keeps clear of the sensor housing with the left and right
+	     safe-area insets. An iPad keeps every orientation
 	     (UISupportedInterfaceOrientations~ipad, from the generated plist). -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 </dict>
 </plist>

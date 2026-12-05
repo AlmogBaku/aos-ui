@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,6 +11,7 @@ import { useReducer } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
+  completesBackSwipe,
   MobileNavigator,
   mobileNavigatorReducer,
   type MobileNavigatorCopy,
@@ -515,6 +517,8 @@ describe("MobileNavigator", () => {
     }
     render(<Navigator />)
 
+    // With app Settings, Manage Agents lives inside it, not in the footer.
+    expect(screen.queryByRole("button", { name: "Manage Agents" })).toBeNull()
     await user.click(screen.getByRole("button", { name: "Settings" }))
     expect(screen.getByRole("heading", { name: "Settings" })).toHaveFocus()
     expect(screen.getByText("App settings")).toBeVisible()
@@ -533,8 +537,142 @@ describe("MobileNavigator", () => {
       />
     )
     expect(screen.getByRole("button", { name: "Theme" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Manage Agents" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
   })
+
+  it.each([
+    {
+      locale: "en",
+      view: { view: "sessions", agentId: "agent-a" },
+      dx: 80,
+      dy: 10,
+      back: "BACK_TO_AGENTS",
+    },
+    {
+      locale: "en",
+      view: { view: "sessions", agentId: "agent-a" },
+      dx: -80,
+      dy: 10,
+      back: null,
+    },
+    {
+      locale: "en",
+      view: { view: "sessions", agentId: "agent-a" },
+      dx: 6,
+      dy: 0,
+      back: null,
+    },
+    {
+      locale: "en",
+      view: { view: "sessions", agentId: "agent-a" },
+      dx: 80,
+      dy: 60,
+      back: null,
+    },
+    {
+      locale: "he",
+      view: { view: "sessions", agentId: "agent-a" },
+      dx: -80,
+      dy: 10,
+      back: "BACK_TO_AGENTS",
+    },
+    {
+      locale: "he",
+      view: { view: "sessions", agentId: "agent-a" },
+      dx: 80,
+      dy: 10,
+      back: null,
+    },
+    {
+      locale: "en",
+      view: { view: "settings" },
+      dx: 80,
+      dy: 10,
+      back: "BACK_TO_AGENTS",
+    },
+    {
+      locale: "en",
+      view: { view: "agentSettings", from: "settings" },
+      dx: 80,
+      dy: 10,
+      back: "LEAVE_AGENT_SETTINGS",
+    },
+    { locale: "en", view: { view: "agents" }, dx: 80, dy: 10, back: null },
+  ] as const)(
+    "a $locale swipe of $dx,$dy on the $view.view page, released, sends $back",
+    ({ locale, view, dx, dy, back }) => {
+      vi.useFakeTimers()
+      try {
+        const props = defaultProps()
+        props.locale = locale
+        props.state = view
+        const { container } = render(<MobileNavigator {...props} />)
+        const navigator = container.firstElementChild as HTMLElement
+
+        fireEvent.touchStart(navigator, {
+          touches: [{ clientX: 150, clientY: 300 }],
+        })
+        fireEvent.touchMove(navigator, {
+          touches: [{ clientX: 150 + dx, clientY: 300 + dy }],
+        })
+        // Nothing goes back while the finger is still down.
+        expect(props.onStateChange).not.toHaveBeenCalled()
+        fireEvent.touchEnd(navigator, { touches: [] })
+        act(() => vi.advanceTimersByTime(1000))
+
+        if (back)
+          expect(props.onStateChange).toHaveBeenCalledWith({ type: back })
+        else expect(props.onStateChange).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
+  it("a back swipe that starts on a Session row does not open its menu", () => {
+    vi.useFakeTimers()
+    try {
+      const props = defaultProps()
+      props.state = { view: "sessions", agentId: "agent-a" }
+      props.availability = {
+        rename: true,
+        archive: true,
+        delete: false,
+        pin: true,
+        unread: true,
+      }
+      props.sessionMenu = { onRename: vi.fn(), onDelete: vi.fn() }
+      render(<MobileNavigator {...props} />)
+      const row = screen.getByText("Current investigation")
+
+      fireEvent.touchStart(row, { touches: [{ clientX: 100, clientY: 300 }] })
+      act(() => vi.advanceTimersByTime(200))
+      fireEvent.touchMove(row, { touches: [{ clientX: 500, clientY: 302 }] })
+      act(() => vi.advanceTimersByTime(600))
+
+      expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull()
+      fireEvent.touchEnd(row, { touches: [] })
+      act(() => vi.advanceTimersByTime(1000))
+      expect(props.onStateChange).toHaveBeenCalledWith({
+        type: "BACK_TO_AGENTS",
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    { offset: 400, velocity: 0, back: true },
+    { offset: 300, velocity: 0, back: false },
+    { offset: 60, velocity: 0.8, back: true },
+    { offset: 0, velocity: 0.8, back: false },
+  ])(
+    "a back swipe released at $offset px of 1000 moving $velocity px/ms goes back: $back",
+    ({ offset, velocity, back }) => {
+      expect(completesBackSwipe(offset, 1000, velocity)).toBe(back)
+    }
+  )
 
   it("uses RTL direction and exposes the navigation actions", () => {
     const props = defaultProps()
