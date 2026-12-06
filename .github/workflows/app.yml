@@ -160,19 +160,19 @@ jobs:
           dir=src-tauri/target/release/bundle/macos
           app="$(cd "$dir" && ls -d *.app)"
           COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/aos-macos-aarch64.app.tar.gz" -C "$dir" "$app"
-      # The first install: the app beside an Applications link, to drag onto.
-      # hdiutil, not Tauri's dmg bundler, which scripts Finder for its window
-      # layout and needs a logged-in desktop.
+      # The first install: a styled window (src-tauri/dmg) with the app beside
+      # an Applications link to drag it onto. dmgbuild writes the window
+      # layout itself, so it needs no Finder or logged-in desktop; it and its
+      # dependencies install by hash, as wheels only.
       - name: Pack the app for a first install
         run: |
           dir=src-tauri/target/release/bundle/macos
           app="$(cd "$dir" && ls -d *.app)"
-          stage="$RUNNER_TEMP/dmg"
-          mkdir -p "$stage"
-          ditto "$dir/$app" "$stage/$app"
-          ln -s /Applications "$stage/Applications"
-          hdiutil create -volname "${app%.app}" -srcfolder "$stage" -format UDZO \
-            -ov "$RUNNER_TEMP/aos-macos-aarch64.dmg"
+          python3 -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet --require-hashes --only-binary :all: \
+            -r src-tauri/dmg/requirements.txt
+          "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s src-tauri/dmg/settings.py \
+            -D app="$dir/$app" "${app%.app}" "$RUNNER_TEMP/aos-macos-aarch64.dmg"
       # Unarchived, the artifact takes the file's name and ignores `name`.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

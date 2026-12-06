@@ -174,7 +174,10 @@ has not run yet. Each release needs a version higher than the last.
 1. `release-build` builds the app with read access only and no secret,
    ad-hoc signed, under the public release identity, and packs it twice:
    `aos-macos-aarch64.app.tar.gz` for the updater and `aos-macos-aarch64.dmg`
-   for a first install. Install scripts do not run.
+   for a first install. Install scripts do not run. The DMG's window comes
+   from `src-tauri/dmg`: dmgbuild (pinned by hash in `requirements.txt`)
+   lays it out from `settings.py` over `background.png`, which
+   `render-background.sh` renders from `background.html`.
 2. `release-publish` waits for a reviewer to approve the `app-release`
    environment. It never installs the project: it installs only the Tauri CLI
    at the version `bun.lock` pins and checks it against `bun.lock`'s hash. It
