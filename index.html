@@ -2,9 +2,14 @@
 <html lang="en" dir="ltr" class="antialiased">
   <head>
     <meta charset="UTF-8" />
+    <!--
+      The workspace is an app, not a document: the page itself never zooms.
+      Content that zooms (artifact views, Mermaid diagrams) pinches on its own.
+      iOS Safari ignores user-scalable, so globals.css also sets touch-action.
+    -->
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta
       name="description"

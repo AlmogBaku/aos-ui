@@ -190,6 +190,9 @@ html[lang="he"] {
     background: var(--canvas);
     font-family: var(--app-font-sans);
     text-rendering: optimizeLegibility;
+    /* No page pinch zoom or double-tap zoom (index.html's viewport tag);
+       views that zoom handle their own touches. */
+    touch-action: pan-x pan-y;
   }
 
   body {
