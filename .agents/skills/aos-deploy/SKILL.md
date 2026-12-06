@@ -258,7 +258,7 @@ cp /etc/harness-gw/config.yaml /tmp/harness-gw-test.yaml
 # Apply changes to /tmp/harness-gw-test.yaml
 docker ps --format '{{.Names}}' | grep -- '-gateway-1$'
 docker cp /tmp/harness-gw-test.yaml <that container>:/tmp/config.yaml
-docker exec <that container> bun run src/cli.ts config check --config /tmp/config.yaml
+docker exec <that container> harness-gw config check --config /tmp/config.yaml
 ```
 
 It prints `configuration is valid` on success. A failure logs a `gateway.start_failed` event with one line per failing field, or names the secret file it could not read; fix `/tmp/harness-gw-test.yaml` and retry.
