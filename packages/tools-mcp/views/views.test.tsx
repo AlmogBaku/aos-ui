@@ -114,6 +114,14 @@ function fakeApp(readFile: FileReads = async () => ({ contents: [] })) {
             )
           : readFile(uri)
     ),
+    callServerTool: vi.fn<ViewApp["callServerTool"]>(async () => ({
+      content: [],
+      isError: true,
+    })),
+    sendMessage: vi.fn<ViewApp["sendMessage"]>(async () => ({})),
+    waiting: vi.fn<ViewApp["waiting"]>(async ({ items }) => ({
+      items: items ?? [],
+    })),
     downloadFile: vi.fn(async () => ({})),
     openLink: vi.fn(async () => ({})),
     requestDisplayMode: vi.fn(async () => ({ mode: "inline" as const })),

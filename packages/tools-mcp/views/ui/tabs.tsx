@@ -22,7 +22,13 @@ export function Tabs<Name extends string>({
   children,
 }: {
   label: string
-  tabs: readonly { name: Name; label: string }[]
+  /** Each tab; `badge` counts what waits on it, and `title` names the tab with it. */
+  tabs: readonly {
+    name: Name
+    label: string
+    badge?: number | undefined
+    title?: string | undefined
+  }[]
   selected: Name
   onSelect: (name: Name) => void
   className?: string
@@ -67,9 +73,18 @@ export function Tabs<Name extends string>({
           aria-controls={`${id}-panel`}
           tabIndex={tab.name === selected ? 0 : -1}
           className={TAB_CLASS}
+          aria-label={tab.badge ? tab.title : undefined}
           onClick={() => onSelect(tab.name)}
         >
           {tab.label}
+          {tab.badge ? (
+            <span
+              aria-hidden="true"
+              className="ms-1.5 inline-flex min-w-4 justify-center rounded-full bg-primary px-1 text-xs text-background tabular-nums"
+            >
+              {tab.badge > 9 ? "9+" : tab.badge}
+            </span>
+          ) : null}
         </button>
       ))}
     </div>

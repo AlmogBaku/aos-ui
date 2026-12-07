@@ -1,4 +1,11 @@
-import { useMemo, type CSSProperties, type ReactNode } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
@@ -6,6 +13,11 @@ import type { ViewLabels } from "../locale"
 import type { ViewApp } from "../view"
 import { Code, codeLanguage } from "./code"
 import { CopyOver } from "./copy-button"
+import { EDIT_FORMATS, markdownBlocks } from "./review/edits"
+import { EDIT_LIMIT, kit } from "./review/kit"
+import { ReviewOverlay } from "./review/layer"
+import { installSurface } from "./review/surface"
+import { useReviewContext } from "./review/use-review"
 
 function ignore() {}
 
@@ -127,6 +139,11 @@ function components(
   }
 }
 
+/**
+ * Markdown in a box that scrolls. In the side panel and full screen it is
+ * also the review surface: selecting text offers a comment or an edit, and
+ * the layer draws over it.
+ */
 export function Markdown({
   source,
   label,
@@ -142,21 +159,80 @@ export function Markdown({
   labels: ViewLabels["artifact"]
   style: CSSProperties
 }) {
+  const review = useReviewContext()
+  const on = review?.on === true
   const parts = useMemo(
     () => components(openLink, read, labels),
     [openLink, read, labels]
   )
+  // One element per version, which React never reconciles under the edits
+  // the layer lays over its blocks.
+  const rendered = useMemo(
+    () => (
+      <ReactMarkdown
+        key={source}
+        remarkPlugins={[remarkGfm]}
+        components={parts}
+      >
+        {source}
+      </ReactMarkdown>
+    ),
+    [source, parts]
+  )
+  const root = useRef<HTMLDivElement>(null)
+  const wrapper = useRef<HTMLDivElement>(null)
+  const latest = useRef(review)
+  useEffect(() => {
+    latest.current = review
+  })
+  useLayoutEffect(() => {
+    if (on && root.current)
+      latest.current?.setMarkdownBlocks(source, markdownBlocks(root.current))
+  }, [on, rendered, source])
+  useEffect(() => {
+    if (!on || !root.current || !wrapper.current) return
+    const surface = installSurface(
+      window,
+      root.current,
+      kit,
+      (event) => latest.current?.receive(event),
+      { formats: EDIT_FORMATS.markdown, limit: EDIT_LIMIT, frame: false },
+      wrapper.current
+    )
+    const detach = latest.current?.attach(surface.handle)
+    latest.current?.setReviewing(true)
+    return () => {
+      latest.current?.setReviewing(false)
+      detach?.()
+      surface.destroy()
+    }
+  }, [on])
   return (
     <div
       tabIndex={0}
       role="region"
       aria-label={label}
+      aria-description={on ? review?.labels.keys : undefined}
       style={style}
       className="overflow-auto rounded-md bg-muted/40 p-4 text-sm leading-6 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      onClick={(event) => {
+        // A link the layer drew is the file's, and opens as its others do.
+        const link = (event.target as Element).closest?.("a[href]")
+        if (!link || event.defaultPrevented) return
+        event.preventDefault()
+        const href = link.getAttribute("href") ?? ""
+        if (/^https?:\/\//iu.test(href))
+          void openLink({ url: href }).catch(ignore)
+      }}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={parts}>
-        {source}
-      </ReactMarkdown>
+      <div
+        ref={wrapper}
+        data-review-root=""
+        className={on ? "relative pe-10" : undefined}
+      >
+        <div ref={root}>{rendered}</div>
+        {on && review ? <ReviewOverlay review={review} /> : null}
+      </div>
     </div>
   )
 }

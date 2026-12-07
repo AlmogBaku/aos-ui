@@ -10,7 +10,7 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/client"
 import { useSyncExternalStore, type ComponentType } from "react"
 import { createRoot } from "react-dom/client"
-import type { z } from "zod"
+import { z } from "zod"
 
 import type { PresentationViewName } from "../../../shared/presentation/views"
 import {
@@ -23,13 +23,28 @@ import { rateLimited } from "./rate-limit"
 import "./styles.css"
 
 /**
- * The requests a view sends its page, and `fitWidth`, the width in CSS pixels
- * the view takes in its message, or `undefined` to fill it.
+ * The requests a view sends its page; `waiting`, the page's `aos/waiting`,
+ * which keeps what waits to be sent for one file, or with no `items` answers
+ * what it kept; and `fitWidth`, the width in CSS pixels the view takes in its
+ * message, or `undefined` to fill it.
  */
 export type ViewApp = Pick<
   App,
-  "readServerResource" | "downloadFile" | "openLink" | "requestDisplayMode"
-> & { fitWidth: (width: number | undefined) => void }
+  | "readServerResource"
+  | "callServerTool"
+  | "sendMessage"
+  | "downloadFile"
+  | "openLink"
+  | "requestDisplayMode"
+> & {
+  waiting: (params: {
+    fileId: string
+    items?: unknown[]
+  }) => Promise<{ items: unknown[] }>
+  fitWidth: (width: number | undefined) => void
+}
+
+const waitingResultSchema = z.object({ items: z.array(z.unknown()) })
 
 export type ViewProps<T> = {
   value: T
@@ -222,9 +237,22 @@ export function startView<T>(
     { autoResize: false }
   )
   const reportSize = sizeReporter(app)
+  // One pace for every request the page counts, so none is refused.
+  const pace = rateLimited((run: () => Promise<unknown>) => run())
+  const paced =
+    <A extends unknown[], R>(send: (...args: A) => Promise<R>) =>
+    (...args: A) =>
+      pace(() => send(...args)) as Promise<R>
   const viewApp: ViewApp = {
-    readServerResource: rateLimited((params, options) =>
+    readServerResource: paced((params, options) =>
       app.readServerResource(params, options)
+    ),
+    callServerTool: paced((params, options) =>
+      app.callServerTool(params, options)
+    ),
+    sendMessage: paced((params, options) => app.sendMessage(params, options)),
+    waiting: paced((params: { fileId: string; items?: unknown[] }) =>
+      app.request({ method: "aos/waiting", params }, waitingResultSchema)
     ),
     downloadFile: (params) => app.downloadFile(params),
     openLink: (params) => app.openLink(params),

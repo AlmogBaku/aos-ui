@@ -15,6 +15,7 @@ describe("deterministic fixture scenarios", () => {
       ["publish an artifact", "artifact"],
       ["show a png artifact", "artifact-png"],
       ["show an html artifact", "artifact-html"],
+      ["show the markdown artifact", "artifact-markdown"],
       ["play the artifact audio", "artifact-audio"],
       ["play the artifact video", "artifact-video"],
       ["show a spreadsheet artifact", "artifact-spreadsheet"],

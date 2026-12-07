@@ -6,14 +6,21 @@ import {
   ARTIFACT_VIEW_HOST_META,
 } from "../../../../shared/presentation/views"
 import type { ViewLabels } from "../locale"
+import { cn } from "../ui/cn"
 import { Tabs } from "../ui/tabs"
 import type { ViewApp } from "../view"
 import { Code } from "./code"
 import { CopyOver } from "./copy-button"
 import { DOCX_FAILED } from "./docx-frame"
+import { EDIT_FORMATS } from "./review/edits"
+import { FRAME_HIGHLIGHT_CSS, frameEvent, relayScript } from "./review/frame"
+import { EDIT_LIMIT } from "./review/kit"
+import { ReviewOverlay } from "./review/layer"
+import { runsScripts } from "./review/scripts"
+import { useReviewContext } from "./review/use-review"
 import { MAX_ZOOM } from "./zoom"
 
-const TABS = ["preview", "source"] as const
+type HtmlTab = "preview" | "review" | "source"
 
 const CDNS = AGENT_HTML_DOMAINS.join(" ")
 
@@ -376,21 +383,35 @@ export function SandboxFrame({
  * values as it mounts, again each time Preview shows after Source, and never
  * on a write, which the frame already holds, so a write never reloads it.
  */
+/** The review relay a file's frame runs while the view can comment on it. */
+const RELAY_SCRIPT = relayScript({
+  formats: EDIT_FORMATS.html,
+  limit: EDIT_LIMIT,
+  frame: true,
+  css: FRAME_HIGHLIGHT_CSS,
+})
+
 function AgentFrame({
   frame,
   text,
   storage,
   title,
+  relay,
 }: {
   frame: RefObject<HTMLIFrameElement | null>
   text: string
   storage: AgentStorage | undefined
   title: string
+  relay: boolean
 }) {
   const html = useMemo(
     () =>
-      withPolicy(text, AGENT_HTML_CSP, [ZOOM_SCRIPT, standInsScript(storage)]),
-    [text, storage]
+      withPolicy(text, AGENT_HTML_CSP, [
+        ZOOM_SCRIPT,
+        standInsScript(storage),
+        ...(relay ? [RELAY_SCRIPT] : []),
+      ]),
+    [text, storage, relay]
   )
   return <SandboxFrame frame={frame} html={html} title={title} />
 }
@@ -401,6 +422,11 @@ function AgentFrame({
  * among the view's controls; the arrow keys, Home, and End move between them.
  * A link the file opens goes to `openLink`; the values it stores are saved
  * under `fileId` where `agentStorage` keeps them.
+ *
+ * With the comment layer, the frame also runs the review relay. A file that
+ * runs scripts of its own gets a Review tab beside Preview, so the page keeps
+ * its clicks on Preview; any other file is reviewed in Preview. Moving
+ * between the two does not load the page again.
  */
 export function HtmlPreview({
   text,
@@ -417,12 +443,24 @@ export function HtmlPreview({
   read: ViewApp["readServerResource"]
   openLink: ViewApp["openLink"]
 }) {
+  const review = useReviewContext()
+  const on = review?.on === true
+  const scripts = useMemo(() => on && runsScripts(text), [on, text])
   const storage = useMemo(
     () => agentStorage(window, fileId, expectedHost()),
     [fileId]
   )
-  const [tab, setTab] = useState<(typeof TABS)[number]>("preview")
+  const [tab, setTab] = useState<HtmlTab>("preview")
+  const tabs: HtmlTab[] = scripts
+    ? ["preview", "review", "source"]
+    : ["preview", "source"]
+  const shown = tabs.includes(tab) ? tab : "preview"
+  const reviewing = on && shown === (scripts ? "review" : "preview")
   const frame = useRef<HTMLIFrameElement>(null)
+  const latest = useRef(review)
+  useEffect(() => {
+    latest.current = review
+  })
   useEffect(() => {
     const relay = (event: MessageEvent) => {
       const message = agentMessage(
@@ -433,27 +471,63 @@ export function HtmlPreview({
       if (message?.type === AGENT_LINK)
         void openLink({ url: message.url }).catch(() => undefined)
       else if (message?.type === AGENT_STORAGE) storage?.save(message.items)
+      else {
+        const reported = frameEvent(event, frame.current?.contentWindow)
+        if (reported) latest.current?.receive(reported)
+      }
     }
     window.addEventListener("message", relay)
     return () => window.removeEventListener("message", relay)
   }, [openLink, storage])
+  // The layer speaks to the frame while it shows.
+  const framed = shown !== "source"
+  useEffect(() => {
+    if (!on || !framed) return
+    const detach = latest.current?.attach((command) =>
+      frame.current?.contentWindow?.postMessage(command, "*")
+    )
+    return () => detach?.()
+  }, [on, framed])
+  useEffect(() => {
+    latest.current?.setReviewing(reviewing)
+  }, [reviewing])
+  const waiting =
+    (review?.drafts.length ?? 0) +
+    (review?.waiting.filter((entry) => entry.item.kind === "reply").length ?? 0)
   return (
     <div className="flex flex-col" style={{ height }}>
       <Tabs
         toolbar
         label={labels.htmlView}
-        tabs={TABS.map((name) => ({ name, label: labels[name] }))}
-        selected={tab}
+        tabs={tabs.map((name) =>
+          name === "review" && review
+            ? {
+                name,
+                label: review.labels.review,
+                badge: waiting,
+                title: review.labels.reviewLabel(waiting),
+              }
+            : { name, label: labels[name as "preview" | "source"] }
+        )}
+        selected={shown}
         onSelect={setTab}
         className="min-h-0 flex-1"
       >
-        {tab === "preview" ? (
-          <AgentFrame
-            frame={frame}
-            text={text}
-            storage={storage}
-            title={labels.htmlTitle}
-          />
+        {framed ? (
+          <div
+            className={cn("relative h-full", reviewing && review && "pe-10")}
+          >
+            <AgentFrame
+              frame={frame}
+              text={text}
+              storage={storage}
+              title={labels.htmlTitle}
+              relay={on}
+            />
+            {reviewing && review ? (
+              <ReviewOverlay review={review} framed />
+            ) : null}
+          </div>
         ) : (
           <CopyOver text={text} labels={labels} className="h-full">
             <Code

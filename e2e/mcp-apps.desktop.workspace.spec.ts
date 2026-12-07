@@ -337,3 +337,71 @@ test("the artifact view runs test.html sandboxed with storage, opening its link 
   }
   expect(reached).toEqual([])
 })
+
+/** Selects `part` of the first text in `element` that holds it, as a drag would. */
+const selectPart = (element: Element, part: string) => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const at = node.textContent?.indexOf(part) ?? -1
+    if (at < 0) continue
+    const range = document.createRange()
+    range.setStart(node, at)
+    range.setEnd(node, at + part.length)
+    const selection = getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return
+  }
+  throw new Error(`No text holds ${part}`)
+}
+
+test("the artifact view comments on a Markdown passage widened to whole words, edits another in place, and sends both as one message", async ({
+  page,
+}) => {
+  await page.goto("/en/agent-aster/thread-aster-market")
+  await ready(page)
+
+  await send(page, "Show the markdown artifact")
+  await artifactFrame(page, "enterprise-ai-brief.md")
+    .getByRole("button", { name: "View enterprise-ai-brief.md" })
+    .click()
+  const view = panelView(page, "enterprise-ai-brief.md")
+  await expect(view.getByText("Select text to comment or edit")).toBeVisible()
+  const paragraph = view.locator("p", { hasText: "Investment is moving" })
+
+  // A selection inside a word quotes the whole word.
+  await paragraph.evaluate(selectPart, "ilot")
+  await view
+    .getByRole("button", { name: "Comment on the selected text" })
+    .click()
+  await expect(view.getByText("“pilots”")).toBeVisible()
+  await view
+    .getByRole("textbox", { name: "Comment for the Agent" })
+    .fill("Name the two pilots")
+  await view.getByRole("button", { name: "Add comment" }).click()
+
+  // An edit opens the passage's block in place; Enter finishes it.
+  await paragraph.evaluate(selectPart, "12%")
+  await view
+    .getByRole("button", { name: "Edit the passage that holds the selection" })
+    .click()
+  await expect(view.getByRole("toolbar", { name: "Formatting" })).toBeVisible()
+  await page.keyboard.type("9%")
+  await page.keyboard.press("Enter")
+  await expect(view.getByRole("toolbar", { name: "Formatting" })).toBeHidden()
+
+  // The message's opening line, and the message it opens.
+  const opener = page.getByText(
+    /^Comments and edits on enterprise-ai-brief\.md$/u
+  )
+  const message = opener.locator("xpath=..")
+  await expect(opener).toHaveCount(0)
+  await view.getByRole("button", { name: "Send 1 comment and 1 edit" }).click()
+  await expect(opener).toBeVisible()
+  await expect(message).toContainText('"pilots" — Name the two pilots')
+  await expect(message).toContainText("12% uplift")
+  await expect(message).toContainText("→")
+  await expect(message).toContainText("9% uplift")
+  // What was sent no longer waits.
+  await expect(view.getByRole("button", { name: /^Send / })).toHaveCount(0)
+})
