@@ -186,6 +186,7 @@ function GuestArtifactShell({
   messageRewind,
   connectionStatus,
   sessionStatus,
+  sendAppMessage,
 }: {
   locale: Locale
   agentId: string
@@ -193,6 +194,7 @@ function GuestArtifactShell({
   artifacts: AosArtifactAdapter
   mcpApps: AosMcpAppAdapter
   mcpAppOrigins: DeploymentOrigins | undefined
+  sendAppMessage: (text: string) => Promise<boolean>
   title?: string
   message?: string
   brandName: string
@@ -222,6 +224,7 @@ function GuestArtifactShell({
         origins={mcpAppOrigins}
         connectionStatus={connectionStatus}
         messages={messages}
+        sendAppMessage={sendAppMessage}
       >
         <GuestConversationShell
           locale={locale}
@@ -529,6 +532,28 @@ function ReadyGuestAosSurface({
       steeringAvailable,
     ]
   )
+  // An invitation has no queue: a view's message sent while the Agent works
+  // steers the running turn, as the guest's own typed message does, and is
+  // refused where the Session cannot steer.
+  const sendAppMessage = useCallback(
+    async (text: string) => {
+      if (!runtime.thread.getState().isRunning) {
+        runtime.thread.append({
+          role: "user",
+          content: [{ type: "text", text }],
+        })
+        return true
+      }
+      if (!steeringAvailable) return false
+      return connection
+        .steer({ sessionId, requestId: crypto.randomUUID(), text })
+        .then(
+          () => true,
+          () => false
+        )
+    },
+    [connection, runtime, sessionId, steeringAvailable]
+  )
   const composer = useMemo<ThreadComponents["Composer"]>(
     () =>
       function GuestPendingComposer({ fallback }) {
@@ -574,6 +599,7 @@ function ReadyGuestAosSurface({
               )}
               connectionStatus={connectionOutage}
               sessionStatus={sessionNotice}
+              sendAppMessage={sendAppMessage}
             />
           </VoiceMediaProvider>
         </AssistantRuntimeProvider>

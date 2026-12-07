@@ -1,6 +1,6 @@
 "use client"
 
-import { useAui } from "@assistant-ui/react"
+import { useAui, useAuiState } from "@assistant-ui/react"
 import {
   AppBridge,
   PostMessageTransport,
@@ -34,6 +34,12 @@ import type { DeploymentOrigins } from "@shared/listener-origins"
 import { sandboxPageUrl, sandboxPolicyOrigins } from "@shared/mcp-app-sandbox"
 
 import { AppUnavailable } from "./app-unavailable"
+import {
+  AppWaitingRequestSchema,
+  createWaitingStore,
+  filesIdentity,
+  waitingScope,
+} from "./app-waiting"
 import {
   appMessageText,
   createRateLimiter,
@@ -148,6 +154,12 @@ export type McpAppFrameProps = {
   adapter: McpAppAdapter
   /** The deployment's origins; without them, or off them, no view shows. */
   origins: DeploymentOrigins | undefined
+  /**
+   * Sends a view's message as the person's next turn and answers whether the
+   * runtime took it. Without it, the message joins this thread as the
+   * composer's would.
+   */
+  sendAppMessage?: (text: string) => Promise<boolean>
   /** The view's name: its frame's, and its header's in full screen. */
   title: string
   /** The type of the file the view shows, under its name in full screen. */
@@ -185,6 +197,7 @@ export default function McpAppFrame({
   onUnavailable,
   placement = "inline",
   onMove,
+  sendAppMessage,
 }: McpAppFrameProps) {
   const frame = useRef<HTMLIFrameElement>(null)
   const container = useRef<HTMLDivElement>(null)
@@ -204,6 +217,7 @@ export default function McpAppFrame({
   const displayModeRef = useRef(displayMode)
   const offered = offeredDisplayModes(onMove !== undefined)
   const aui = useAui()
+  const agentRunning = useAuiState((state) => state.thread.isRunning)
   const { labels, locale, direction } = useToolUiLocale()
   const { forcedTheme, resolvedTheme } = useTheme()
   const theme =
@@ -242,6 +256,7 @@ export default function McpAppFrame({
     target,
     connectionStatus,
   })
+  const identity = filesIdentity(files)
   const context = useRef({
     aui,
     locale,
@@ -252,6 +267,7 @@ export default function McpAppFrame({
     onMove,
     files,
     renew,
+    sendAppMessage,
   })
   useEffect(() => {
     context.current = {
@@ -264,6 +280,7 @@ export default function McpAppFrame({
       onMove,
       files,
       renew,
+      sendAppMessage,
     }
   }, [
     aui,
@@ -274,6 +291,7 @@ export default function McpAppFrame({
     onUnavailable,
     placement,
     renew,
+    sendAppMessage,
     toolName,
   ])
 
@@ -307,6 +325,10 @@ export default function McpAppFrame({
     ...(filesRevision === undefined
       ? {}
       : { "aos/filesRevision": filesRevision }),
+    // Who opened the view, as the gateway signed it for the view's server, and
+    // whether the Agent is working now.
+    ...(identity ? { "aos/identity": identity } : {}),
+    "aos/agentRunning": agentRunning,
     // Inline, the view grows with its content; elsewhere it fills its space.
     ...(size === undefined
       ? {}
@@ -325,11 +347,11 @@ export default function McpAppFrame({
     latestHostContext.current = hostContext
   })
   // Renewed addresses reach the view at once, before their old tokens lapse,
-  // as does a new revision of its file.
+  // as does a new revision of its file and a turn's start or end.
   useEffect(() => {
     if (initialized)
       bridgeRef.current?.setHostContext(latestHostContext.current())
-  }, [files, filesRevision, initialized])
+  }, [agentRunning, files, filesRevision, initialized])
 
   useEffect(() => {
     const element = container.current
@@ -496,11 +518,28 @@ export default function McpAppFrame({
     bridge.onmessage = async (params) => {
       const text = admit() ? appMessageText(params) : undefined
       if (text === undefined) return { isError: true }
-      context.current.aui
-        .thread()
-        .append({ role: "user", content: [{ type: "text", text }] })
+      const { aui, sendAppMessage: send } = context.current
+      if (send) return (await send(text)) ? {} : { isError: true }
+      aui.thread().append({ role: "user", content: [{ type: "text", text }] })
       return {}
     }
+    // What waits to be sent for one of the view's files, kept in this browser
+    // for the Session. Only a view the gateway signed an identity for keeps
+    // anything, and only under a file that identity names.
+    const waiting = createWaitingStore(window.localStorage)
+    bridge.setRequestHandler(AppWaitingRequestSchema, ({ params }) => {
+      if (!admit()) refuse()
+      const scope = waitingScope(
+        filesIdentity(context.current.files)?.token,
+        target,
+        params.fileId
+      )
+      if (!scope) throw new Error("The view keeps nothing for this file")
+      if (params.items === undefined) return { items: waiting.take(scope) }
+      if (!waiting.keep(scope, params.items))
+        throw new Error("The waiting items could not be kept")
+      return { items: params.items }
+    })
     // What the view tells the model goes to the runtime as the view sent it;
     // one the runtime cannot take, or that fails, answers the view with the
     // spec's error for a refused or failed update.
