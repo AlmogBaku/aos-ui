@@ -11,11 +11,14 @@ import { TailscaleNodeNameRow } from "./tailscale-node-name"
  * it, and the ways to leave it: **Change address**, and, through the built-in
  * Tailscale node, its name on the tailnet and **Sign out of Tailscale**.
  * Each way out asks first; then the shell
- * forgets the address (signing the node out before) and restarts the app,
- * which drops the old grant; the next launch asks how to connect. Where the
- * app cannot restart itself, it says to close and reopen it. Text takes the
+ * forgets the address (signing the node out before) and ends its grant. On
+ * macOS the app restarts, and the next launch asks how to connect; on iOS
+ * the page reloads into the address entry (`onForgotten`). Text takes the
  * size of the group it sits in.
  */
+/** A page load starts the app over: with nothing stored, at the address entry. */
+const reloadPage = () => window.location.reload()
+
 export function ServerAddressSettings({
   dictionary,
   origin,
@@ -24,6 +27,7 @@ export function ServerAddressSettings({
   login = null,
   signOut,
   tailscale,
+  onForgotten = reloadPage,
 }: {
   dictionary: Dictionary
   origin: string
@@ -36,6 +40,8 @@ export function ServerAddressSettings({
   signOut?: () => Promise<unknown>
   /** The built-in Tailscale node's name on the tailnet. */
   tailscale?: Pick<AppTailscale, "nodeName" | "setNodeName">
+  /** The address is forgotten in this run (iOS): go to the address entry. */
+  onForgotten?: () => void
 }) {
   const copy = dictionary.nativeApp.settings
   const [step, setStep] = useState<
@@ -43,7 +49,6 @@ export function ServerAddressSettings({
     | "confirm-change"
     | "confirm-sign-out"
     | "working"
-    | "restart-required"
     | "failed"
     | "sign-out-failed"
   >("idle")
@@ -68,15 +73,8 @@ export function ServerAddressSettings({
       return
     }
     // "restarting": the app is going away; nothing more to show.
-    if (result === "restart_required") setStep("restart-required")
+    if (result === "forgotten") onForgotten()
   }
-
-  if (step === "restart-required")
-    return (
-      <p role="status" className="px-3 py-3 leading-5 text-pretty">
-        {copy.restartRequired}
-      </p>
-    )
 
   const asking =
     step === "confirm-change" ||

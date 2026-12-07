@@ -87,7 +87,10 @@ export type AppHost = {
    * stored then.
    */
   connect(address: string, mode: ConnectionMode): Promise<ConnectResult>
-  /** Asks the shell to clear the stored origin and restart. */
+  /**
+   * Asks the shell to clear the stored origin and end its grant; on macOS
+   * the app then restarts. Afterwards `connect` may take a new address.
+   */
   forget(): Promise<ForgetResult>
   /** `fetch` to the stored deployment through the shell's http plugin. */
   fetcher(): Fetcher
@@ -326,9 +329,6 @@ export function createAppHost(
     runtimeConfig: status.runtimeConfig,
     launchError: status.launchError,
   }
-  // Once forgotten, no address is stored until the app restarts, and the
-  // shell refuses every socket meanwhile.
-  let forgotten = false
   const stored = () => {
     if (origin === null) throw new Error("No deployment address is stored")
     return origin
@@ -379,9 +379,6 @@ export function createAppHost(
     },
     launch: () => launch,
     async connect(address, connectionMode) {
-      // The shell refuses this too; asking it would only say the same.
-      if (forgotten)
-        throw asConnectError({ code: "restart_required", detail: "" })
       try {
         const result = await bridge.invoke<ConnectResult>(
           SHELL_COMMANDS.connect,
@@ -398,7 +395,6 @@ export function createAppHost(
     },
     async forget() {
       const result = await bridge.invoke<ForgetResult>(SHELL_COMMANDS.forget)
-      forgotten = true
       origin = null
       mode = null
       launch = { runtimeConfig: null, launchError: null }

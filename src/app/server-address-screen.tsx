@@ -147,7 +147,7 @@ export function ServerAddressScreen({
 /**
  * The app's screen when the stored deployment did not answer at launch: the
  * reason, a retry (`connect` to the stored address again), and a way to
- * change the address, which forgets it and restarts the app.
+ * change the address, which forgets it and asks for a new one.
  */
 export function LaunchFailureScreen({
   locale,

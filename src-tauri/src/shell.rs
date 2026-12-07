@@ -56,7 +56,7 @@ fn report(
     state: &AddressState,
     launch: &LaunchOutcome,
 ) -> (Option<String>, Option<String>, Option<ConnectError>) {
-    let stored_origin = state.reported_origin().map(str::to_owned);
+    let stored_origin = state.stored.clone();
     let (runtime_config, launch_error) = match (&stored_origin, launch) {
         (Some(_), Some(Ok(config))) => (Some(config.clone()), None),
         (Some(_), Some(Err(error))) => (None, Some(error.clone())),
@@ -146,15 +146,45 @@ impl Shell {
 /// keeps host and port exact (tauri-plugin-http-2.9.0/src/scope.rs,
 /// `parse_url_pattern`).
 fn http_grant(identifier: String, window: &str, origin: &str) -> CapabilityBuilder {
+    http_scope(identifier, window, origin, Entry::Allow)
+}
+
+/// The http plugin's `http:default` denying exactly `origin`, for one window
+/// and local content only: the very entry its grant allowed, so it matches
+/// every URL that grant did. The plugin refuses a URL any deny entry matches,
+/// whatever allows it (tauri-plugin-http-2.9.0/src/scope.rs,
+/// `Scope::is_allowed`), and the window's capabilities are resolved afresh on
+/// every request (tauri-2.12.7/src/webview/mod.rs, `resolve_access`). Tauri
+/// can add a runtime capability but never remove one (`RuntimeAuthority` has
+/// only `add_capability`), so this is how a grant ends without a restart.
+fn http_revoke(identifier: String, window: &str, origin: &str) -> CapabilityBuilder {
+    http_scope(identifier, window, origin, Entry::Deny)
+}
+
+enum Entry {
+    Allow,
+    Deny,
+}
+
+fn http_scope(identifier: String, window: &str, origin: &str, entry: Entry) -> CapabilityBuilder {
+    let scope = vec![serde_json::json!({ "url": origin })];
+    let (allow, deny) = match entry {
+        Entry::Allow => (scope, Vec::new()),
+        Entry::Deny => (Vec::new(), scope),
+    };
     CapabilityBuilder::new(identifier)
         .window(window)
         .local(true)
-        .permission_scoped(
-            "http:default",
-            vec![serde_json::json!({ "url": origin })],
-            Vec::<serde_json::Value>::new(),
-        )
+        .permission_scoped("http:default", allow, deny)
 }
+
+/// Every window a grant goes to: the workspace window, and on macOS the
+/// settings window.
+const GRANTED_WINDOWS: &[&str] = if cfg!(desktop) {
+    &[MAIN_WINDOW, SETTINGS_WINDOW]
+} else {
+    &[MAIN_WINDOW]
+};
 
 /// The settings window's grant of the stored origin, beside the workspace
 /// window's (`capabilities/settings.json` gives it no static http scope).
@@ -198,8 +228,9 @@ impl<R: Runtime> Host for AppHost<'_, R> {
         }
         // One capability per window, each bound to that window and local
         // content only. A runtime capability cannot be removed again; a
-        // restart drops it (measured by the probe, row 9).
-        let n = state.granted.len() + 1;
+        // forget adds one that denies the origin (`http_revoke`), and a
+        // restart drops both (measured by the probe, row 9).
+        let n = state.granted.len() + state.revoked.len() + 1;
         self.app
             .add_capability(http_grant(format!("runtime-http-{n}"), MAIN_WINDOW, origin))
             .map_err(|e| e.to_string())?;
@@ -705,13 +736,47 @@ async fn connect_and_record<F: Fetch, H: Host>(
 #[serde(rename_all = "snake_case")]
 pub enum ForgetResult {
     Restarting,
-    RestartRequired,
+    Forgotten,
 }
 
-/// Clears the stored address, ends every socket, and restarts (macOS). On iOS
-/// an app cannot relaunch itself (`AppHandle::restart` spawns the binary and
-/// exits, tauri-2.12.7/src/process.rs), so it answers `restart_required` and
-/// keeps refusing sockets and a new connect until the operator reopens it.
+/// Denies each of `origins` to every granted window ([`http_revoke`]).
+/// `first` numbers the capabilities apart from earlier revokes'.
+fn revoke<R: Runtime>(app: &AppHandle<R>, first: usize, origins: &[String]) -> Result<(), String> {
+    for (n, origin) in (first..).zip(origins) {
+        for window in GRANTED_WINDOWS {
+            app.add_capability(http_revoke(
+                format!("runtime-http-revoke-{window}-{n}"),
+                window,
+                origin,
+            ))
+            .map_err(|e| format!("could not revoke the address: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Ends every request and response body the pages opened through the http
+/// plugin, so nothing reads on from the forgotten origin. Of the plugins the
+/// pages may call, only the http plugin keeps resources in a webview's table,
+/// and a page reloads after a forget, so no one still holds these ids.
+fn close_page_resources<R: Runtime>(app: &AppHandle<R>) {
+    for webview in app.webview_windows().values() {
+        let mut table = webview.resources_table();
+        let ids: Vec<_> = table.names().map(|(id, _)| id).collect();
+        for id in ids {
+            let _ = table.close(id);
+        }
+    }
+}
+
+/// Clears the stored address and ends its grant in this process: the http
+/// plugin is told to deny the origin to every granted window, the pages'
+/// open requests and every shell socket end, and nothing is stored, so
+/// `socket_open` refuses until a new address connects, which gets its own
+/// grant. The forgotten origin cannot be granted again in this run
+/// ([`AddressState::forget`]). On iOS that is all, and the page goes to the
+/// address entry. macOS also restarts, as before, which drops every runtime
+/// capability and lets the next launch choose the window's proxy afresh.
 #[tauri::command]
 pub async fn forget_address<R: Runtime>(
     app: AppHandle<R>,
@@ -721,18 +786,24 @@ pub async fn forget_address<R: Runtime>(
     match std::fs::remove_file(config_dir(&app)?.join(ADDRESS_FILE)) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        // Restarting now would bring the old address back.
+        // Going on would bring the old address back at the next launch.
         Err(e) => return Err(format!("could not clear the stored address: {e}")),
     }
     {
+        // Under the state lock: a launch grant, which runs outside
+        // `exclusive`, cannot land between the forget and the denies. A
+        // failed deny leaves the state as it was and reports the failure.
         let mut state = shell.lock();
-        state.stored = None;
-        state.forgotten = true;
+        let mut forgotten = state.clone();
+        let origins = forgotten.forget();
+        revoke(&app, state.revoked.len() + 1, &origins)?;
+        *state = forgotten;
     }
     shell.sockets.drop_all().await;
+    close_page_resources(&app);
 
     if cfg!(target_os = "ios") {
-        return Ok(ForgetResult::RestartRequired);
+        return Ok(ForgetResult::Forgotten);
     }
     // Answer first, then restart: `request_restart` exits the event loop and
     // relaunches the binary (tauri-2.12.7/src/app.rs).
@@ -876,8 +947,8 @@ mod tests {
             "restarting"
         );
         assert_eq!(
-            serde_json::to_value(ForgetResult::RestartRequired).unwrap(),
-            "restart_required"
+            serde_json::to_value(ForgetResult::Forgotten).unwrap(),
+            "forgotten"
         );
     }
 
@@ -938,13 +1009,90 @@ mod tests {
     fn a_forgotten_address_reports_nothing() {
         let mut launch = Launch::default();
         launch.connected(CONFIG);
-        let forgotten = AddressState {
+        let mut forgotten = AddressState {
             stored: Some(ORIGIN.into()),
             granted: vec![ORIGIN.into()],
-            forgotten: true,
             ..AddressState::default()
         };
+        forgotten.forget();
         assert_eq!(report(&forgotten, &launch.outcome), (None, None, None));
+    }
+
+    type MockWindow = tauri::WebviewWindow<tauri::test::MockRuntime>;
+
+    /// The http plugin's `fetch` from `window`'s bundled page: `Ok` once the
+    /// plugin built the request (it sends nothing before `fetch_send`), else
+    /// the refusal.
+    fn page_fetch(window: &MockWindow, url: &str) -> Result<(), String> {
+        let config = serde_json::json!({ "method": "GET", "url": url, "headers": [] });
+        let encoded = percent_encoding::utf8_percent_encode(
+            &config.to_string(),
+            percent_encoding::NON_ALPHANUMERIC,
+        )
+        .to_string();
+        let mut headers = tauri::http::HeaderMap::new();
+        headers.insert("client-config", encoded.parse().unwrap());
+        tauri::test::get_ipc_response(
+            window,
+            tauri::webview::InvokeRequest {
+                cmd: "plugin:http|fetch".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Raw(Vec::new()),
+                headers,
+                invoke_key: tauri::test::INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|_| ())
+        .map_err(|refusal| refusal.to_string())
+    }
+
+    /// Whether `fetch` was refused for the http plugin's scope (the command
+    /// itself still allowed).
+    fn out_of_scope(result: Result<(), String>) -> bool {
+        result.is_err_and(|refusal| refusal.contains("url not allowed on the configured scope"))
+    }
+
+    #[test]
+    fn a_revoke_ends_the_grant_and_a_new_origin_gets_its_own() {
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_http::init())
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+        let page = tauri::WebviewWindowBuilder::new(&app, MAIN_WINDOW, Default::default())
+            .build()
+            .unwrap();
+        let other = "https://other.example";
+        let old_urls = [
+            format!("{ORIGIN}/api/v1/runtime"),
+            format!("{ORIGIN}:443/api/v1/files?path=a"),
+            ORIGIN.to_string(),
+        ];
+        // No static http permission: the command itself is refused.
+        assert!(page_fetch(&page, &old_urls[0]).is_err());
+
+        app.add_capability(http_grant("runtime-http-1".into(), MAIN_WINDOW, ORIGIN))
+            .unwrap();
+        for url in &old_urls {
+            assert_eq!(page_fetch(&page, url), Ok(()), "{url}");
+        }
+        assert!(page.resources_table().names().next().is_some());
+
+        revoke(app.handle(), 1, &[ORIGIN.to_string()]).unwrap();
+        close_page_resources(app.handle());
+        assert!(page.resources_table().names().next().is_none());
+        for url in &old_urls {
+            assert!(out_of_scope(page_fetch(&page, url)), "still reaches {url}");
+        }
+
+        app.add_capability(http_grant("runtime-http-2".into(), MAIN_WINDOW, other))
+            .unwrap();
+        assert_eq!(
+            page_fetch(&page, &format!("{other}/api/v1/runtime")),
+            Ok(())
+        );
+        assert!(out_of_scope(page_fetch(&page, &old_urls[0])));
     }
 
     #[test]

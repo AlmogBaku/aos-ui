@@ -65,6 +65,11 @@ objc2-core-foundation = "=0.3.2"
 # The completion handler of the in-app sign-in sheet (src/ios.rs).
 block2 = "=0.6.2"
 
+[dev-dependencies]
+# `test`: the mock runtime `shell.rs`'s tests drive the http plugin's scope
+# with, to show a revoke ends a grant. Adds no dependency.
+tauri = { version = "=2.12.7", features = ["dynamic-acl", "macos-proxy", "test"] }
+
 [profile.release]
 # Smaller binaries; the app has no hot Rust path.
 codegen-units = 1
