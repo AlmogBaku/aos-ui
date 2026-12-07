@@ -41,6 +41,8 @@ import { Code } from "./artifact/code"
 import { CopyButton } from "./artifact/copy-button"
 import { CsvTable } from "./artifact/csv-table"
 import { DocxPreview } from "./artifact/docx-preview"
+import { ReviewStatus, ReviewToolbar } from "./artifact/review/layer"
+import { ReviewProvider, useReview } from "./artifact/review/use-review"
 import { HtmlPreview } from "./artifact/html-preview"
 import { Markdown } from "./artifact/markdown"
 import { MediaPlayer } from "./artifact/media-player"
@@ -484,6 +486,7 @@ const OPENS_IN_TAB: ReadonlySet<FileKind> = new Set([
 export function ArtifactView({
   value,
   labels,
+  locale,
   app,
   context,
   previewLimits = PREVIEW_LIMITS,
@@ -522,6 +525,25 @@ export function ArtifactView({
   const box = useRef<HTMLDivElement>(null)
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
   const room = useRoom(root, box, expanded && file.state.status === "ready")
+  // The comment and edit layer, for Markdown and HTML in the side panel and
+  // full screen; its state lives here, so it carries between the two.
+  const review = useReview({
+    app,
+    context,
+    filename: value.filename,
+    kind:
+      ready?.kind === "html"
+        ? "html"
+        : ready?.kind === "text" && ready.format === "markdown"
+          ? "markdown"
+          : undefined,
+    source:
+      ready?.kind === "html" || ready?.kind === "text" ? ready.text : undefined,
+    revision,
+    active: expanded,
+    labels: labels.review,
+    locale,
+  })
   const offered = context?.availableDisplayModes
   const offersPip = offered?.includes("pip") === true
   const openPip = offersPip
@@ -665,6 +687,7 @@ export function ArtifactView({
     <div ref={root} className="flex h-dvh flex-col gap-3 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <div ref={setToolbar} className="flex items-center empty:hidden" />
+        {review.on ? <ReviewToolbar review={review} /> : null}
         <div className="ms-auto flex items-center gap-1">
           {/* HTML carries its Copy over its source. */}
           {ready?.kind === "text" ? (
@@ -692,6 +715,7 @@ export function ArtifactView({
           ) : null}
         </div>
       </div>
+      {review.on ? <ReviewStatus review={review} /> : null}
       {media ? (
         mediaBody
       ) : ready === undefined ? (
@@ -704,15 +728,17 @@ export function ArtifactView({
         <div ref={box}>
           <ToolbarSlot value={toolbar}>
             <Compact value={compact}>
-              <Preview
-                preview={ready}
-                filename={value.filename}
-                fileId={value.fileId}
-                labels={artifact}
-                app={app}
-                room={room}
-                sheetLimits={sheetLimits}
-              />
+              <ReviewProvider value={review.on ? review : undefined}>
+                <Preview
+                  preview={ready}
+                  filename={value.filename}
+                  fileId={value.fileId}
+                  labels={artifact}
+                  app={app}
+                  room={room}
+                  sheetLimits={sheetLimits}
+                />
+              </ReviewProvider>
             </Compact>
           </ToolbarSlot>
         </div>

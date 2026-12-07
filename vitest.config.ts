@@ -10,6 +10,7 @@ import { reactCompiler } from "./react-compiler.config"
  * missing here fails there on the first browser global it touches.
  */
 const domTests = [
+  "packages/tools-mcp/views/artifact/review/review.test.ts",
   "src/components/agent-icons/pointer-tracking.test.ts",
   "src/components/artifacts/artifact-renderers.test.ts",
   "src/components/assistant-ui/elements/mermaid-sanitize.test.ts",

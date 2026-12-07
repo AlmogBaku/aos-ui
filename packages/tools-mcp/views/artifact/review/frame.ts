@@ -1,0 +1,165 @@
+import { z } from "zod"
+
+import { COMMENT_LIMITS } from "../../../../../shared/presentation/comments"
+import { reviewKit, type ReviewKit } from "./kit"
+import {
+  installSurface,
+  type SurfaceCommand,
+  type SurfaceEvent,
+  type SurfaceOptions,
+} from "./surface"
+
+/**
+ * The highlights a file's own frame draws with. The frame has none of the
+ * view's tokens, so its colors are fixed, translucent enough for either theme.
+ */
+export const FRAME_HIGHLIGHT_CSS = [
+  "::highlight(aos-draft){background-color:rgb(37 99 235/.28)}",
+  "::highlight(aos-waiting),::highlight(aos-edit-waiting){background-color:rgb(234 179 8/.32)}",
+  "::highlight(aos-notsent),::highlight(aos-edit-notsent),::highlight(aos-edit-notapplied),::highlight(aos-notapplied){background-color:rgb(220 38 38/.24)}",
+  "::highlight(aos-sent),::highlight(aos-edit-sent),::highlight(aos-open),::highlight(aos-edit-open){background-color:rgb(37 99 235/.16)}",
+  "::highlight(aos-replied){background-color:rgb(124 58 237/.2)}",
+  "::highlight(aos-applied),::highlight(aos-edit-applied){background-color:rgb(22 163 74/.2)}",
+  "[data-aos-edit]{outline:1px dashed rgb(234 179 8/.8);outline-offset:2px}",
+  "[contenteditable=true]{outline:2px solid rgb(37 99 235);outline-offset:2px;border-radius:2px}",
+].join("")
+
+/**
+ * The relay in an HTML file's frame: once the page has loaded, it runs the
+ * review surface over the page's body, reports to the view what the surface
+ * reports, and takes commands from the view alone. It decides nothing: a
+ * comment exists only once the person writes it in the view's own box.
+ */
+function installRelay(
+  win: Window,
+  kit: ReviewKit,
+  install: typeof installSurface,
+  options: SurfaceOptions
+) {
+  const parent = win.parent
+  let surface: ReturnType<typeof installSurface> | undefined
+  const pending: SurfaceCommand[] = []
+  const start = () => {
+    if (surface) return
+    surface = install(
+      win,
+      win.document.body,
+      kit,
+      (event) => parent.postMessage(event, "*"),
+      options
+    )
+    parent.postMessage({ type: "aos/ready", deck: "Reveal" in win }, "*")
+    for (const command of pending.splice(0)) surface.handle(command)
+  }
+  win.addEventListener("message", (event) => {
+    if (event.source !== parent) return
+    const data = event.data as SurfaceCommand | undefined
+    if (!data || typeof data.type !== "string" || !data.type.startsWith("aos/"))
+      return
+    if (surface) surface.handle(data)
+    else pending.push(data)
+  })
+  if (win.document.readyState === "complete") start()
+  else win.addEventListener("load", start)
+}
+
+/** The relay's source, for the file's frame, with the kit and surface it runs. */
+export function relayScript(options: SurfaceOptions) {
+  return `(${installRelay.toString()})(window, (${reviewKit.toString()})(), ${installSurface.toString()}, ${JSON.stringify(options).replaceAll("<", "\\u003c")})`
+}
+
+const rect = z.object({
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+})
+const id = z.string().max(64)
+const anchor = z.object({
+  quote: z.string().max(COMMENT_LIMITS.text),
+  prefix: z.string().max(256),
+  suffix: z.string().max(256),
+})
+const selection = {
+  anchor,
+  rect,
+  editable: z.boolean(),
+  block: z.string().max(100_000),
+  slide: z.number().int().optional(),
+}
+const html = z.string().max(200_000)
+
+/**
+ * What a file's frame may report. Each report only moves the view's layer:
+ * where things are, what is selected, and what an edit the view opened came
+ * to. None of it makes a comment.
+ */
+const frameEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("aos/ready"), deck: z.boolean() }),
+  z.object({
+    type: z.literal("aos/selection"),
+    ...z.object(selection).partial().shape,
+  }),
+  z.object({
+    type: z.literal("aos/layout"),
+    marks: z
+      .array(
+        z.object({ id, rect: rect.optional(), slide: z.number().optional() })
+      )
+      .max(1_000),
+    missing: z.array(id).max(1_000),
+    unlaid: z.array(id).max(1_000),
+    draft: rect.optional(),
+    slides: z.array(rect).max(1_000).optional(),
+    width: z.number(),
+    height: z.number(),
+  }),
+  z.object({ type: z.literal("aos/press"), id }),
+  z.object({
+    type: z.literal("aos/key"),
+    key: z.enum(["comment", "edit", "escape", "link", "bar"]),
+    selection: z.object(selection).optional(),
+  }),
+  z.object({
+    type: z.literal("aos/editing"),
+    rect,
+    formats: z.object({
+      b: z.boolean(),
+      i: z.boolean(),
+      c: z.boolean(),
+      href: z.boolean(),
+    }),
+  }),
+  z.object({
+    type: z.literal("aos/edited"),
+    commit: z.boolean(),
+    laid: id.optional(),
+    before: html,
+    after: html,
+    src: z.string().max(64).optional(),
+  }),
+  z.object({
+    type: z.literal("aos/refused"),
+    reason: z.enum(["long", "block"]),
+  }),
+  z.object({ type: z.literal("aos/redrawn"), id }),
+  z.object({
+    type: z.literal("aos/deck"),
+    slide: z.number().int(),
+    total: z.number().int(),
+    overview: z.boolean(),
+    paused: z.boolean(),
+  }),
+])
+
+/**
+ * What a message from the file's own frame reports, or `undefined` for one
+ * from anywhere else, or of any other type or shape.
+ */
+export function frameEvent(
+  { source, data }: { source: MessageEventSource | null; data: unknown },
+  frame: MessageEventSource | null | undefined
+): SurfaceEvent | undefined {
+  if (source === null || source !== frame) return undefined
+  return frameEventSchema.safeParse(data).data as SurfaceEvent | undefined
+}
