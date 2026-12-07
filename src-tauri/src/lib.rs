@@ -74,6 +74,12 @@ pub fn run() {
             match _event {
                 tauri::WindowEvent::Focused(focused) => activity.focus(_window.label(), *focused),
                 tauri::WindowEvent::Destroyed => activity.closed(_window.label()),
+                // `applicationWillEnterForeground` (or the scene's) on iOS,
+                // only after the app was in the background.
+                #[cfg(mobile)]
+                tauri::WindowEvent::Resumed if _window.label() == MAIN_WINDOW => {
+                    shell::rebind_proxies(_window.app_handle())
+                }
                 _ => {}
             }
             #[cfg(target_os = "macos")]
