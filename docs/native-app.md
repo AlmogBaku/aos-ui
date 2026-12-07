@@ -207,7 +207,17 @@ Before the first release:
 A first install opens the release's `aos-macos-aarch64.dmg` and drags AOS
 to Applications. A release is ad-hoc signed and not notarized, so macOS
 blocks its first open: allow it in **System Settings → Privacy & Security →
-Open Anyway**. After that, the app updates itself:
+Open Anyway**, or, instead, sign it on that Mac once it is in Applications.
+Until the paid Apple Developer membership brings notarized builds, every
+release's notes give these commands:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/AOS.app
+codesign --force --deep --sign - --preserve-metadata=entitlements,requirements,flags,runtime /Applications/AOS.app
+```
+
+The second keeps the app's entitlements (the microphone) and its hardened
+runtime. After that, the app updates itself:
 by default it installs a new release on its own and restarts into it once
 nobody is using it. **Settings… → General → Updates** turns that off, and offers
 **Update now** or **Restart now**, as does the "update the app" screen.

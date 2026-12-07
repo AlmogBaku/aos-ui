@@ -273,9 +273,21 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           cd "$RUNNER_TEMP/release"
+          # Until the release is notarized, the notes give the commands that
+          # sign it on the Mac that installs it (docs/native-app.md, Release).
+          cat > notes.md <<'NOTES'
+          macOS, Apple silicon. To install, open aos-macos-aarch64.dmg and drag AOS to Applications. Ad-hoc signed: on first open, macOS blocks it; allow it in System Settings, Privacy & Security, Open Anyway. Or, instead, sign it on this Mac once it is in Applications, in Terminal:
+
+          ```sh
+          xattr -dr com.apple.quarantine /Applications/AOS.app
+          codesign --force --deep --sign - --preserve-metadata=entitlements,requirements,flags,runtime /Applications/AOS.app
+          ```
+
+          Installed apps update themselves.
+          NOTES
           gh release create "$TAG" --repo "$REPOSITORY" --verify-tag \
             --title "AOS app ${TAG#app-v}" \
-            --notes "macOS, Apple silicon. To install, open aos-macos-aarch64.dmg and drag AOS to Applications. Ad-hoc signed: on first open, macOS blocks it; allow it in System Settings, Privacy & Security, Open Anyway. Installed apps update themselves." \
+            --notes-file notes.md \
             aos-macos-aarch64.dmg aos-macos-aarch64.app.tar.gz aos-macos-aarch64.app.tar.gz.sig latest.json
 
   release-apple:
