@@ -27,6 +27,7 @@ export type FixturePresentationCallId =
   | "fixture-present_artifact-pdf"
   | "fixture-present_artifact-png"
   | "fixture-present_artifact-html"
+  | "fixture-present_artifact-md"
   | "fixture-present_artifact-audio"
   | "fixture-present_artifact-video"
   | "fixture-present_artifact-xlsx"
@@ -146,6 +147,7 @@ export const fixturePresentationCalls: Record<
   "fixture-present_artifact-pdf": artifactCall("pdf", "application/pdf"),
   "fixture-present_artifact-png": artifactCall("png", "image/png"),
   "fixture-present_artifact-html": artifactCall("html", "text/html"),
+  "fixture-present_artifact-md": artifactCall("markdown", "text/markdown"),
   "fixture-present_artifact-audio": artifactCall("audio", "audio/mpeg"),
   "fixture-present_artifact-video": artifactCall("video", "video/mp4"),
   "fixture-present_artifact-xlsx": artifactCall(

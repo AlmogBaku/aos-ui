@@ -25,6 +25,7 @@ export const fixtureScenarioNames = [
   "artifact",
   "artifact-png",
   "artifact-html",
+  "artifact-markdown",
   "artifact-audio",
   "artifact-video",
   "artifact-spreadsheet",
@@ -995,6 +996,13 @@ export function buildFixtureScenario(prompt: string): FixtureScenario {
     return {
       name: "artifact-png",
       parts: [fixturePresentationPart("fixture-present_artifact-png")],
+    }
+  }
+
+  if (input.includes("markdown artifact")) {
+    return {
+      name: "artifact-markdown",
+      parts: [fixturePresentationPart("fixture-present_artifact-md")],
     }
   }
 
