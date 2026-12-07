@@ -1869,6 +1869,25 @@ export function failedUnstored(
   )
 }
 
+/**
+ * The prompt a run was stopped on before it wrote any reply: the run settled
+ * from running as cancelled, and that prompt still ends the transcript.
+ */
+export function stoppedBeforeReply(
+  before: ProjectorState,
+  after: ProjectorState
+): string | undefined {
+  if (
+    before.execution.status !== "running" ||
+    after.execution.status !== "idle" ||
+    after.execution.stopReason !== "cancelled" ||
+    activeAssistantId(before) !== undefined
+  )
+    return undefined
+  const last = after.messages.at(-1)
+  return last?.role === "user" ? last.id : undefined
+}
+
 /** The blocks a turn was sent with, so a retry can re-send them verbatim. */
 export function messageBlocks(
   state: ProjectorState,

@@ -567,7 +567,10 @@ assistant's answer.
   stays as it is in the thread. The draft already written waits, hidden, and
   returns when the edit is sent or cancelled. An edit carries only its text:
   attach and voice show disabled, and a blank edit is never sent. One edit is
-  open at a time.
+  open at a time. Stopping a turn from this tab before any reply opens its
+  message the same way, as Claude Code hands such a prompt back: the corrected
+  message replaces the stopped one instead of following it, and cancelling
+  keeps the message as sent.
 - **System notices:** anything AOS or a provider says about a failure or an
   unavailable output renders in the System Notice panel with the AOS source
   label, never as message prose. The operator cannot then mistake it for the
