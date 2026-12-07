@@ -86,6 +86,11 @@ services:
       # https://agents.example.com=http://gateway:4100.
       AOS_UI_PUBLIC_ORIGIN: *public-origins
       AOS_UI_TOOLS_MCP_UPSTREAMS: ${AOS_UI_TOOLS_MCP_UPSTREAMS:-}
+      # Comment threads on Artifacts, one SQLite file in this volume. Back it
+      # up: losing it loses every thread.
+      AOS_UI_TOOLS_MCP_DATA_DIR: /data/comments
+    volumes:
+      - tools-mcp-comments:/data/comments
     ports:
       - 127.0.0.1:${AOS_UI_TOOLS_MCP_PORT:-4110}:4110
     healthcheck:
@@ -99,6 +104,9 @@ services:
       retries: 20
       start_period: 5s
     init: true
+
+volumes:
+  tools-mcp-comments:
 
 configs:
   runtime-config:

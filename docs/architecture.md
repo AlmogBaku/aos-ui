@@ -56,7 +56,7 @@ Browser code never imports native filesystem writers or provider implementations
 
 ## Tools MCP server
 
-`packages/tools-mcp` is a stateless MCP server that AOS UI owns, separate from
+`packages/tools-mcp` is an MCP server that AOS UI owns, separate from
 the gateway. It offers `render_chart`, `render_map`, `render_stats`, and
 `present_artifact`; each tool's description carries its guidance, and there is
 no AOS system prompt. The operator registers the server in each harness as
@@ -64,7 +64,7 @@ no AOS system prompt. The operator registers the server in each harness as
 `/health` with no authentication, so it stays on loopback or a private
 network.
 
-The server never reads the filesystem. `render_chart`, `render_map`, and
+The server never reads Agent files from the filesystem. `render_chart`, `render_map`, and
 `render_stats` are [MCP Apps](#mcp-apps): each validates its data and declares a
 single-file HTML view (`ui://aos-ui/chart`, `map`, or `stats`) built from
 `packages/tools-mcp/views`. The map view draws MapLibre over OpenFreeMap tiles.
@@ -76,6 +76,22 @@ file from the gateway's own file route, server to server. The gateway serves the
 file through the runtime's own file interface, governed by the `mcpApps.files`
 folder rules; the harness therefore remains the authority on what a Session may
 read.
+
+### Comments on Artifacts
+
+People comment on, edit, and reply in threads on Markdown and HTML Artifacts in
+the artifact view. Waiting items go to the Agent as one ordinary message, and
+the Agent writes every edit into the file itself. The server keeps the threads,
+its only state, in one SQLite file under `AOS_UI_TOOLS_MCP_DATA_DIR`, keyed by
+the gateway's file id, so they follow the file across reloads, devices, and
+Sessions. The view reads and writes them through two app-only tools,
+`comments_list` and `comments_save`, and the Agent answers through
+`present_artifact`'s `answers`. Each tool call carries the view identity the
+gateway signs for the view: who opened it, the Agent, a key for the Session,
+and the files its role can read. The server verifies it against the gateway's
+public keys (`GET /api/v1/mcp-apps/keys`) and takes the author from it, never
+from an argument. Everyone who can open a file sees its comments; only
+operators see which Session a comment came from.
 
 ## Rich output and Artifacts
 
