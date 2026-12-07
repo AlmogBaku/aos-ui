@@ -228,7 +228,7 @@ export function Markdown({
       <div
         ref={wrapper}
         data-review-root=""
-        className={on ? "relative pe-8" : undefined}
+        className={on ? "relative pe-10" : undefined}
       >
         <div ref={root}>{rendered}</div>
         {on && review ? <ReviewOverlay review={review} /> : null}

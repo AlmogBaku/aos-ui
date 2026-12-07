@@ -6,6 +6,7 @@ import {
   ARTIFACT_VIEW_HOST_META,
 } from "../../../../shared/presentation/views"
 import type { ViewLabels } from "../locale"
+import { cn } from "../ui/cn"
 import { Tabs } from "../ui/tabs"
 import type { ViewApp } from "../view"
 import { Code } from "./code"
@@ -513,7 +514,9 @@ export function HtmlPreview({
         className="min-h-0 flex-1"
       >
         {framed ? (
-          <div className="relative h-full">
+          <div
+            className={cn("relative h-full", reviewing && review && "pe-10")}
+          >
             <AgentFrame
               frame={frame}
               text={text}
@@ -521,7 +524,9 @@ export function HtmlPreview({
               title={labels.htmlTitle}
               relay={on}
             />
-            {reviewing && review ? <ReviewOverlay review={review} /> : null}
+            {reviewing && review ? (
+              <ReviewOverlay review={review} framed />
+            ) : null}
           </div>
         ) : (
           <CopyOver text={text} labels={labels} className="h-full">

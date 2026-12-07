@@ -14,14 +14,15 @@ import {
  * view's tokens, so its colors are fixed, translucent enough for either theme.
  */
 export const FRAME_HIGHLIGHT_CSS = [
-  "::highlight(aos-draft){background-color:rgb(37 99 235/.28)}",
-  "::highlight(aos-waiting),::highlight(aos-edit-waiting){background-color:rgb(234 179 8/.32)}",
-  "::highlight(aos-notsent),::highlight(aos-edit-notsent),::highlight(aos-edit-notapplied),::highlight(aos-notapplied){background-color:rgb(220 38 38/.24)}",
-  "::highlight(aos-sent),::highlight(aos-edit-sent),::highlight(aos-open),::highlight(aos-edit-open){background-color:rgb(37 99 235/.16)}",
-  "::highlight(aos-replied){background-color:rgb(124 58 237/.2)}",
-  "::highlight(aos-applied),::highlight(aos-edit-applied){background-color:rgb(22 163 74/.2)}",
-  "[data-aos-edit]{outline:1px dashed rgb(234 179 8/.8);outline-offset:2px}",
-  "[contenteditable=true]{outline:2px solid rgb(37 99 235);outline-offset:2px;border-radius:2px}",
+  "::highlight(aos-draft){background-color:rgb(124 58 237/.24);text-decoration:underline solid 2px rgb(124 58 237);text-underline-offset:.25rem}",
+  "::highlight(aos-waiting){background-color:rgb(124 58 237/.13);text-decoration:underline dashed 2px rgb(124 58 237);text-underline-offset:.25rem}",
+  "::highlight(aos-notsent){background-color:rgb(220 38 38/.13);text-decoration:underline wavy 1.5px rgb(220 38 38);text-underline-offset:.25rem}",
+  "::highlight(aos-sent),::highlight(aos-open),::highlight(aos-replied){background-color:rgb(115 115 130/.1);text-decoration:underline solid 1px rgb(115 115 130/.75);text-underline-offset:.25rem}",
+  "::highlight(aos-edit-waiting){background-color:rgb(124 58 237/.15)}",
+  "::highlight(aos-edit-notsent),::highlight(aos-edit-notapplied){background-color:rgb(220 38 38/.15)}",
+  "::highlight(aos-edit-sent),::highlight(aos-edit-open){background-color:rgb(115 115 130/.14)}",
+  "::highlight(aos-edit-applied){background-color:rgb(22 163 74/.18)}",
+  "[contenteditable=true]{outline:2px solid rgb(124 58 237);outline-offset:2px;border-radius:2px}",
 ].join("")
 
 /**

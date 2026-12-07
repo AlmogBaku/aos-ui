@@ -3,12 +3,14 @@ import {
   Bold,
   Check,
   ChevronDown,
+  CircleAlert,
   Clock,
   Code as CodeIcon,
   Italic,
   LayoutGrid,
   Link,
   MessageSquarePlus,
+  MessageSquareReply,
   MessagesSquare,
   Pencil,
   Send,
@@ -17,6 +19,7 @@ import {
 } from "lucide-react"
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -39,18 +42,36 @@ const OUTLINE = `${BUTTON} ring-1 ring-border hover:bg-muted`
 const SURFACE =
   "pointer-events-auto rounded-lg bg-card p-3 text-sm text-card-foreground shadow-lg ring-1 ring-border"
 
-/** Each state's tone, on its chip and marker. */
+/** Each state's tone, on its chip. */
 const TONE: Record<string, string> = {
   draft: "bg-primary/15 text-foreground ring-primary/50",
-  waiting: "bg-warning/20 text-foreground ring-warning/60",
+  waiting: "bg-primary/15 text-foreground ring-primary/50",
   notsent: "bg-destructive/15 text-destructive ring-destructive/50",
   notapplied: "bg-destructive/15 text-destructive ring-destructive/50",
-  sent: "bg-primary/15 text-primary ring-primary/40",
-  open: "bg-primary/10 text-primary ring-primary/30",
-  replied: "bg-primary/20 text-primary ring-primary/50",
+  sent: "bg-muted text-muted-foreground ring-border",
+  open: "bg-muted text-muted-foreground ring-border",
+  replied: "bg-primary/10 text-foreground ring-primary/30",
   resolved: "bg-muted text-muted-foreground ring-border",
   applied: "bg-success/15 text-success ring-success/40",
-  changed: "bg-muted text-muted-foreground ring-border",
+  changed: "bg-warning/15 text-foreground ring-warning/50",
+}
+
+/** A marker's tone: its border and icon carry the state, with the icon saying it apart from color. */
+const MARKER_TONE: Record<string, string> = {
+  waiting: "border-primary/60 *:[svg]:text-primary",
+  notsent: "border-destructive/60 *:[svg]:text-destructive",
+  notapplied: "border-destructive/60 *:[svg]:text-destructive",
+  applied: "border-success/60 *:[svg]:text-success",
+  replied: "border-primary/40 *:[svg]:text-primary",
+}
+
+/** A marker's icon: what waits tells an edit from a comment; every other state is the same for both. */
+function markerIcon(kind: "comment" | "edit", status: string) {
+  if (status === "waiting") return kind === "edit" ? Pencil : Clock
+  if (status === "notsent" || status === "notapplied") return CircleAlert
+  if (status === "applied") return Check
+  if (status === "replied") return MessageSquareReply
+  return Send
 }
 
 function Chip({ tone, children }: { tone: string; children: ReactNode }) {
@@ -160,13 +181,8 @@ function Composer({
 }) {
   const [text, setText] = useState(initial)
   return (
-    <form
-      className="flex flex-col gap-2"
-      onSubmit={(event) => {
-        event.preventDefault()
-        onSubmit(text)
-      }}
-    >
+    // No form: the view's frame may not submit one.
+    <div className="flex flex-col gap-2">
       <textarea
         // The box opens for the person to write in.
         autoFocus
@@ -201,11 +217,16 @@ function Composer({
         <button type="button" className={GHOST} onClick={onCancel}>
           {review.labels.cancel}
         </button>
-        <button type="submit" className={PRIMARY} disabled={!text.trim()}>
+        <button
+          type="button"
+          className={PRIMARY}
+          disabled={!text.trim()}
+          onClick={() => onSubmit(text)}
+        >
           {submit}
         </button>
       </div>
-    </form>
+    </div>
   )
 }
 
@@ -428,9 +449,17 @@ function below(
 /**
  * The layer over a preview: a marker at the inline end of each passage, the
  * open card, the comment box, what a selection offers, and the formatting
- * bar of an open edit. `offset` moves the surface's boxes into the layer.
+ * bar of an open edit. The markers sit in a margin at the inline end; for a
+ * `framed` file that margin is outside its frame, whose own boxes the layer
+ * places over the frame alone.
  */
-export function ReviewOverlay({ review }: { review: Review }) {
+export function ReviewOverlay({
+  review,
+  framed = false,
+}: {
+  review: Review
+  framed?: boolean
+}) {
   const labels = review.labels
   const layout = review.layout
   const room = layout && { width: layout.width, height: layout.height }
@@ -454,13 +483,20 @@ export function ReviewOverlay({ review }: { review: Review }) {
         )
       : ""
   }
-  const number = (id: string) =>
-    review.threads.find((entry) => entry.id === id)?.n ??
-    review.drafts.find((entry) => entry.key === id)?.n
-  const status = (id: string) =>
-    review.threads.find((entry) => entry.id === id)?.status ??
-    review.drafts.find((entry) => entry.key === id)?.status ??
-    "open"
+  const entry = (id: string) => {
+    const thread = review.threads.find((each) => each.id === id)
+    if (thread) return thread
+    const draft = review.drafts.find((each) => each.key === id)
+    return (
+      draft && {
+        n: draft.n,
+        status: draft.status,
+        item: draft.item,
+        redrawn: draft.redrawn,
+      }
+    )
+  }
+  const number = (id: string) => entry(id)?.n
   // Passages on one line share a marker.
   const rows: { y: number; ids: string[] }[] = []
   for (const mark of layout?.marks ?? []) {
@@ -489,6 +525,11 @@ export function ReviewOverlay({ review }: { review: Review }) {
           (a, b) => (number(a) ?? 0) - (number(b) ?? 0)
         )
         const name = ids.map(label).join("; ")
+        const top = entry(ids[0]!)
+        const Icon = markerIcon(
+          top?.item.kind === "edit" ? "edit" : "comment",
+          top?.status ?? "open"
+        )
         return (
           <button
             key={ids.join(" ")}
@@ -501,10 +542,12 @@ export function ReviewOverlay({ review }: { review: Review }) {
             }
             style={{ top: row.y }}
             className={cn(
-              "pointer-events-auto absolute end-1 inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums ring-1 outline-none focus-visible:outline-2 focus-visible:outline-ring [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:min-w-8",
-              TONE[status(ids[0]!)]
+              "pointer-events-auto absolute end-0.5 inline-flex h-6 min-w-6 cursor-pointer items-center justify-center gap-0.5 rounded-full border border-border bg-card ps-1 pe-1.5 text-xs font-semibold text-foreground tabular-nums outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring *:[svg]:size-3 *:[svg]:shrink-0 *:[svg]:text-muted-foreground [@media(pointer:coarse)]:h-8",
+              MARKER_TONE[top?.status ?? "open"],
+              top?.redrawn && "border-dashed"
             )}
           >
+            <Icon aria-hidden="true" />
             {ids.map(number).join(",")}
           </button>
         )
@@ -513,7 +556,7 @@ export function ReviewOverlay({ review }: { review: Review }) {
         <div
           className={cn(
             SURFACE,
-            "absolute inset-x-2 max-h-96 overflow-auto sm:inset-x-auto sm:end-9 sm:w-80"
+            "absolute inset-x-2 max-h-96 overflow-auto sm:inset-x-auto sm:end-10 sm:w-80"
           )}
           style={openRect ? below(openRect, room) : { top: 8 }}
         >
@@ -524,7 +567,7 @@ export function ReviewOverlay({ review }: { review: Review }) {
         <div
           className={cn(
             SURFACE,
-            "absolute inset-x-2 sm:inset-x-auto sm:end-9 sm:w-80"
+            "absolute inset-x-2 sm:inset-x-auto sm:end-10 sm:w-80"
           )}
           style={below(boxRect, room)}
         >
@@ -553,62 +596,69 @@ export function ReviewOverlay({ review }: { review: Review }) {
           </div>
         </div>
       ) : null}
-      {selection && !review.unavailable ? (
-        <div
-          role="group"
-          aria-label={labels.layer}
-          className="pointer-events-auto absolute flex gap-1 rounded-lg bg-card p-1 shadow-lg ring-1 ring-border"
-          style={{
-            ...below(selection.rect, room),
-            left: Math.max(
-              4,
-              Math.min(selection.rect.x, (room?.width ?? 0) - 200)
-            ),
-          }}
-        >
-          <button
-            type="button"
-            className={GHOST}
-            aria-label={labels.commentLabel}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => review.openBox(selection)}
+      <div
+        className={cn(
+          "absolute",
+          framed ? "inset-y-0 start-0 end-10" : "inset-0"
+        )}
+      >
+        {selection && !review.unavailable ? (
+          <div
+            role="group"
+            aria-label={labels.layer}
+            className="pointer-events-auto absolute flex gap-1 rounded-lg bg-card p-1 shadow-lg ring-1 ring-border"
+            style={{
+              ...below(selection.rect, room),
+              left: Math.max(
+                4,
+                Math.min(selection.rect.x, (room?.width ?? 0) - 200)
+              ),
+            }}
           >
-            <MessageSquarePlus />
-            {labels.comment}
-          </button>
-          <button
-            type="button"
-            className={GHOST}
-            aria-label={labels.editLabel}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => review.startEdit(selection)}
-          >
-            <Pencil />
-            {labels.edit}
-          </button>
-        </div>
-      ) : null}
-      {review.editing ? <FormatBar review={review} /> : null}
-      {review.deck?.overview && layout?.slides
-        ? layout.slides.map((slide, index) => {
-            const count = [
-              ...review.drafts,
-              ...review.threads.map((thread) => ({
-                slide: layout.marks.find((mark) => mark.id === thread.id)
-                  ?.slide,
-              })),
-            ].filter((entry) => entry.slide === index).length
-            return count ? (
-              <span
-                key={index}
-                className="absolute rounded-full bg-primary px-2 text-xs text-background"
-                style={{ top: slide.y + 4, left: slide.x + 4 }}
-              >
-                {labels.onSlide(count)}
-              </span>
-            ) : null
-          })
-        : null}
+            <button
+              type="button"
+              className={GHOST}
+              aria-label={labels.commentLabel}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => review.openBox(selection)}
+            >
+              <MessageSquarePlus />
+              {labels.comment}
+            </button>
+            <button
+              type="button"
+              className={GHOST}
+              aria-label={labels.editLabel}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => review.startEdit(selection)}
+            >
+              <Pencil />
+              {labels.edit}
+            </button>
+          </div>
+        ) : null}
+        {review.editing ? <FormatBar review={review} /> : null}
+        {review.deck?.overview && layout?.slides
+          ? layout.slides.map((slide, index) => {
+              const count = [
+                ...review.drafts,
+                ...review.threads.map((thread) => ({
+                  slide: layout.marks.find((mark) => mark.id === thread.id)
+                    ?.slide,
+                })),
+              ].filter((entry) => entry.slide === index).length
+              return count ? (
+                <span
+                  key={index}
+                  className="absolute rounded-full bg-primary px-2 text-xs text-background"
+                  style={{ top: slide.y + 4, left: slide.x + 4 }}
+                >
+                  {labels.onSlide(count)}
+                </span>
+              ) : null
+            })
+          : null}
+      </div>
     </div>
   )
 }
@@ -628,64 +678,87 @@ function FormatBar({ review }: { review: Review }) {
       ? (["b", "i", "c"] as const)
       : (["b", "i"] as const)
   const icons = { b: <Bold />, i: <Italic />, c: <CodeIcon /> }
-  const top = editing.rect.y - 44
+  const applyLink = () => {
+    if (!kit.isHttps(address)) {
+      setRefused(true)
+      return
+    }
+    setRefused(false)
+    review.command({ type: "aos/format", format: "href", href: address })
+    review.setEditing({ ...editing, link: false })
+  }
+  const bar = useRef<HTMLDivElement>(null)
+  // Above the block, or below it near the top edge, and inside the layer.
+  useLayoutEffect(() => {
+    const node = bar.current
+    const layer = node?.offsetParent
+    if (!node || !layer) return
+    // Measured at the left edge, with the layer's whole width to fill.
+    node.style.left = "0px"
+    const above = editing.rect.y - node.offsetHeight - 6
+    node.style.top = `${above < 0 ? editing.rect.y + editing.rect.h + 6 : above}px`
+    node.style.left = `${Math.max(4, Math.min(editing.rect.x, layer.clientWidth - node.offsetWidth - 4))}px`
+  })
   return (
     <div
+      ref={bar}
       data-review-bar=""
       role="toolbar"
       aria-label={labels.bar}
-      className="pointer-events-auto absolute flex flex-wrap items-center gap-1 rounded-lg bg-card p-1 shadow-lg ring-1 ring-border"
-      style={
-        top < 0
-          ? {
-              top: editing.rect.y + editing.rect.h + 6,
-              left: Math.max(4, editing.rect.x),
-            }
-          : { top, left: Math.max(4, editing.rect.x) }
-      }
+      className="pointer-events-auto absolute flex max-w-[calc(100%-0.5rem)] flex-col gap-1 rounded-lg bg-card p-1 shadow-lg ring-1 ring-border"
       onMouseDown={(event) => {
         if (!(event.target instanceof HTMLInputElement)) event.preventDefault()
       }}
     >
-      {formats.map((format) => (
+      {/* Cancel and Done stay together, on a line of their own where the room is narrow. */}
+      <div className="flex flex-wrap items-center gap-1">
+        {formats.map((format) => (
+          <IconButton
+            key={format}
+            label={labels[format]}
+            pressed={editing.formats[format]}
+            onClick={() => review.command({ type: "aos/format", format })}
+          >
+            {icons[format]}
+          </IconButton>
+        ))}
         <IconButton
-          key={format}
-          label={labels[format]}
-          pressed={editing.formats[format]}
-          onClick={() => review.command({ type: "aos/format", format })}
+          label={editing.formats.href ? labels.removeLink : labels.href}
+          pressed={editing.formats.href}
+          onClick={() =>
+            editing.formats.href
+              ? review.command({ type: "aos/format", format: "href" })
+              : review.setEditing({ ...editing, link: !editing.link })
+          }
         >
-          {icons[format]}
+          <Link />
         </IconButton>
-      ))}
-      <IconButton
-        label={editing.formats.href ? labels.removeLink : labels.href}
-        pressed={editing.formats.href}
-        onClick={() =>
-          editing.formats.href
-            ? review.command({ type: "aos/format", format: "href" })
-            : review.setEditing({ ...editing, link: !editing.link })
-        }
-      >
-        <Link />
-      </IconButton>
-      {editing.link ? (
-        <form
-          className="flex items-center gap-1"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!kit.isHttps(address)) {
-              setRefused(true)
-              return
+        <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+        <span className="ms-auto flex gap-1">
+          <button
+            type="button"
+            className={GHOST}
+            aria-label={labels.cancelLabel}
+            onClick={() =>
+              review.command({ type: "aos/end-edit", commit: false })
             }
-            setRefused(false)
-            review.command({
-              type: "aos/format",
-              format: "href",
-              href: address,
-            })
-            review.setEditing({ ...editing, link: false })
-          }}
-        >
+          >
+            {review.labels.cancel}
+          </button>
+          <button
+            type="button"
+            className={PRIMARY}
+            aria-label={labels.doneLabel}
+            onClick={() =>
+              review.command({ type: "aos/end-edit", commit: true })
+            }
+          >
+            {labels.done}
+          </button>
+        </span>
+      </div>
+      {editing.link ? (
+        <div className="flex flex-wrap items-center gap-1">
           <input
             ref={field}
             type="url"
@@ -695,16 +768,19 @@ function FormatBar({ review }: { review: Review }) {
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") {
+              if (event.key === "Enter") {
+                event.preventDefault()
+                applyLink()
+              } else if (event.key === "Escape") {
                 event.preventDefault()
                 event.stopPropagation()
                 review.setEditing({ ...editing, link: false })
                 review.command({ type: "aos/focus-edit" })
               }
             }}
-            className="h-8 w-44 rounded-md bg-background px-2 text-xs ring-1 ring-input outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-8 min-w-0 flex-1 basis-44 rounded-md bg-background px-2 text-xs ring-1 ring-input outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11"
           />
-          <button type="submit" className={OUTLINE}>
+          <button type="button" className={OUTLINE} onClick={applyLink}>
             {labels.apply}
           </button>
           {refused ? (
@@ -712,25 +788,8 @@ function FormatBar({ review }: { review: Review }) {
               {labels.httpsOnly}
             </span>
           ) : null}
-        </form>
+        </div>
       ) : null}
-      <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
-      <button
-        type="button"
-        className={GHOST}
-        aria-label={labels.cancelLabel}
-        onClick={() => review.command({ type: "aos/end-edit", commit: false })}
-      >
-        {review.labels.cancel}
-      </button>
-      <button
-        type="button"
-        className={PRIMARY}
-        aria-label={labels.doneLabel}
-        onClick={() => review.command({ type: "aos/end-edit", commit: true })}
-      >
-        {labels.done}
-      </button>
     </div>
   )
 }

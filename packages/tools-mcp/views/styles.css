@@ -89,37 +89,53 @@
   }
 }
 
-/* The comment and edit layer: each passage's highlight by its state, the
-   strongest drawn over the rest where passages meet. */
+/* The comment and edit layer: each passage's highlight by its state, told
+   apart by its underline as well as its color, the strongest drawn over the
+   rest where passages meet. An edit marks its new words with color alone. */
 ::highlight(aos-draft) {
-  background-color: color-mix(in oklab, var(--primary) 30%, transparent);
+  background-color: color-mix(in oklab, var(--primary) 24%, transparent);
+  text-decoration: underline solid 2px var(--primary);
+  text-underline-offset: 0.25rem;
 }
-::highlight(aos-waiting),
-::highlight(aos-edit-waiting) {
-  background-color: color-mix(in oklab, var(--warning) 32%, transparent);
+::highlight(aos-waiting) {
+  background-color: color-mix(in oklab, var(--primary) 13%, transparent);
+  text-decoration: underline dashed 2px var(--primary);
+  text-underline-offset: 0.25rem;
 }
-::highlight(aos-notsent),
-::highlight(aos-edit-notsent),
-::highlight(aos-notapplied),
-::highlight(aos-edit-notapplied) {
-  background-color: color-mix(in oklab, var(--destructive) 24%, transparent);
+::highlight(aos-notsent) {
+  background-color: color-mix(in oklab, var(--destructive) 13%, transparent);
+  text-decoration: underline wavy 1.5px var(--destructive);
+  text-underline-offset: 0.25rem;
 }
 ::highlight(aos-sent),
-::highlight(aos-edit-sent),
 ::highlight(aos-open),
-::highlight(aos-edit-open) {
-  background-color: color-mix(in oklab, var(--primary) 16%, transparent);
-}
 ::highlight(aos-replied) {
-  background-color: color-mix(in oklab, var(--primary) 24%, transparent);
+  background-color: color-mix(
+    in oklab,
+    var(--muted-foreground) 8%,
+    transparent
+  );
+  text-decoration: underline solid 1px
+    color-mix(in oklab, var(--muted-foreground) 75%, transparent);
+  text-underline-offset: 0.25rem;
 }
-::highlight(aos-applied),
+::highlight(aos-edit-waiting) {
+  background-color: color-mix(in oklab, var(--primary) 15%, transparent);
+}
+::highlight(aos-edit-notsent),
+::highlight(aos-edit-notapplied) {
+  background-color: color-mix(in oklab, var(--destructive) 15%, transparent);
+}
+::highlight(aos-edit-sent),
+::highlight(aos-edit-open) {
+  background-color: color-mix(
+    in oklab,
+    var(--muted-foreground) 12%,
+    transparent
+  );
+}
 ::highlight(aos-edit-applied) {
-  background-color: color-mix(in oklab, var(--success) 22%, transparent);
-}
-[data-aos-edit] {
-  outline: 1px dashed color-mix(in oklab, var(--warning) 80%, transparent);
-  outline-offset: 2px;
+  background-color: color-mix(in oklab, var(--success) 15%, transparent);
 }
 [data-review-root] [contenteditable="true"] {
   outline: 2px solid var(--ring);
@@ -133,7 +149,12 @@
   ::highlight(aos-sent),
   ::highlight(aos-open),
   ::highlight(aos-replied),
-  ::highlight(aos-applied) {
+  ::highlight(aos-edit-waiting),
+  ::highlight(aos-edit-notsent),
+  ::highlight(aos-edit-notapplied),
+  ::highlight(aos-edit-sent),
+  ::highlight(aos-edit-open),
+  ::highlight(aos-edit-applied) {
     background-color: Highlight;
     color: HighlightText;
   }
