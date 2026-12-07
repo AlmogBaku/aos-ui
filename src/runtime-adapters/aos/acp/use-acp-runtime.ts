@@ -89,6 +89,7 @@ import {
   replacedTurns,
   resumeWait,
   retainMessages,
+  stoppedBeforeReply,
   toThreadMessages,
   type ProjectorExecution,
   type ProjectorState,
@@ -436,6 +437,13 @@ function createAcpController({
 
   /** Where a message the provider never kept goes back to: the composer. */
   let handBack: ((message: AppendMessage) => void) | undefined
+  /**
+   * Where a prompt this tab stopped before any reply reopens: an edit of it,
+   * so the corrected prompt replaces the one the provider already kept.
+   */
+  let reopen: ((messageId: string) => void) | undefined
+  /** This tab asked the running run to stop, and the run has not ended yet. */
+  let stopAsked = false
   /** Hands the message back, saying whether anything took it. */
   const returnUnsent = (message: AppendMessage) => {
     if (!handBack) return false
@@ -487,6 +495,7 @@ function createAcpController({
     if (next === bound) return
     unsubscribe?.()
     bound = next
+    stopAsked = false
     bindings += 1
     transcripts += 1
     cursor = undefined
@@ -554,6 +563,11 @@ function createAcpController({
           // A replayed failure is already what the provider holds.
           if (replaying === 0 && failedUnstored(before, state))
             failUnanswered(next, generation, state.execution.error)
+          if (stopAsked && state.execution.status !== "running") {
+            stopAsked = false
+            const stopped = stoppedBeforeReply(before, state)
+            if (replaying === 0 && stopped !== undefined) reopen?.(stopped)
+          }
         },
         // A child Session's own updates arrive under its id, after the report
         // that announced it, and its card shows them.
@@ -818,11 +832,20 @@ function createAcpController({
     setCallbacks: (next: ControllerCallbacks) => {
       callbacks = next
     },
-    /** Sends what the provider never kept to `take`, until the returned call. */
-    handBackTo: (take: (message: AppendMessage) => void) => {
+    /**
+     * Sends what the provider never kept to `take`, and a prompt this tab
+     * stopped before any reply to `edit`, until the returned call.
+     */
+    handBackTo: (
+      take: (message: AppendMessage) => void,
+      edit: (messageId: string) => void
+    ) => {
       handBack = take
+      reopen = edit
       return () => {
-        if (handBack === take) handBack = undefined
+        if (handBack !== take) return
+        handBack = undefined
+        reopen = undefined
       }
     },
     subscribe: (listener: () => void) => {
@@ -949,7 +972,9 @@ function createAcpController({
       })
     },
     cancel: () => {
-      if (bound !== undefined) connection.cancel(bound)
+      if (bound === undefined) return
+      if (state.execution.status === "running") stopAsked = true
+      connection.cancel(bound)
     },
     respondToApproval: (
       approvalId: string,
@@ -1184,7 +1209,8 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
         return controller.respondToApproval(approvalId, optionId, approved)
       },
       // No `setMessages`: with it, Stop before any reply unsends the prompt
-      // into the composer, but the provider has already saved it.
+      // into the composer, but the provider has already saved it. Such a
+      // prompt reopens as an edit of itself instead (`reopenStopped`).
       onImport: (messages) => controller.importMessages(messages),
       ...(adapters && { adapters }),
       ...(queue && { queue: queue.adapter }),
@@ -1204,8 +1230,9 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
   const runtime = useExternalStoreRuntime(store)
   useEffect(
     () =>
-      controller.handBackTo((message) =>
-        restoreUnsent(runtime.thread, message)
+      controller.handBackTo(
+        (message) => restoreUnsent(runtime.thread, message),
+        (messageId) => reopenStopped(runtime.thread, messageId)
       ),
     [controller, runtime]
   )
@@ -1220,16 +1247,35 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
  */
 function restoreUnsent(thread: ThreadRuntime, message: AppendMessage) {
   const { sourceId } = message
-  const shown = thread.getState().messages.map(({ id }) => id)
-  if (
-    sourceId === null ||
-    !shown.includes(sourceId) ||
-    shown.some((id) => thread.getMessageById(id).composer.getState().isEditing)
-  )
+  if (sourceId === null || !editable(thread, sourceId))
     return returnToComposer(thread.composer, message)
   const edit = thread.getMessageById(sourceId).composer
   edit.beginEdit()
   edit.setText(joinedText([message]))
+}
+
+/**
+ * Reopens a prompt stopped before any reply as an edit of itself, the way
+ * Claude Code hands such a prompt back: sent, the corrected prompt replaces
+ * the one the provider kept, and a cancelled edit leaves that one as sent.
+ */
+function reopenStopped(thread: ThreadRuntime, messageId: string) {
+  if (editable(thread, messageId))
+    thread.getMessageById(messageId).composer.beginEdit()
+}
+
+/**
+ * Whether an edit can open on the message: the thread shows it, and neither
+ * an open edit, which it would end, nor a voice session stands in the way.
+ */
+function editable(thread: ThreadRuntime, messageId: string) {
+  const { messages, voice } = thread.getState()
+  const shown = messages.map(({ id }) => id)
+  return (
+    voice === undefined &&
+    shown.includes(messageId) &&
+    !shown.some((id) => thread.getMessageById(id).composer.getState().isEditing)
+  )
 }
 
 /**

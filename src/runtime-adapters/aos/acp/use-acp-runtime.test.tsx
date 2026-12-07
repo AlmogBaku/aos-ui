@@ -945,33 +945,56 @@ describe("useAcpRuntime", () => {
     }
   )
 
-  it("keeps a prompt stopped before any reply, since the provider saved it", async () => {
-    const fake = createFakeConnection()
-    const { result } = await mount(fake)
-    await queue(result.current, "Ship it")
-    await waitFor(() => {
-      expect(fake.prompt).toHaveBeenCalled()
-    })
-    act(() => {
-      fake.emit(textUpdate("user_message", "u1", "Ship it"))
-      fake.emit({ sessionUpdate: "state_update", state: "running" })
-    })
-    await act(async () => {
-      result.current.thread.cancelRun()
-    })
-    act(() => {
-      fake.emit({
-        sessionUpdate: "state_update",
-        state: "idle",
-        stopReason: "cancelled",
+  it.each([
+    { stop: "here before any reply", here: true, reply: [], editing: true },
+    {
+      stop: "here once a reply streamed",
+      here: true,
+      reply: [textUpdate("agent_message", "a1", "On it")],
+      editing: false,
+    },
+    {
+      stop: "elsewhere before any reply",
+      here: false,
+      reply: [],
+      editing: false,
+    },
+  ])(
+    "keeps a prompt stopped $stop, the provider having saved it, editing it only when stopped here first",
+    async ({ here, reply, editing }) => {
+      const fake = createFakeConnection()
+      const { result } = await mount(fake)
+      const { thread } = result.current
+      await queue(result.current, "Ship it")
+      await waitFor(() => {
+        expect(fake.prompt).toHaveBeenCalled()
       })
-    })
-    expect(fake.cancel).toHaveBeenCalledWith(SESSION_ID)
-    expect(visible(result.current)).toEqual([
-      { id: "u1", role: "user", text: "Ship it" },
-    ])
-    expect(result.current.thread.composer.getState().text).toBe("")
-  })
+      act(() => {
+        fake.emit(textUpdate("user_message", "u1", "Ship it"))
+        fake.emit({ sessionUpdate: "state_update", state: "running" })
+        for (const update of reply) fake.emit(update)
+      })
+      if (here)
+        await act(async () => {
+          thread.cancelRun()
+        })
+      act(() => {
+        fake.emit({
+          sessionUpdate: "state_update",
+          state: "idle",
+          stopReason: "cancelled",
+        })
+      })
+      expect(visible(result.current).map(({ id }) => id)).toEqual([
+        "u1",
+        ...reply.map(() => "a1"),
+      ])
+      expect(thread.composer.getState().text).toBe("")
+      const edit = thread.getMessageById("u1").composer.getState()
+      expect(edit.isEditing).toBe(editing)
+      if (editing) expect(edit.text).toBe("Ship it")
+    }
+  )
 
   describe("a run that fails before the provider stores its reply", () => {
     const HISTORY = [
