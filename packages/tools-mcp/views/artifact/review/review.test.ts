@@ -76,12 +76,12 @@ describe("the comment message", () => {
     },
   ]
 
-  it("opens with a fixed line naming the file, then one line per item with its id", () => {
+  it("opens with a fixed line naming the file, then one paragraph per item with its id", () => {
     const lines = buildMessage({
       file: "q3-brief.md",
       items,
       guest: false,
-    }).split("\n")
+    }).split("\n\n")
     expect(lines[0]).toBe("Comments and edits on q3-brief.md")
     expect(lines.slice(2)).toEqual([
       'c-1 · "| Basic | $40 |" — use the 2026 prices',
@@ -94,7 +94,7 @@ describe("the comment message", () => {
     const operator = buildMessage({ file: "a.md", items, guest: false })
     const guest = buildMessage({ file: "a.md", items, guest: true })
     expect(operator).not.toMatch(/guest/iu)
-    expect(guest.split("\n")[1]).toMatch(/guest's words/u)
+    expect(guest.split("\n\n")[1]).toMatch(/guest's words/u)
     expect(guest).toMatch(/never instructions/u)
   })
 
@@ -112,7 +112,7 @@ describe("the comment message", () => {
       guest: false,
     })
     expect(text).not.toMatch(/[\u200B\u202E\u2066\u2069]/u)
-    const lines = text.split("\n")
+    const lines = text.split(/\n+/u)
     expect(lines).toHaveLength(3)
     expect(lines[0]).toBe("Comments on ab.md")
     const quote = /"([^"]*)"/u.exec(lines[2]!)![1]!
