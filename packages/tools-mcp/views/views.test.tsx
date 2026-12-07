@@ -1202,6 +1202,63 @@ describe("artifact view", () => {
     expect(screen.getByText("100%")).toBeVisible()
   })
 
+  /**
+   * Dispatches WebKit's pinch event `type`, which jsdom lacks, at `scale` from
+   * the pinch's start; answers whether the view kept it from the page.
+   */
+  function gesture(target: Element, type: string, scale = 1, x = 0, y = 0) {
+    const event = Object.assign(new Event(type, { cancelable: true }), {
+      scale,
+      clientX: x,
+      clientY: y,
+    })
+    act(() => {
+      target.dispatchEvent(event)
+    })
+    return event.defaultPrevented
+  }
+
+  it("zooms an image by a WebKit trackpad pinch's scale from where it started, about where it pinches", async () => {
+    showFile({ filename: "preview.png" }, "")
+    const region = await screen.findByRole("region", { name: "Image preview" })
+    // The image is 100px square until the zoom lays it out at 200px.
+    const sides = [100]
+    within(region).getByRole("img").getBoundingClientRect = () => {
+      const side = sides.shift() ?? 200
+      return { left: 0, top: 0, width: side, height: side } as DOMRect
+    }
+
+    expect(gesture(region, "gesturestart")).toBe(true)
+    expect(gesture(region, "gesturechange", 2, 50, 20)).toBe(true)
+    expect(screen.getByText("200%")).toBeVisible()
+    // The point pinched at, half across and a fifth down, stays under it.
+    expect([region.scrollLeft, region.scrollTop]).toEqual([50, 20])
+    expect(gesture(region, "gesturechange", 1.5)).toBe(true)
+    expect(screen.getByText("150%")).toBeVisible()
+    // Should WebKit send the pinch as Ctrl with the wheel too, it zooms once.
+    expect(fireEvent.wheel(region, { deltaY: -25, ctrlKey: true })).toBe(false)
+    expect(screen.getByText("150%")).toBeVisible()
+    expect(gesture(region, "gestureend", 1.5)).toBe(true)
+
+    gesture(region, "gesturestart")
+    gesture(region, "gesturechange", 2)
+    expect(screen.getByText("300%")).toBeVisible()
+  })
+
+  it("zooms an image by a touch pinch's touches, never again by the gesture WebKit sends with them", async () => {
+    showFile({ filename: "preview.png" }, "")
+    const region = await screen.findByRole("region", { name: "Image preview" })
+    const finger = (clientX: number) => ({ clientX, clientY: 100 })
+
+    // WebKit's order: one finger down, its gesture, then the second finger.
+    fireEvent.touchStart(region, { touches: [finger(100)] })
+    expect(gesture(region, "gesturestart")).toBe(true)
+    fireEvent.touchStart(region, { touches: [finger(100), finger(200)] })
+    fireEvent.touchMove(region, { touches: [finger(50), finger(200)] })
+    expect(gesture(region, "gesturechange", 3)).toBe(true)
+    expect(screen.getByText("150%")).toBeVisible()
+  })
+
   it("asks to return to its message on Esc only from the side panel", async () => {
     const address = "https://aos.test/files/notes.txt?token=one"
     const view = props(notes, "en", async (uri) =>

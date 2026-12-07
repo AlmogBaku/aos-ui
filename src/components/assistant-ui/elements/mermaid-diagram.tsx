@@ -53,6 +53,8 @@ const MERMAID_MIN_READABLE_SCALE = 0.7
 const MERMAID_MIN_ZOOM = 0.5
 const MERMAID_MAX_ZOOM = 3
 const MERMAID_ZOOM_STEP = 1.25
+/** The most one wheel event zooms, so a mouse wheel's notch is one step. */
+const MERMAID_WHEEL_DELTA = 25
 
 type DiagramSize = { width: number; height: number }
 
@@ -344,8 +346,41 @@ function DiagramFrame({
   useEffect(() => {
     const el = frameRef.current
     if (!el) return
+    const zoomTo = (next: number) =>
+      onZoomChangeRef.current?.(clamp(next, MERMAID_MIN_ZOOM, MERMAID_MAX_ZOOM))
+    // The fingers on the screen, as the last touch event counted them.
+    let touching = 0
+    // The zoom a trackpad's gesture started from, while it lasts.
+    let gesture: number | undefined
+
+    // A trackpad pinch: Ctrl with the wheel in Chromium, and WebKit's own
+    // gesture events, whose scale counts from the gesture's start. A touch
+    // screen's pinch zooms by its touches, so its gesture, which starts once
+    // a finger is already down, is left alone. Preventing each one stops the
+    // browser zooming the page instead.
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      if (gesture !== undefined) return
+      const delta = clamp(e.deltaY, -MERMAID_WHEEL_DELTA, MERMAID_WHEEL_DELTA)
+      zoomTo(zoomRef.current * Math.exp(-delta / 100))
+    }
+    const onGestureStart = (e: Event) => {
+      e.preventDefault()
+      gesture = touching > 0 ? undefined : zoomRef.current
+    }
+    const onGestureChange = (e: Event) => {
+      e.preventDefault()
+      if (gesture === undefined) return
+      zoomTo(gesture * (e as Event & { scale: number }).scale)
+    }
+    const onGestureEnd = (e: Event) => {
+      e.preventDefault()
+      gesture = undefined
+    }
 
     const onTouchStart = (e: TouchEvent) => {
+      touching = e.touches.length
       if (e.touches.length !== 2) return
       const dx = e.touches[0]!.clientX - e.touches[1]!.clientX
       const dy = e.touches[0]!.clientY - e.touches[1]!.clientY
@@ -370,17 +405,28 @@ function DiagramFrame({
       e.preventDefault()
     }
 
-    const onTouchEnd = () => {
+    const onTouchEnd = (e: TouchEvent) => {
+      touching = e.touches.length
       pinchStartRef.current = null
     }
 
+    el.addEventListener("wheel", onWheel, { passive: false })
+    el.addEventListener("gesturestart", onGestureStart)
+    el.addEventListener("gesturechange", onGestureChange)
+    el.addEventListener("gestureend", onGestureEnd)
     el.addEventListener("touchstart", onTouchStart, { passive: true })
     el.addEventListener("touchmove", onTouchMove, { passive: false })
     el.addEventListener("touchend", onTouchEnd, { passive: true })
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true })
     return () => {
+      el.removeEventListener("wheel", onWheel)
+      el.removeEventListener("gesturestart", onGestureStart)
+      el.removeEventListener("gesturechange", onGestureChange)
+      el.removeEventListener("gestureend", onGestureEnd)
       el.removeEventListener("touchstart", onTouchStart)
       el.removeEventListener("touchmove", onTouchMove)
       el.removeEventListener("touchend", onTouchEnd)
+      el.removeEventListener("touchcancel", onTouchEnd)
     }
   }, [frameRef]) // frameRef is stable; handlers read live values via refs
 
