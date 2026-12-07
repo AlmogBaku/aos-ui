@@ -561,7 +561,6 @@ export type Dictionary = {
       confirm: string
       confirmAction: string
       cancel: string
-      restartRequired: string
       forgetFailed: string
       /**
        * The gateway's own Tailscale node on the Server tab. `{url}` and

@@ -554,8 +554,8 @@ export const he = {
       deviceTailscale: "חיבור ה-Tailscale של המכשיר",
       signOut: "התנתקות מ-Tailscale",
       signOutConfirm:
-        "AOS ינתק את המכשיר מ-Tailscale, ימחק את הכתובת ויופעל מחדש. בפעם הבאה תתבקש לבחור איך להתחבר.",
-      signOutAction: "התנתקות והפעלה מחדש",
+        "AOS ינתק את המכשיר מ-Tailscale וימחק את הכתובת, ואז תתבקש לבחור איך להתחבר.",
+      signOutAction: "התנתקות",
       signOutFailed: "לא ניתן להתנתק מ-Tailscale. יש לנסות שוב.",
       signInAgain: "אפשר להתחבר שוב מאוחר יותר כדי להגיע לאותו שער.",
       nodeName: {
@@ -588,11 +588,9 @@ export const he = {
       heading: "פריסה",
       current: "מחובר אל {origin}",
       change: "שינוי כתובת",
-      confirm: "הכתובת הזו תימחק ו-AOS יופעל מחדש, ואז תתבקש כתובת חדשה.",
-      confirmAction: "מחיקה והפעלה מחדש",
+      confirm: "הכתובת הזו תימחק, ואז תתבקש כתובת חדשה.",
+      confirmAction: "מחיקת הכתובת",
       cancel: "ביטול",
-      restartRequired:
-        "הכתובת נמחקה. יש לסגור את AOS ולפתוח אותו מחדש כדי להזין כתובת חדשה.",
       forgetFailed: "לא ניתן למחוק את הכתובת. יש לנסות שוב.",
       tailnet: "השער ב-Tailscale",
       tailnetRunning: "ב-tailnet שלך: {url}",

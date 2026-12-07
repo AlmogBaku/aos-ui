@@ -244,16 +244,28 @@ describe("the app host", () => {
     })
   })
 
-  it("asks for a restart, without asking the shell, to connect after forgetting", async () => {
-    const shell = fakeShell({ forget: async () => "restart_required" })
-    const host = createAppHost(shell.bridge, shellStatus())
-    await expect(host.forget()).resolves.toBe("restart_required")
-    expect(host.deploymentOrigin()).toBeNull()
-    await expect(host.connect(DEPLOYMENT, "address")).rejects.toMatchObject({
-      code: "restart_required",
+  it("holds no address once forgotten, and connects a new one in the same run", async () => {
+    const other = "https://other.example"
+    const shell = fakeShell({
+      forget: async () => "forgotten",
+      connect: async (address) => ({
+        origin: address,
+        runtimeConfig: '{"mode":"aos"}',
+        mode: "address",
+        proxyUrl: null,
+      }),
     })
+    const host = createAppHost(shell.bridge, shellStatus())
+    await expect(host.forget()).resolves.toBe("forgotten")
+    expect(host.deploymentOrigin()).toBeNull()
+    expect(host.launch()).toEqual({ runtimeConfig: null, launchError: null })
+    expect(() => host.fetcher()).toThrow()
+
+    await host.connect(other, "address")
+    expect(host.deploymentOrigin()).toBe(other)
     expect(shell.calls.map(({ command }) => command)).toEqual([
       "forget_address",
+      "connect",
     ])
   })
 })

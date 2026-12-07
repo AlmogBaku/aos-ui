@@ -567,8 +567,8 @@ export const en = {
       deviceTailscale: "This device's Tailscale connection",
       signOut: "Sign out of Tailscale",
       signOutConfirm:
-        "AOS signs this device out of Tailscale, forgets the address, and restarts. Next time it asks how to connect.",
-      signOutAction: "Sign out and restart",
+        "AOS signs this device out of Tailscale and forgets the address, then asks how to connect.",
+      signOutAction: "Sign out",
       signOutFailed: "AOS could not sign out of Tailscale. Try again.",
       signInAgain: "Sign in again later to reach the same gateway.",
       nodeName: {
@@ -601,12 +601,9 @@ export const en = {
       heading: "Deployment",
       current: "Connected to {origin}",
       change: "Change address",
-      confirm:
-        "AOS forgets this address and restarts, then asks for a new one.",
-      confirmAction: "Forget and restart",
+      confirm: "AOS forgets this address, then asks for a new one.",
+      confirmAction: "Forget address",
       cancel: "Cancel",
-      restartRequired:
-        "The address is cleared. Close AOS and open it again to enter a new address.",
       forgetFailed: "The address could not be cleared. Try again.",
       tailnet: "Gateway on Tailscale",
       tailnetRunning: "On your tailnet: {url}",

@@ -131,11 +131,14 @@ pub trait Fetch: Sync {
 pub struct AddressState {
     /// The stored origin (memory copy of the stored file).
     pub stored: Option<String>,
-    /// Every origin granted to the http plugin in this process. A runtime
-    /// capability cannot be removed, so this only grows; a restart clears it.
+    /// Every origin the http plugin may reach in this process: granted, and
+    /// not revoked since.
     pub granted: Vec<String>,
-    /// `forget_address` ran and the process has not restarted (iOS).
-    pub forgotten: bool,
+    /// Every origin `forget_address` revoked in this process. A runtime
+    /// capability cannot be removed, so a revoke adds one that denies the
+    /// origin, and a deny outweighs any grant: none of these can be granted
+    /// again until the app restarts. This only grows; a restart clears it.
+    pub revoked: Vec<String>,
     /// The stored origin's mode.
     pub mode: Option<Mode>,
     /// The MCP App sandbox's port, when the sandbox is on the stored host.
@@ -148,17 +151,8 @@ pub struct AddressState {
 }
 
 impl AddressState {
-    /// The stored origin as reported to the page: none once forgotten.
-    pub fn reported_origin(&self) -> Option<&str> {
-        if self.forgotten {
-            None
-        } else {
-            self.stored.as_deref()
-        }
-    }
-
-    /// Connecting to `origin` must not leave two origins granted in one
-    /// process (decision 5: a change of address goes through a restart).
+    /// Connecting to `origin` must not leave two origins granted at once, nor
+    /// grant one revoked in this process.
     pub fn may_connect(&self, origin: &str) -> Result<(), ConnectError> {
         self.may_connect_in(origin, Mode::Address)
     }
@@ -173,10 +167,11 @@ impl AddressState {
                     .to_string(),
             ));
         }
-        if self.forgotten {
+        if self.revoked.iter().any(|r| r == origin) {
             return Err(ConnectError::new(
                 ConnectErrorCode::RestartRequired,
-                "the address was forgotten; reopen the app first".to_string(),
+                "this address was forgotten in this run; reopen the app to connect to it again"
+                    .to_string(),
             ));
         }
         if self.granted.iter().any(|g| g != origin) {
@@ -190,7 +185,7 @@ impl AddressState {
 
     /// Whether `origin` may be granted now: `Ok(true)` when it already is,
     /// `Ok(false)` when it may be, and refused when another origin is granted
-    /// in this run or the address was forgotten. Every grant asks this under
+    /// or `origin` was revoked in this run. Every grant asks this under
     /// the lock that guards the state, so a launch grant, which runs outside
     /// the connect lock, cannot add a second origin.
     pub fn check_grant(&self, origin: &str) -> Result<bool, String> {
@@ -198,12 +193,31 @@ impl AddressState {
         Ok(self.granted.iter().any(|g| g == origin))
     }
 
+    /// Forgets the stored origin: nothing is stored or granted afterwards,
+    /// and every origin that was granted, or stored and so maybe about to be
+    /// granted by a launch read still running, is revoked. Returns the origins
+    /// newly revoked, which the http plugin must now be told to deny. The
+    /// caller holds the lock that guards the state until those denies are in,
+    /// so no grant lands between.
+    pub fn forget(&mut self) -> Vec<String> {
+        let mut newly = Vec::new();
+        for origin in self.granted.drain(..).chain(self.stored.take()) {
+            if !self.revoked.contains(&origin) && !newly.contains(&origin) {
+                newly.push(origin);
+            }
+        }
+        self.revoked.extend(newly.iter().cloned());
+        self.mode = None;
+        self.sandbox_port = None;
+        newly
+    }
+
     /// Which connections the local proxy sends over the tailnet: only the
     /// origin under validation while there is one, else the stored origin
     /// (and its sandbox port) in the built-in Tailscale mode, else none.
     pub fn policy(&self) -> Policy {
         let stored = match self.mode {
-            Some(Mode::Tailscale) => self.reported_origin(),
+            Some(Mode::Tailscale) => self.stored.as_deref(),
             _ => None,
         };
         Policy::new(stored, self.sandbox_port, self.validating.as_deref())
@@ -216,11 +230,12 @@ impl AddressState {
     }
 
     /// The socket URL `requested`, when it is `wss://` on exactly the stored
-    /// host and port; refused while nothing is stored, before the stored
-    /// origin answered in this run, or after a forget.
+    /// host and port; refused while nothing is stored (as after a forget),
+    /// and before the stored origin answered in this run.
     pub fn socket_url(&self, requested: &str) -> Result<Url, String> {
         let stored = self
-            .reported_origin()
+            .stored
+            .as_deref()
             .ok_or("no deployment address is stored")?;
         if !self.granted.iter().any(|g| g == stored) {
             return Err("the deployment has not answered in this run".into());
@@ -931,15 +946,49 @@ mod tests {
     }
 
     #[test]
-    fn after_forget_connect_is_refused_until_restart() {
-        let fetch = FakeFetch::healthy();
+    fn after_forget_another_address_connects_and_the_forgotten_one_waits_for_a_restart() {
+        let other = "https://other.example";
+        let fetch = FakeFetch::healthy()
+            .with(&format!("{other}/runtime-config.json"), Ok(ok(CONFIG)))
+            .with(&format!("{other}/api/v1/runtime"), Ok(ok(RUNTIME)));
         let host = FakeHost::default();
-        host.state.lock().unwrap().forgotten = true;
+        run(ORIGIN, &fetch, &host).expect("connect");
+
+        let revoked = host.state.lock().unwrap().forget();
+        assert_eq!(revoked, vec![ORIGIN.to_string()]);
+        let state = host.state();
+        assert_eq!(
+            (state.stored, state.mode, state.granted),
+            (None, None, Vec::new())
+        );
+        // Forgetting again revokes nothing new.
+        assert!(host.state.lock().unwrap().forget().is_empty());
+
         assert_eq!(
             code(run(ORIGIN, &fetch, &host)),
             ConnectErrorCode::RestartRequired
         );
-        host.assert_untouched();
+        assert!(host.granted().is_empty());
+
+        run(other, &fetch, &host).expect("another address connects in the same run");
+        assert_eq!(host.granted(), vec![other.to_string()]);
+        assert_eq!(host.stored().as_deref(), Some(other));
+    }
+
+    #[test]
+    fn a_launch_read_running_through_a_forget_never_grants() {
+        // The stored origin was read at launch but not granted yet.
+        let host = FakeHost::default();
+        restore(&host, Some(&stored_file_body(ORIGIN, Mode::Address)));
+        assert_eq!(
+            host.state.lock().unwrap().forget(),
+            vec![ORIGIN.to_string()]
+        );
+        assert_eq!(
+            launch_with(&FakeFetch::healthy(), &host).map_err(|e| e.code),
+            Err(ConnectErrorCode::ShellError)
+        );
+        assert!(host.granted().is_empty());
     }
 
     #[test]
@@ -968,7 +1017,6 @@ mod tests {
         let state = AddressState {
             stored: Some("https://gateway.example:8443".into()),
             granted: vec!["https://gateway.example:8443".into()],
-            forgotten: false,
             ..AddressState::default()
         };
         assert!(state
@@ -996,14 +1044,11 @@ mod tests {
             .socket_url("wss://gateway.example:8443/api/v1/acp")
             .is_err());
 
-        let forgotten = AddressState {
-            forgotten: true,
-            ..state
-        };
+        let mut forgotten = state;
+        forgotten.forget();
         assert!(forgotten
             .socket_url("wss://gateway.example:8443/api/v1/acp")
             .is_err());
-        assert_eq!(forgotten.reported_origin(), None);
     }
 
     #[test]

@@ -388,6 +388,52 @@ describe("onboarding", () => {
   })
 })
 
+/** The launch's theme provider reads the system appearance. */
+function stubSystemAppearance() {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+}
+
+describe("changing an unreachable address at launch", () => {
+  it("goes to onboarding in the same run once the shell forgot the address", async () => {
+    stubSystemAppearance()
+    const forget = vi.fn(async () => "forgotten" as const)
+    const shell = fakeShell({
+      status: shellStatus({
+        runtimeConfig: null,
+        launchError: { code: "unreachable", detail: "synthetic" },
+      }),
+      forget,
+    })
+    render(
+      <NativeAppStart
+        locale="en"
+        dictionary={en}
+        onReady={vi.fn()}
+        startHost={() => startAppHost(shell.bridge)}
+      />
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: copy.launch.change })
+    )
+    expect(
+      await screen.findByRole("radio", {
+        name: onboardingCopy.choices.address,
+      })
+    ).toBeVisible()
+    expect(forget).toHaveBeenCalledOnce()
+  })
+})
+
 describe("signing in to Tailscale again", () => {
   const again = copy.signInAgain
   const STORED = "https://aos.tail1234.ts.net"
@@ -400,18 +446,7 @@ describe("signing in to Tailscale again", () => {
   const heading = () => screen.getByRole("heading", { level: 1 })
 
   it("at launch, signs the removed device in again and continues with the stored server", async () => {
-    // The launch's theme provider reads the system appearance.
-    vi.stubGlobal("matchMedia", (media: string) => ({
-      media,
-      matches: false,
-      addListener() {},
-      removeListener() {},
-      addEventListener() {},
-      removeEventListener() {},
-    }))
-    onTestFinished(() => {
-      vi.unstubAllGlobals()
-    })
+    stubSystemAppearance()
     const clock = useFakeClock()
     const signInUrl = "https://login.tailscale.example/a/synthetic"
     let answer = signedOut
@@ -493,21 +528,23 @@ describe("signing in to Tailscale again", () => {
 })
 
 describe("the address in settings", () => {
-  function settings(result: "restarting" | "restart_required") {
+  function settings(result: "restarting" | "forgotten") {
     const forget = vi.fn(async () => result)
+    const onForgotten = vi.fn()
     render(
       <ServerAddressSettings
         dictionary={en}
         origin="https://gateway.example"
         forget={forget}
+        onForgotten={onForgotten}
       />
     )
-    return forget
+    return { forget, onForgotten }
   }
 
   it("forgets the address only once confirmed", async () => {
     const user = userEvent.setup()
-    const forget = settings("restarting")
+    const { forget, onForgotten } = settings("restarting")
     expect(screen.getByText(/https:\/\/gateway\.example/u)).toBeVisible()
 
     await user.click(screen.getByRole("button", { name: copy.settings.change }))
@@ -519,22 +556,18 @@ describe("the address in settings", () => {
       screen.getByRole("button", { name: copy.settings.confirmAction })
     )
     expect(forget).toHaveBeenCalledOnce()
-    expect(screen.queryByText(copy.settings.restartRequired)).toBeNull()
+    // The app is restarting; the page is left to it.
+    expect(onForgotten).not.toHaveBeenCalled()
   })
 
-  it("asks the operator to close and reopen the app where it cannot restart itself", async () => {
+  it("goes to the address entry once the address is forgotten in this run", async () => {
     const user = userEvent.setup()
-    settings("restart_required")
+    const { onForgotten } = settings("forgotten")
     await user.click(screen.getByRole("button", { name: copy.settings.change }))
     await user.click(
       screen.getByRole("button", { name: copy.settings.confirmAction })
     )
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      copy.settings.restartRequired
-    )
-    expect(
-      screen.queryByRole("button", { name: copy.settings.change })
-    ).toBeNull()
+    await waitFor(() => expect(onForgotten).toHaveBeenCalledOnce())
   })
 })
 

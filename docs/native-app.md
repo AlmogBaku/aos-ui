@@ -372,10 +372,23 @@ types the server's name.
    **Try again**'s.
 
 To change the address: **AOS → Settings…** (Cmd+,) → **Server** →
-**Change address**; on iOS, **Settings** at the foot of the navigator. The app
-forgets the address and restarts, which drops the old grant. Through the
-built-in Tailscale node, **Sign out of Tailscale** there also signs the node
-out first. Each asks once more before it acts.
+**Change address**; on iOS, **Settings** at the foot of the navigator. The
+shell forgets the address and ends its grant in the same run: it adds a
+runtime capability that denies the old origin to every window it was granted
+to (Tauri can add a capability but not remove one, and the http plugin
+refuses any URL a deny entry matches, whatever allows it), ends the page's
+open requests and every shell socket, and stores nothing, so no socket opens
+until a new address connects with its own grant. On iOS the page then
+reloads into onboarding, with no restart. The Mac also restarts, as before,
+which drops every runtime capability. Through the built-in Tailscale node,
+**Sign out of Tailscale** there also signs the node out first. Each asks
+once more before it acts.
+
+The forgotten address cannot be connected to again in the same run, since
+its deny stays until the app restarts: on iOS, entering it again answers
+`restart_required`, as does choosing `tailscale` when the window opened
+without the proxy (the forgotten address was in the `device` or `address`
+mode). Close and reopen the app for either.
 
 ## Settings
 
@@ -427,7 +440,9 @@ or, once automatic updates have installed it, **Restart now**.
 
 - The page is served at `tauri://localhost` under a hand-written content
   security policy (`src-tauri/tauri.conf.json`).
-- The page has no static http scope. `connect` grants one origin at run time.
+- The page has no static http scope. `connect` grants one origin at run time,
+  and forgetting the address denies it again for the rest of the run
+  (`shell.rs`, `http_revoke`).
 - The page cannot open a socket itself. `socket_open` in the shell dials only
   the stored host and port, once that origin is granted in this run, and sends
   no `Origin` header. A close the peer does not answer within 5 seconds ends
@@ -462,7 +477,9 @@ or, once automatic updates have installed it, **Restart now**.
   (`shell.rs`, `settings_window_grant`) adds a second runtime capability that
   grants that origin alone to the `settings` window alone.
   `test/architecture/capabilities.test.ts` holds both windows to their exact
-  lists, and `cargo test` holds the runtime grant to its origin and window.
+  lists, and `cargo test` holds the runtime grant to its origin and window
+  and drives the http plugin to show that a forget's deny ends the grant
+  while a new origin's grant still works.
 - A socket belongs to the window that opened it: `socket_send` and
   `socket_close` refuse an id another window opened.
 - Links to other sites open in the system browser.

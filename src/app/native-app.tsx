@@ -4,6 +4,7 @@ import { useNavigate } from "react-router"
 import { useTheme } from "next-themes"
 
 import { ThemeProvider } from "@/components/theme-provider"
+import { Button } from "@/components/ui/button"
 import { DocumentLocale } from "@/components/document-locale"
 import {
   asConnectError,
@@ -65,7 +66,7 @@ type AppStage =
   | { stage: "launch-failed"; origin: string; error: ConnectError }
   /** The built-in Tailscale node was signed out; the stored server stays. */
   | { stage: "sign-in-again"; origin: string }
-  | { stage: "restart-required" }
+  | { stage: "forget-failed" }
 
 /** The stage a freshly started app host is at; none once it can load. */
 function launchStage(host: AppHost): AppStage | undefined {
@@ -161,10 +162,9 @@ export function NativeAppStart({
     host.forget().then(
       (result) => {
         // "restarting": the app is going away.
-        if (result === "restart_required")
-          setStage({ stage: "restart-required" })
+        if (result === "forgotten") setStage({ stage: "address" })
       },
-      () => setStage({ stage: "restart-required" })
+      () => setStage({ stage: "forget-failed" })
     )
   }
 
@@ -200,14 +200,36 @@ export function NativeAppStart({
           onChangeAddress={changeAddress}
         />
       ) : (
-        <NativeScreen
+        <ForgetFailedScreen
           locale={locale}
-          title={dictionary.nativeApp.settings.restartRequired}
-        >
-          {null}
-        </NativeScreen>
+          dictionary={dictionary}
+          onRetry={changeAddress}
+        />
       )}
     </ThemeProvider>
+  )
+}
+
+/** The stored address could not be forgotten; it is still stored. */
+function ForgetFailedScreen({
+  locale,
+  dictionary,
+  onRetry,
+}: {
+  locale: Locale
+  dictionary: Dictionary
+  onRetry: () => void
+}) {
+  return (
+    <NativeScreen
+      locale={locale}
+      title={dictionary.nativeApp.settings.forgetFailed}
+      role="alert"
+    >
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button onClick={onRetry}>{dictionary.nativeApp.launch.retry}</Button>
+      </div>
+    </NativeScreen>
   )
 }
 
@@ -246,7 +268,9 @@ const SIGN_IN_WATCH_INTERVAL = 15_000
  * and once it needs sign-in or approval (the device was removed from the
  * tailnet, or its key expired) covers the window with the sign-in-again
  * screen, the workspace behind it inert. Signed in, the page reloads, which
- * loads the workspace from the stored server as a launch does.
+ * loads the workspace from the stored server as a launch does. "Use a
+ * different server" forgets it, and on iOS the page reloads into the address
+ * entry.
  */
 export function AppSignInWatch({
   locale,
@@ -259,7 +283,7 @@ export function AppSignInWatch({
 }) {
   const [host] = useState(currentHost)
   const [needed, setNeeded] = useState(false)
-  const [restartRequired, setRestartRequired] = useState(false)
+  const [forgetFailed, setForgetFailed] = useState(false)
   const watching = host.kind === "app" && host.mode() === "tailscale" && !needed
 
   useEffect(() => {
@@ -293,15 +317,24 @@ export function AppSignInWatch({
   const reload = useCallback(() => window.location.reload(), [])
   const origin = host.kind === "app" ? host.deploymentOrigin() : null
   if (!needed || host.kind !== "app" || origin === null) return null
+  const chooseOther = () => {
+    setForgetFailed(false)
+    host.forget().then(
+      (result) => {
+        // "restarting": the app is going away.
+        if (result === "forgotten") reload()
+      },
+      () => setForgetFailed(true)
+    )
+  }
   return createPortal(
     <div className="fixed inset-0 z-50 overflow-y-auto">
-      {restartRequired ? (
-        <NativeScreen
+      {forgetFailed ? (
+        <ForgetFailedScreen
           locale={locale}
-          title={dictionary.nativeApp.settings.restartRequired}
-        >
-          {null}
-        </NativeScreen>
+          dictionary={dictionary}
+          onRetry={chooseOther}
+        />
       ) : (
         <TailscaleSignInAgain
           locale={locale}
@@ -309,14 +342,7 @@ export function AppSignInWatch({
           host={host}
           origin={origin}
           onSignedIn={reload}
-          onUseOther={() => {
-            host.forget().then(
-              (result) => {
-                if (result === "restart_required") setRestartRequired(true)
-              },
-              () => setRestartRequired(true)
-            )
-          }}
+          onUseOther={chooseOther}
         />
       )}
     </div>,

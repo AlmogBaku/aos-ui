@@ -182,14 +182,16 @@ pub async fn socket_open<R: Runtime>(
     .await
     .map_err(|_| "socket connect timed out".to_string())??;
 
-    // The address may have been forgotten while the upgrade ran.
+    let sockets = &shell.sockets;
+    let mut open = sockets.open.lock().await;
+    // The address may have been forgotten while the upgrade ran. Checked
+    // under the lock `drop_all` takes after a forget changes the state, so
+    // a socket either sees the forget here or is in the set it ends.
     shell.address_state().socket_url(&url)?;
 
-    let sockets = &shell.sockets;
     let id = sockets.next.fetch_add(1, Ordering::Relaxed) + 1;
     let (sink, mut source) = stream.split();
     let ended = Arc::new(AtomicBool::new(false));
-    let mut open = sockets.open.lock().await;
     let reader = tauri::async_runtime::spawn({
         let on_event = on_event.clone();
         let ended = ended.clone();

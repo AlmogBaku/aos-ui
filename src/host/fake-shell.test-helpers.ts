@@ -88,7 +88,7 @@ export function fakeShell({
   status?: ShellStatus | (() => ShellStatus)
   agent?: () => AgentApp
   connect?: (address: string, mode: ConnectionMode) => Promise<ConnectResult>
-  forget?: () => Promise<"restarting" | "restart_required">
+  forget?: () => Promise<"restarting" | "forgotten">
   saved?: boolean
   fetch?: (input: string, init?: RequestInit) => Promise<Response>
   /**

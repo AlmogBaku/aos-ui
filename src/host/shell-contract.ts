@@ -155,9 +155,10 @@ export type ConnectErrorCode =
   /** The gateway read failed in another way; `detail` carries the HTTP status. */
   | "gateway_error"
   /**
-   * The app must be closed and reopened first: an address was forgotten in
-   * this run on a platform that cannot restart itself, or another origin is
-   * already granted in this run.
+   * The app must be closed and reopened first: this address was forgotten
+   * earlier in this run (its grant cannot be given back until the app
+   * restarts), another origin is already granted, or the `tailscale` mode
+   * was chosen in a run whose window opened without the proxy.
    */
   | "restart_required"
   /** The shell itself failed (storing the address, granting it, or building its client). */
@@ -193,13 +194,16 @@ export type ConnectResult = {
 }
 
 /**
- * `forget_address()` clears the stored origin and restarts the app, which is
- * what drops the http grant. Where the platform cannot restart an app
- * (expected on iOS), it resolves with "restart_required" and the UI asks the
- * operator to close and reopen the app; until then the shell refuses every
- * socket and reports no stored origin.
+ * `forget_address()` clears the stored origin and ends its http grant in this
+ * run: the shell tells the http plugin to deny that origin to every window,
+ * ends the page's open requests and every shell socket, and reports no
+ * stored origin, so `socket_open` refuses until a new address connects with
+ * its own grant. The forgotten origin cannot be connected to again until the
+ * app restarts (`restart_required`). On macOS the app then restarts
+ * ("restarting"). On iOS it resolves with "forgotten", and the UI goes to the
+ * address entry, reloading the page when the workspace was open.
  */
-export type ForgetResult = "restarting" | "restart_required"
+export type ForgetResult = "restarting" | "forgotten"
 
 /**
  * Events of one shell socket, delivered on the `Channel` passed to
