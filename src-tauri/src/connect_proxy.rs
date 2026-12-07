@@ -17,6 +17,13 @@
 //! The proxy takes no credential: any process on the device can use it, and
 //! through it reach the gateway host as this device's Tailscale identity.
 //! That is accepted on a personal device (`docs/native-app.md`).
+//!
+//! A webview's proxy is fixed when it is created, so the proxy keeps its port
+//! for the life of the process. iOS can reclaim a listening socket while the
+//! app is suspended, leaving it listening on nothing after it resumes (Apple
+//! TN2277). So the listener is bound again on the same port when it fails,
+//! with a growing pause between attempts, and when the app returns to the
+//! foreground ([`ConnectProxy::rebind`]).
 
 use std::{
     future::Future,
@@ -37,6 +44,19 @@ use url::Url;
 const HEAD_LIMIT: usize = 8 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 const PLAIN_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest a tailnet dial may take, the wait for the node to run
+/// included; past it the client gets a 502 and the page tries again.
+const TAILNET_DIAL_TIMEOUT: Duration =
+    Duration::from_secs(crate::tailscale::RUNNING_WAIT.as_secs() + 15);
+/// The most tailnet dials in flight at once. A dial cannot be called off once
+/// it is in libtailscale, so one that wedges keeps its thread until the
+/// library returns; this keeps such dials from taking every blocking thread.
+const TAILNET_DIALS_IN_FLIGHT: usize = 32;
+/// The pause before binding a failed listener again, doubled after each
+/// failure up to the maximum, and back to the minimum once a client is
+/// accepted.
+const REBIND_PAUSE_MIN: Duration = Duration::from_millis(100);
+const REBIND_PAUSE_MAX: Duration = Duration::from_secs(5);
 
 /// One `host:port` the proxy sends over the tailnet. `host` is lowercase
 /// with no trailing dot.
@@ -153,17 +173,49 @@ impl Dialer for RefuseDialer {
 }
 
 /// The built-in Tailscale node. The dial blocks until the node runs (or
-/// refuses at once when it needs sign-in), so it runs off the async threads.
-pub struct TailnetDialer(pub Arc<crate::tailscale::Tailnet>);
+/// refuses at once when it needs sign-in), so it runs off the async threads,
+/// and fails once it takes longer than its timeout.
+pub struct TailnetDialer {
+    tailnet: Arc<crate::tailscale::Tailnet>,
+    timeout: Duration,
+    in_flight: Arc<tokio::sync::Semaphore>,
+}
+
+impl TailnetDialer {
+    pub fn new(tailnet: Arc<crate::tailscale::Tailnet>) -> Self {
+        Self::with_timeout(tailnet, TAILNET_DIAL_TIMEOUT)
+    }
+
+    fn with_timeout(tailnet: Arc<crate::tailscale::Tailnet>, timeout: Duration) -> Self {
+        Self {
+            tailnet,
+            timeout,
+            in_flight: Arc::new(tokio::sync::Semaphore::new(TAILNET_DIALS_IN_FLIGHT)),
+        }
+    }
+}
 
 impl Dialer for TailnetDialer {
     fn dial(&self, host: String, port: u16) -> Dialing {
-        let tailnet = self.0.clone();
+        let (tailnet, in_flight, timeout) =
+            (self.tailnet.clone(), self.in_flight.clone(), self.timeout);
         Box::pin(async move {
-            let stream = tokio::task::spawn_blocking(move || tailnet.dial(&host, port))
+            let dialing = async move {
+                let permit = in_flight.acquire_owned().await.map_err(io::Error::other)?;
+                // The permit stays with the thread, so a dial that outlives
+                // the timeout still counts until libtailscale returns; its
+                // connection, if one comes, is then dropped.
+                tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    tailnet.dial(&host, port)
+                })
                 .await
                 .map_err(io::Error::other)?
-                .map_err(io::Error::other)?;
+                .map_err(io::Error::other)
+            };
+            let stream = tokio::time::timeout(timeout, dialing)
+                .await
+                .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "tailnet dial timed out"))??;
             stream.set_nonblocking(true)?;
             Ok(Box::new(tokio::net::UnixStream::from_std(stream)?) as Box<dyn Stream>)
         })
@@ -173,14 +225,21 @@ impl Dialer for TailnetDialer {
 /// Where the proxy reads its policy from, on each connection.
 pub type PolicySource = Arc<dyn Fn() -> Policy + Send + Sync>;
 
+/// A request to bind the listener again; answered with the bind's outcome.
+type Rebind = tokio::sync::oneshot::Sender<io::Result<()>>;
+
 /// The running proxy.
 pub struct ConnectProxy {
     address: SocketAddr,
+    /// Rebind requests to the accept loop ([`Self::rebind`]), which only the
+    /// app on iOS sends, when it returns to the foreground.
+    #[cfg_attr(not(mobile), allow(dead_code))]
+    rebind: tokio::sync::mpsc::UnboundedSender<Rebind>,
 }
 
 impl ConnectProxy {
     /// Binds `127.0.0.1` on a port the OS picks and serves until the process
-    /// ends.
+    /// ends, on that port only.
     pub async fn start(
         policy: PolicySource,
         tailnet: Arc<dyn Dialer>,
@@ -188,18 +247,33 @@ impl ConnectProxy {
     ) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let address = listener.local_addr()?;
-        tokio::spawn(async move {
-            loop {
-                let Ok((client, _)) = listener.accept().await else {
-                    continue;
-                };
+        let (rebind, requests) = tokio::sync::mpsc::unbounded_channel();
+        // The loop keeps a sender, so it serves on after this handle is gone.
+        let keep = rebind.clone();
+        tokio::spawn(accept_loop(
+            listener,
+            address,
+            requests,
+            keep,
+            move |client| {
                 let (policy, tailnet, plain) = (policy.clone(), tailnet.clone(), plain.clone());
                 tokio::spawn(async move {
                     let _ = serve(client, &policy(), tailnet.as_ref(), plain.as_ref()).await;
                 });
-            }
-        });
-        Ok(Self { address })
+            },
+        ));
+        Ok(Self { address, rebind })
+    }
+
+    /// Drops the listener and binds the same address again, as the shell does
+    /// when the app returns to the foreground. Connections already accepted
+    /// are left as they are. When the bind fails, the proxy keeps trying.
+    #[cfg_attr(not(mobile), allow(dead_code))]
+    pub async fn rebind(&self) -> io::Result<()> {
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        let stopped = || io::Error::other("the proxy has stopped");
+        self.rebind.send(answer).map_err(|_| stopped())?;
+        answered.await.map_err(|_| stopped())?
     }
 
     pub fn address(&self) -> SocketAddr {
@@ -209,6 +283,69 @@ impl ConnectProxy {
     /// `http://127.0.0.1:<port>`, as the webviews and the http plugin take it.
     pub fn url(&self) -> String {
         format!("http://{}", self.address)
+    }
+}
+
+/// What woke the accept loop.
+enum Woken {
+    Accepted(io::Result<TcpStream>),
+    Rebind(Option<Rebind>),
+}
+
+/// Accepts clients on `address` for good. A listener whose accept fails is
+/// dropped and `address` bound again after a pause that doubles while it
+/// keeps failing (an error about one client costs no more than a fresh
+/// bind); a rebind request drops the listener and binds `address` again at
+/// once.
+async fn accept_loop(
+    listener: TcpListener,
+    address: SocketAddr,
+    mut requests: tokio::sync::mpsc::UnboundedReceiver<Rebind>,
+    _keep: tokio::sync::mpsc::UnboundedSender<Rebind>,
+    accepted: impl Fn(TcpStream),
+) {
+    let mut listener = Some(listener);
+    let mut pause = REBIND_PAUSE_MIN;
+    loop {
+        let woken = match &listener {
+            Some(current) => tokio::select! {
+                result = current.accept() => Woken::Accepted(result.map(|(client, _)| client)),
+                request = requests.recv() => Woken::Rebind(request),
+            },
+            None => {
+                let woken = tokio::select! {
+                    () = tokio::time::sleep(pause) => Woken::Rebind(None),
+                    request = requests.recv() => Woken::Rebind(request),
+                };
+                pause = (pause * 2).min(REBIND_PAUSE_MAX);
+                woken
+            }
+        };
+        let request = match woken {
+            Woken::Accepted(Ok(client)) => {
+                pause = REBIND_PAUSE_MIN;
+                accepted(client);
+                continue;
+            }
+            Woken::Accepted(Err(error)) => {
+                eprintln!("aos-ui shell: local proxy: {error}; binding {address} again");
+                listener = None;
+                continue;
+            }
+            Woken::Rebind(request) => request,
+        };
+        // The old listener goes first, so the new one can take its port.
+        listener = None;
+        let answer = match TcpListener::bind(address).await {
+            Ok(bound) => {
+                listener = Some(bound);
+                Ok(())
+            }
+            Err(error) => Err(error),
+        };
+        if let Some(request) = request {
+            let _ = request.send(answer);
+        }
     }
 }
 
@@ -484,6 +621,81 @@ mod tests {
             stream.read_to_string(&mut answer).await.unwrap();
             assert!(answer.starts_with("HTTP/1.1 405"), "{answer}");
             assert_eq!(dials.lock().unwrap().len(), 3);
+        });
+    }
+
+    #[test]
+    fn a_listener_bound_again_keeps_its_port_and_serves_on_it() {
+        tauri::async_runtime::block_on(async {
+            let dials = Arc::new(Mutex::new(Vec::new()));
+            let echo = || {
+                Arc::new(Echo {
+                    name: "tailnet",
+                    dials: dials.clone(),
+                })
+            };
+            let proxy = ConnectProxy::start(
+                Arc::new(|| Policy::new(Some("https://aos.tail1234.ts.net"), None, None)),
+                echo(),
+                echo(),
+            )
+            .await
+            .unwrap();
+            // The webview's proxy URL was fixed with this address.
+            let address = proxy.address();
+            for _ in 0..2 {
+                proxy.rebind().await.expect("bound again");
+                assert_eq!(
+                    through(address, "aos.tail1234.ts.net", 443).await,
+                    "tailnetping"
+                );
+            }
+            assert_eq!(dials.lock().unwrap().len(), 2);
+        });
+    }
+
+    /// A running node whose dial does not return until the test ends.
+    struct Wedged(Mutex<std::sync::mpsc::Receiver<()>>);
+
+    impl crate::tailscale::Node for Wedged {
+        fn start(&self, _dir: &std::path::Path, _hostname: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn started(&self) -> bool {
+            true
+        }
+        fn status_json(&self) -> Result<String, String> {
+            Ok(crate::tailscale::fakes::status_json("Running"))
+        }
+        fn dial(&self, _address: &str) -> Result<std::os::unix::net::UnixStream, String> {
+            let _ = self.0.lock().unwrap().recv();
+            Err("released".into())
+        }
+        fn local_api(&self) -> Result<crate::tailscale::LocalApi, String> {
+            Err("no local API".into())
+        }
+        fn close(&self) {}
+    }
+
+    #[test]
+    fn a_tailnet_dial_that_does_not_return_fails_after_its_timeout() {
+        tauri::async_runtime::block_on(async {
+            let (release, wedged) = std::sync::mpsc::channel();
+            let tailnet = Arc::new(crate::tailscale::Tailnet::new(Box::new(Wedged(
+                Mutex::new(wedged),
+            ))));
+            let dialer = TailnetDialer::with_timeout(tailnet, Duration::from_millis(50));
+            let outcome = tokio::time::timeout(
+                Duration::from_secs(5),
+                dialer.dial("aos.tail1234.ts.net".into(), 443),
+            )
+            .await
+            .expect("the dial gave up on its own");
+            assert_eq!(
+                outcome.err().map(|e| e.kind()),
+                Some(io::ErrorKind::TimedOut)
+            );
+            drop(release);
         });
     }
 

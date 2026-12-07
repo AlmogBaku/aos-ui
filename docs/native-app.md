@@ -261,6 +261,16 @@ proxy when the stored mode is `tailscale` or nothing is stored yet, and
 without it for a stored `device` or `address` mode. Choosing `tailscale` in a
 run whose window has no proxy answers `restart_required`.
 
+For the same reason the proxy keeps its port for the life of the process.
+iOS can reclaim a listening socket while the app is suspended (Apple TN2277),
+so the proxy binds that same port again whenever its listener fails, waiting
+from 0.1 up to 5 seconds between attempts, and every time the app returns to
+the foreground (`WindowEvent::Resumed`). Connections already open are kept. A
+tailnet dial, the wait for the node to run included, gives up after 30
+seconds and answers `502`, so the page's own retry tries again; at most 32
+dials are in flight at once, since a dial libtailscale does not return from
+keeps its thread.
+
 The built-in node keeps its state (its keys) in `tailscale/` under the app
 data directory, a directory only this user can enter, its files `0600`. On
 first start it asks for a sign-in; the shell reports the sign-in URL, the

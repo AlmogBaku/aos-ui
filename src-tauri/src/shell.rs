@@ -350,7 +350,7 @@ fn start_proxy<R: Runtime>(app: &AppHandle<R>, shell: &Shell) -> Option<String> 
     let policy_app = app.clone();
     let started = tauri::async_runtime::block_on(ConnectProxy::start(
         Arc::new(move || policy_app.state::<Shell>().address_state().policy()),
-        Arc::new(TailnetDialer(shell.tailnet.clone())),
+        Arc::new(TailnetDialer::new(shell.tailnet.clone())),
         Arc::new(PlainDialer),
     ));
     match started {
@@ -364,6 +364,26 @@ fn start_proxy<R: Runtime>(app: &AppHandle<R>, shell: &Shell) -> Option<String> 
             None
         }
     }
+}
+
+/// Back in the foreground (iOS): binds both local proxies again on their own
+/// ports. iOS can reclaim a listening socket while the app is suspended, and
+/// the webview's proxy URL cannot change (Apple TN2277; `connect_proxy.rs`).
+#[cfg(mobile)]
+pub fn rebind_proxies<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let shell = app.state::<Shell>();
+        for proxy in [shell.proxy.get(), shell.probe.proxy.get()]
+            .into_iter()
+            .flatten()
+        {
+            if let Err(error) = proxy.rebind().await {
+                // The proxy keeps trying on its own.
+                eprintln!("aos-ui shell: local proxy {}: {error}", proxy.address());
+            }
+        }
+    });
 }
 
 async fn start_node<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
@@ -598,7 +618,7 @@ async fn node_servers(shell: &Shell) -> TailscaleStatus {
             let policy = probe.policy.clone();
             ConnectProxy::start(
                 Arc::new(move || policy.lock().unwrap_or_else(|e| e.into_inner()).clone()),
-                Arc::new(TailnetDialer(shell.tailnet.clone())),
+                Arc::new(TailnetDialer::new(shell.tailnet.clone())),
                 Arc::new(RefuseDialer),
             )
         })
