@@ -148,6 +148,12 @@ function middle([a, b]: Point[]): Point | undefined {
 }
 
 /**
+ * WebKit's own pinch event, which the DOM typings lack: `scale` from where the
+ * pinch began, about the point it acts at.
+ */
+type GestureEvent = Event & { scale: number; clientX: number; clientY: number }
+
+/**
  * Content fitted to the room, with zoom controls among the view's, folded to
  * one in a compact view. A pinch, a double tap, a trackpad pinch or Ctrl with
  * the wheel, the zoom keys (+, -, and 0 to fit), or the controls zoom it
@@ -259,18 +265,25 @@ export function ZoomPane({
 
   // On touch: a pinch zooms, a sideways swipe turns fitted content, and a
   // double tap zooms in or back to fit; one finger on zoomed content pans it
-  // as a scroll. Ctrl with the wheel zooms too, which is also how a trackpad
-  // pinch arrives. Touch events, unlike pointer events, can stop the page's
-  // own pinch zoom, so these listen to them, and not passively.
+  // as a scroll. Ctrl with the wheel zooms too, which is how Chromium sends a
+  // trackpad pinch; WebKit sends one as its own gesture events instead. Touch
+  // events, unlike pointer events, can stop the page's own pinch zoom, so
+  // these listen to them, and not passively.
   useEffect(() => {
     const element = box.current!
     let pinch: { distance: number; zoom: number } | undefined
     // One finger's touch from where it landed, unless a pinch took it.
     let stroke: (Point & { time: number }) | undefined
     let tapped: (Point & { time: number }) | undefined
+    // The fingers on the screen, as the last touch event counted them.
+    let touching = 0
+    // The zoom a trackpad's gesture started from, while it lasts.
+    let gesture: number | undefined
     const wheel = (event: WheelEvent) => {
       if (!event.ctrlKey) return
       event.preventDefault()
+      // A trackpad pinch already zooming by its gesture events.
+      if (gesture !== undefined) return
       const delta = Math.min(Math.max(event.deltaY, -WHEEL_DELTA), WHEEL_DELTA)
       zoomTo(current.current * Math.exp(-delta / 100), {
         x: event.clientX,
@@ -278,6 +291,7 @@ export function ZoomPane({
       })
     }
     const start = (event: TouchEvent) => {
+      touching = event.touches.length
       const points = pointsOf(event.touches)
       if (points.length === 1) {
         stroke = { ...points[0]!, time: event.timeStamp }
@@ -297,6 +311,7 @@ export function ZoomPane({
       zoomTo((pinch.zoom * distance(points)) / pinch.distance, middle(points))
     }
     const end = (event: TouchEvent) => {
+      touching = event.touches.length
       if (event.touches.length < 2) pinch = undefined
       const lifted = event.changedTouches[0]
       if (!stroke || event.touches.length > 0 || !lifted) return
@@ -321,27 +336,46 @@ export function ZoomPane({
       if (event.cancelable) event.preventDefault()
       zoomTo(current.current > 1 ? 1 : TAP_ZOOM, at)
     }
-    const cancel = () => {
+    const cancel = (event: TouchEvent) => {
+      touching = event.touches.length
       pinch = undefined
       stroke = undefined
     }
-    // Safari's own pinch, which it starts from these events alone.
-    const gesture = (event: Event) => event.preventDefault()
+    // WebKit's pinch, from a trackpad or alongside a touch screen's touches.
+    // Preventing every one stops WebKit zooming the page itself. A pinch on
+    // a touch screen zooms by its touches, so its gesture, which starts once
+    // a finger is already down, is left alone.
+    const gestureStart = (event: Event) => {
+      event.preventDefault()
+      gesture = touching > 0 ? undefined : current.current
+    }
+    const gestureChange = (event: Event) => {
+      event.preventDefault()
+      if (gesture === undefined) return
+      const { scale, clientX, clientY } = event as GestureEvent
+      zoomTo(gesture * scale, { x: clientX, y: clientY })
+    }
+    const gestureEnd = (event: Event) => {
+      event.preventDefault()
+      gesture = undefined
+    }
     element.addEventListener("wheel", wheel, { passive: false })
     element.addEventListener("touchstart", start, { passive: false })
     element.addEventListener("touchmove", move, { passive: false })
     element.addEventListener("touchend", end, { passive: false })
     element.addEventListener("touchcancel", cancel)
-    element.addEventListener("gesturestart", gesture)
-    element.addEventListener("gesturechange", gesture)
+    element.addEventListener("gesturestart", gestureStart)
+    element.addEventListener("gesturechange", gestureChange)
+    element.addEventListener("gestureend", gestureEnd)
     return () => {
       element.removeEventListener("wheel", wheel)
       element.removeEventListener("touchstart", start)
       element.removeEventListener("touchmove", move)
       element.removeEventListener("touchend", end)
       element.removeEventListener("touchcancel", cancel)
-      element.removeEventListener("gesturestart", gesture)
-      element.removeEventListener("gesturechange", gesture)
+      element.removeEventListener("gesturestart", gestureStart)
+      element.removeEventListener("gesturechange", gestureChange)
+      element.removeEventListener("gestureend", gestureEnd)
     }
   }, [zoomTo])
 

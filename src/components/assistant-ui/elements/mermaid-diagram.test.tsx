@@ -4,7 +4,14 @@ import {
   useLocalRuntime,
 } from "@assistant-ui/react"
 import type { SyntaxHighlighterProps } from "@assistant-ui/react-markdown"
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { ThemeProvider } from "next-themes"
 import type { ReactNode } from "react"
@@ -321,6 +328,42 @@ describe("MermaidDiagram", () => {
     })
     for (let click = 0; click < 4; click += 1) await user.click(zoomOut)
     expect(zoomOut).toBeDisabled()
+  })
+
+  it("zooms a wide diagram by a trackpad pinch, and by a touch pinch's touches alone", async () => {
+    mermaid.render.mockResolvedValue({ svg: WIDE_SVG })
+    render(<TestDiagram />)
+    const diagram = await screen.findByRole("img", { name: "Mermaid diagram" })
+    /** WebKit's pinch event `type`, which jsdom lacks; answers whether it was kept from the page. */
+    const gesture = (type: string, scale = 1) => {
+      const event = Object.assign(new Event(type, { cancelable: true }), {
+        scale,
+      })
+      act(() => {
+        diagram.dispatchEvent(event)
+      })
+      return event.defaultPrevented
+    }
+    const finger = (clientX: number) => ({ clientX, clientY: 100 })
+
+    // Chromium's trackpad pinch, then WebKit's.
+    expect(fireEvent.wheel(diagram, { deltaY: -25, ctrlKey: true })).toBe(false)
+    expect(screen.getByText("Diagram zoom 128%")).toBeInTheDocument()
+    expect(gesture("gesturestart")).toBe(true)
+    expect(gesture("gesturechange", 2)).toBe(true)
+    expect(screen.getByText("Diagram zoom 257%")).toBeInTheDocument()
+    // Should WebKit send the pinch as Ctrl with the wheel too, it zooms once.
+    fireEvent.wheel(diagram, { deltaY: -25, ctrlKey: true })
+    expect(screen.getByText("Diagram zoom 257%")).toBeInTheDocument()
+    expect(gesture("gestureend", 2)).toBe(true)
+
+    // WebKit's touch order: one finger down, its gesture, then the second.
+    fireEvent.touchStart(diagram, { touches: [finger(100)] })
+    gesture("gesturestart")
+    fireEvent.touchStart(diagram, { touches: [finger(100), finger(200)] })
+    fireEvent.touchMove(diagram, { touches: [finger(100), finger(150)] })
+    gesture("gesturechange", 0.25)
+    expect(screen.getByText("Diagram zoom 128%")).toBeInTheDocument()
   })
 
   it("moves the diagram into an expanded view and back", async () => {
