@@ -263,7 +263,7 @@ the workspace itself is served over `http`. A download names the file by a
 reserved character; another address, or content the view embeds, is refused.
 
 A view also finds `aos/agentRunning`, whether the Agent is working now, and,
-in the guest lane, `aos/sendSteers: true`: a message it sends while the Agent
+on the guest listener, `aos/sendSteers: true`: a message it sends while the Agent
 works steers the running turn instead of waiting for one of its own. It may
 keep what waits to be sent from it with the host request
 `aos/waiting { items? }`: with `items` the page keeps them in this browser
