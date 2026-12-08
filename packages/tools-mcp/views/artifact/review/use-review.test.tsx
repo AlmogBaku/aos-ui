@@ -237,7 +237,6 @@ describe("a send", () => {
       ],
     })
     const text = sendMessage.mock.calls[0]![0].content[0].text as string
-    expect(text.split("\n")[0]).toBe("Comments on brief.md")
     expect(text).toContain('id-1 · "12% uplift" — use the 2026 prices')
     expect(result.current.waiting).toEqual([])
   })

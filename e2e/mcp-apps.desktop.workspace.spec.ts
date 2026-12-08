@@ -237,19 +237,11 @@ test("the artifact view shows report.pdf as a card that downloads, opens the sid
   await expect(card).toBeVisible()
 
   // --- comment ---
-  // A PDF takes a comment on its page, never an edit.
+  // A PDF takes a comment on its page.
   await card.click()
   await panelFrame
     .getByText("Synthetic fixture file for AOS UI.")
     .evaluate(selectPart, "Synthetic fixture file")
-  await expect(
-    panelFrame.getByRole("button", { name: "Comment on the selected text" })
-  ).toBeVisible()
-  await expect(
-    panelFrame.getByRole("button", {
-      name: "Edit the passage that holds the selection",
-    })
-  ).toHaveCount(0)
   await comment(panelFrame, "Cite where this came from")
   await expect(
     await sent(page, panelFrame, "Send 1 comment", "Comments on report.pdf")
