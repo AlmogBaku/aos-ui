@@ -11,16 +11,37 @@ export type MarkStatus =
   | "applied"
   | "notapplied"
 
-/** One passage the surface highlights. */
+/** One passage the surface highlights, inside its `cell` alone when it names one. */
 export type SurfaceMark = {
   id: string
   anchor: Anchor
   status: MarkStatus
   kind: "comment" | "edit"
+  cell?: string | undefined
 }
 
-/** One edit laid over the page: the block whose text was `block` shows `html`. */
-export type LaidEdit = { id: string; block: string; html: string }
+/**
+ * One edit laid over the page: the block whose text was `block` shows
+ * `html`. Of several blocks that read alike, it is the one `at` counts to
+ * from 0, else the first; a table's is the cell its `cell` names.
+ */
+export type LaidEdit = {
+  id: string
+  block: string
+  html: string
+  at?: number | undefined
+  cell?: string | undefined
+}
+
+/**
+ * Where a passage is: its line of code, its table cell, and which of the
+ * blocks that read as its block does is its own, counted from 0.
+ */
+export type SurfacePlace = {
+  line?: number | undefined
+  cell?: string | undefined
+  block?: number | undefined
+}
 
 /** A box, in CSS pixels from the surface's top start corner as laid out now. */
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -47,6 +68,8 @@ export type SurfaceSelection = {
   /** Its block's text, as it reads. */
   block: string
   slide?: number | undefined
+  /** Its line of code, or its cell. */
+  place?: SurfacePlace | undefined
 }
 
 /** What the surface tells the view. The view trusts none of it to make a comment. */
@@ -85,6 +108,8 @@ export type SurfaceEvent =
       before: string
       after: string
       src?: string | undefined
+      /** The edited block's cell, and which of the blocks that read as it did it is. */
+      place?: SurfacePlace | undefined
     }
   | { type: "aos/refused"; reason: "long" | "block" }
   | { type: "aos/redrawn"; id: string }
@@ -95,6 +120,8 @@ export type SurfaceEvent =
       overview: boolean
       paused: boolean
     }
+  /** A Word frame's paragraphs once it has drawn them: what each reads, and its fragment. */
+  | { type: "aos/blocks"; blocks: { text: string; ser: string }[] }
 
 export type SurfaceOptions = {
   /** The formats an edit keeps. */
@@ -103,6 +130,8 @@ export type SurfaceOptions = {
   limit: number
   /** Whether the surface is an HTML file's own frame, which may be a deck. */
   frame: boolean
+  /** Whether a selection names its line, counted in the text from the root's start. */
+  lines?: boolean
   /** The highlight styles a frame draws with; the view has its own. */
   css?: string
 }
@@ -145,7 +174,9 @@ export function installSurface(
     "notsent",
     "draft",
   ]
-  const SKIP = "script,style,noscript,template,[data-aos-layer]"
+  // A table's column letters and row numbers name its cells, and are no part of it.
+  const SKIP =
+    "script,style,noscript,template,[data-aos-layer],[data-review-skip]"
   // Text inside these is not prose; a block holding any of them, or a table,
   // list or image, is more than one passage.
   const NOT_TEXT =
@@ -156,7 +187,7 @@ export function installSurface(
   let draft: Anchor | undefined
   let laid = new Map<
     Element,
-    { id: string; original: string; html?: string | undefined }
+    { id: string; original: string; text: string; html?: string | undefined }
   >()
   let editing:
     | {
@@ -395,7 +426,7 @@ export function installSurface(
     if (review) {
       const { text } = index()
       for (const mark of marks) {
-        const at = kit.findAnchor(text, mark.anchor)
+        const at = findMark(text, mark)
         const range = at && rangeOf(at[0], at[1])
         if (!range) continue
         ranges.set(mark.id, range)
@@ -428,13 +459,9 @@ export function installSurface(
       const range = ranges.get(mark.id)
       if (!range) {
         // Words the person then edited still name the file's text.
-        const inEdit = [...laid.values()].some(({ original }) => {
-          const holder = doc.createElement("div")
-          holder.innerHTML = original
-          return (holder.textContent ?? "")
-            .replace(/\s+/gu, " ")
-            .includes(mark.anchor.quote)
-        })
+        const inEdit = [...laid.values()].some(({ text }) =>
+          text.includes(mark.anchor.quote)
+        )
         if (!inEdit) missing.push(mark.id)
         continue
       }
@@ -480,6 +507,29 @@ export function installSurface(
         isBlock(element) &&
         ![...element.querySelectorAll("*")].some((inner) => isBlock(inner))
     )
+  /** A block's text as the file has it, under any edit laid over it. */
+  const fileText = (element: Element) =>
+    laid.get(element)?.text ?? plain(element)
+  const cellOf = (node: Node) => {
+    const cell = (
+      node.nodeType === 1 ? (node as Element) : node.parentElement
+    )?.closest("[data-cell]")
+    return cell && root.contains(cell)
+      ? (cell.getAttribute("data-cell") ?? undefined)
+      : undefined
+  }
+  /** Where a mark's quote is: in its cell's text alone, when it names one. */
+  function findMark(text: string, mark: SurfaceMark) {
+    if (mark.cell === undefined) return kit.findAnchor(text, mark.anchor)
+    const cell = [...root.querySelectorAll("[data-cell]")].find(
+      (element) => element.getAttribute("data-cell") === mark.cell
+    )
+    const span = cell && blockSpan(cell)
+    const at = span && kit.findAnchor(text.slice(...span), mark.anchor)
+    return span && at
+      ? ([at[0] + span[0], at[1] + span[0]] as const)
+      : undefined
+  }
   const observer = new scope.MutationObserver((records) => {
     if (quiet) return
     cache = undefined
@@ -528,11 +578,22 @@ export function installSurface(
         let element = placed.get(edit.id)
         if (!element) {
           blocks ??= leafBlocks()
-          element = blocks.find(
-            (block) => !laid.has(block) && plain(block) === edit.block
+          const alike = blocks.filter((block) =>
+            edit.cell === undefined
+              ? fileText(block) === edit.block
+              : block.getAttribute("data-cell") === edit.cell
           )
+          const own = alike[edit.at ?? 0]
+          element =
+            own && !laid.has(own)
+              ? own
+              : alike.find((block) => !laid.has(block))
           if (!element) continue
-          laid.set(element, { id: edit.id, original: element.innerHTML })
+          laid.set(element, {
+            id: edit.id,
+            original: element.innerHTML,
+            text: plain(element),
+          })
           element.setAttribute("data-aos-edit", edit.id)
         }
         // Against what was laid, not `innerHTML`, which writes quotes bare
@@ -572,12 +633,22 @@ export function installSurface(
     const box = toRect(lastBox(range))
     if (!box) return undefined
     const block = editableBlock(range.startContainer)
+    const { startContainer: node, startOffset } = range
+    let line: number | undefined
+    if (options.lines) {
+      const before = doc.createRange()
+      before.setStart(root, 0)
+      before.setEnd(node, startOffset)
+      line = before.toString().split("\n").length
+    }
+    const cell = cellOf(node)
     return {
       anchor: kit.anchorAt(text, start, end),
       rect: box,
       editable: block !== undefined && plain(block).length <= options.limit,
-      block: plain(block ?? blockOf(range.startContainer)),
-      slide: slideOf(range.startContainer),
+      block: plain(block ?? blockOf(node)),
+      slide: slideOf(node),
+      ...(line || cell ? { place: { line, cell } } : {}),
     }
   }
   function readSelection() {
@@ -1016,6 +1087,11 @@ export function installSurface(
       // The view lays the outcome back, cut down to the formats it keeps.
       ed.el.innerHTML = ed.before
     })
+    // Of the blocks that read as this one did, which it is.
+    const text = fileText(ed.el)
+    const block = leafBlocks()
+      .filter((other) => fileText(other) === text)
+      .indexOf(ed.el)
     deckFits()
     postDeck()
     post({
@@ -1025,6 +1101,7 @@ export function installSurface(
       before: ed.before,
       after,
       src: ed.el.getAttribute("data-src") ?? undefined,
+      place: { block: Math.max(0, block), cell: cellOf(ed.el) },
     })
     focusBlock(ed.el)
     paint()

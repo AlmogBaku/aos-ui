@@ -1,7 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vitest"
 
 import {
-  EDIT_FORMATS,
   htmlBlocks,
   htmlEditState,
   markdownEdit,
@@ -9,10 +8,68 @@ import {
   markdownRuns,
   type FileBlock,
 } from "./edits"
-import { kit } from "./kit"
+import { EDIT_FORMATS, kit } from "./kit"
 import { buildMessage } from "./message"
 import { runsScripts } from "./scripts"
-import { installSurface, type SurfaceEvent } from "./surface"
+import {
+  installSurface,
+  type LaidEdit,
+  type SurfaceEvent,
+  type SurfaceOptions,
+} from "./surface"
+
+/**
+ * `html` under the review surface, on Review, with what it posts. jsdom lays
+ * nothing out, so every range has one box and nothing scrolls.
+ */
+function surfaceOver(html: string, options: Partial<SurfaceOptions> = {}) {
+  const root = document.createElement("div")
+  root.innerHTML = html
+  document.body.append(root)
+  const box = [new DOMRect(0, 0, 10, 10)]
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value: () => box,
+  })
+  Element.prototype.scrollIntoView = () => {}
+  const posted: SurfaceEvent[] = []
+  const surface = installSurface(
+    window,
+    root,
+    kit,
+    (event) => posted.push(event),
+    { formats: EDIT_FORMATS.markdown, limit: 2_000, frame: false, ...options },
+    root
+  )
+  onTestFinished(() => {
+    surface.destroy()
+    root.remove()
+    delete (Range.prototype as Partial<Range>).getClientRects
+  })
+  surface.handle({ type: "aos/review", on: true })
+  return { root, surface, posted }
+}
+
+/** Selects `part` of the first text under `element` that holds it. */
+function select(element: Element, part: string) {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const at = node.textContent?.indexOf(part) ?? -1
+    if (at < 0) continue
+    const range = document.createRange()
+    range.setStart(node, at)
+    range.setEnd(node, at + part.length)
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(range)
+    return
+  }
+  throw new Error(`No text holds ${part}`)
+}
+
+const enter = (element: Element) =>
+  element.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+  )
 
 describe("whole-word selection", () => {
   it.each([
@@ -269,28 +326,9 @@ describe("an edit laid over the page", () => {
 
   /** One Markdown paragraph under the review surface, with the edit laid over it. */
   function laidPage() {
-    const root = document.createElement("div")
-    root.innerHTML = `<p>${text}</p>`
-    document.body.append(root)
-    const paragraph = root.querySelector("p")!
-    // jsdom lays nothing out, so it scrolls nothing.
-    paragraph.scrollIntoView = () => {}
-    const posted: SurfaceEvent[] = []
-    const surface = installSurface(
-      window,
-      root,
-      kit,
-      (event) => posted.push(event),
-      { formats: EDIT_FORMATS.markdown, limit: 2_000, frame: false },
-      root
-    )
-    onTestFinished(() => {
-      surface.destroy()
-      root.remove()
-    })
-    surface.handle({ type: "aos/review", on: true })
+    const { root, surface, posted } = surfaceOver(`<p>${text}</p>`)
     surface.handle({ type: "aos/edits", edits: [edit] })
-    return { paragraph, surface, posted }
+    return { paragraph: root.querySelector("p")!, surface, posted }
   }
 
   it("is drawn once, though the page writes the quote its HTML escapes bare", () => {
@@ -309,9 +347,7 @@ describe("an edit laid over the page", () => {
     })
     ;(paragraph.firstChild as Text).data = text.replace("12", "8")
     await new Promise((resolve) => setTimeout(resolve, 0))
-    paragraph.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
-    )
+    enter(paragraph)
     expect(posted).toContainEqual(
       expect.objectContaining({ type: "aos/edited", commit: true, laid: "e1" })
     )
@@ -341,5 +377,88 @@ describe("an edit laid over the page", () => {
 
     press(document.body)
     expect(ended()).toEqual([expect.objectContaining({ commit: true })])
+  })
+})
+
+describe("where a passage is", () => {
+  const cells = (header: string) =>
+    `<table><thead><tr>${header}</tr></thead><tbody><tr><td data-cell="B3">$40 a seat</td></tr></tbody></table>`
+
+  it.each([
+    ["in a cell", cells("<th>Price</th>"), {}, "$40", "$40", { cell: "B3" }],
+    [
+      "on a line of code",
+      "<pre><code><span>const seats = 40</span>\n<span>const total = seats</span></code></pre>",
+      { lines: true },
+      "total",
+      "total",
+      { line: 2 },
+    ],
+    [
+      "nowhere, in a letter that only names a column",
+      cells("<th data-review-skip>B</th>"),
+      {},
+      "B",
+      undefined,
+      undefined,
+    ],
+  ])("is reported %s", (_case, html, options, part, quote, place) => {
+    const { root, posted } = surfaceOver(html, options)
+    const holder = [...root.querySelectorAll("td,th,span")].find((element) =>
+      element.textContent?.includes(part)
+    )!
+    select(holder, part)
+    enter(holder)
+    const keyed = posted.find((event) => event.type === "aos/key")
+    const selection = keyed?.type === "aos/key" ? keyed.selection : undefined
+    expect(selection?.anchor.quote).toBe(quote)
+    expect(selection?.place).toEqual(place)
+  })
+})
+
+describe("blocks that read alike", () => {
+  const twice =
+    "<p>Renewal keeps a 12% uplift.</p><p>Renewal keeps a 12% uplift.</p>"
+
+  it("tell an edit which one it was made on", () => {
+    const { root, surface, posted } = surfaceOver(twice)
+    surface.handle({
+      type: "aos/edit",
+      anchor: {
+        quote: "12%",
+        prefix: "uplift.\nRenewal keeps a ",
+        suffix: " uplift.",
+      },
+    })
+    enter(root.querySelectorAll("p")[1]!)
+    expect(posted).toContainEqual(
+      expect.objectContaining({
+        type: "aos/edited",
+        place: { block: 1, cell: undefined },
+      })
+    )
+  })
+
+  it.each([
+    [
+      "the paragraph it counts to",
+      twice,
+      { block: "Renewal keeps a 12% uplift.", at: 1 },
+      "p",
+    ],
+    [
+      "its own cell",
+      '<table><tbody><tr><td data-cell="A2">$40</td><td data-cell="B2">$40</td></tr></tbody></table>',
+      { block: "$40", cell: "B2" },
+      "td",
+    ],
+  ])("draw an edit on %s", (_case, html, laid, tag) => {
+    const { root, surface } = surfaceOver(html)
+    const [first, second] = root.querySelectorAll(tag)
+    const before = first!.textContent
+    const edit: LaidEdit = { id: "e1", html: "Changed", ...laid }
+    surface.handle({ type: "aos/edits", edits: [edit] })
+    expect(second!.textContent).toBe("Changed")
+    expect(first!.textContent).toBe(before)
   })
 })

@@ -1,7 +1,10 @@
 import { z } from "zod"
 
-import { COMMENT_LIMITS } from "../../../../../shared/presentation/comments"
-import { reviewKit, type ReviewKit } from "./kit"
+import {
+  COMMENT_LIMITS,
+  commentPlaceSchema,
+} from "../../../../../shared/presentation/comments"
+import { EDIT_LIMIT, FRAME_BLOCKS, reviewKit, type ReviewKit } from "./kit"
 import {
   installSurface,
   type SurfaceCommand,
@@ -81,12 +84,16 @@ const anchor = z.object({
   prefix: z.string().max(256),
   suffix: z.string().max(256),
 })
+const place = commentPlaceSchema
+  .pick({ line: true, cell: true, block: true })
+  .optional()
 const selection = {
   anchor,
   rect,
   editable: z.boolean(),
   block: z.string().max(100_000),
   slide: z.number().int().optional(),
+  place,
 }
 const html = z.string().max(200_000)
 
@@ -138,6 +145,7 @@ const frameEventSchema = z.discriminatedUnion("type", [
     before: html,
     after: html,
     src: z.string().max(64).optional(),
+    place,
   }),
   z.object({
     type: z.literal("aos/refused"),
@@ -150,6 +158,17 @@ const frameEventSchema = z.discriminatedUnion("type", [
     total: z.number().int(),
     overview: z.boolean(),
     paused: z.boolean(),
+  }),
+  z.object({
+    type: z.literal("aos/blocks"),
+    blocks: z
+      .array(
+        z.object({
+          text: z.string().max(EDIT_LIMIT),
+          ser: z.string().max(10 * EDIT_LIMIT),
+        })
+      )
+      .max(FRAME_BLOCKS),
   }),
 ])
 

@@ -233,8 +233,9 @@ export function reviewKit() {
   }
   /**
    * A block's content as runs: its text as it reads, on one line, with only
-   * the formats `allow` names; every other element keeps its text alone, and
-   * a script, a style, or a template keeps nothing.
+   * the formats `allow` names, set by their tags or, as a Word document's
+   * runs set them, by their own style; every other element keeps its text
+   * alone, and a script, a style, or a template keeps nothing.
    */
   const readRuns = (root: Node, allow: readonly Format[]) => {
     const out: Run[] = []
@@ -253,9 +254,19 @@ export function reviewKit() {
           continue
         }
         const next: Marks = { ...m }
-        if (tag === "B" || tag === "STRONG") next.b = 1
-        else if (tag === "I" || tag === "EM") next.i = 1
-        else if (tag === "CODE") next.c = 1
+        const style = (element as HTMLElement).style as
+          | CSSStyleDeclaration
+          | undefined
+        if (
+          tag === "B" ||
+          tag === "STRONG" ||
+          style?.fontWeight === "bold" ||
+          Number(style?.fontWeight) >= 600
+        )
+          next.b = 1
+        if (tag === "I" || tag === "EM" || style?.fontStyle === "italic")
+          next.i = 1
+        if (tag === "CODE") next.c = 1
         else if (tag === "A" && element.getAttribute("href"))
           next.href = element.getAttribute("href")!
         walk(element, next)
@@ -421,5 +432,20 @@ export type ReviewKit = ReturnType<typeof reviewKit>
 /** The view's own kit, made once. */
 export const kit = reviewKit()
 
+/**
+ * The formats an edit keeps in each kind of file that takes edits: a cell
+ * keeps none. Code and PDFs take comments alone.
+ */
+export const EDIT_FORMATS = {
+  markdown: ["b", "i", "c", "href"],
+  html: ["b", "i", "href"],
+  docx: ["b", "i", "href"],
+  csv: [],
+  sheet: [],
+} satisfies Record<string, Format[]>
+
 /** The longest passage, before or after, an edit takes. */
 export const EDIT_LIMIT = 2000
+
+/** The most paragraphs a Word frame reports; each no longer than an edit takes. */
+export const FRAME_BLOCKS = 10_000
