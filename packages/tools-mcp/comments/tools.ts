@@ -50,6 +50,7 @@ function presentItem(item: StoredCommentItem): CommentItem {
   const context = {
     ...(item.prefix ? { prefix: item.prefix } : {}),
     ...(item.suffix ? { suffix: item.suffix } : {}),
+    ...(item.place ? { place: item.place } : {}),
   }
   const resolved =
     item.resolvedBy !== null && item.resolvedAt !== null

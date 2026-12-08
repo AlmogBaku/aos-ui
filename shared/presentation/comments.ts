@@ -23,6 +23,8 @@ export const COMMENT_LIMITS = {
   edit: 2_000,
   /** Writes in one `comments_save` call, and answers in one `present_artifact`. */
   batch: 50,
+  /** A spreadsheet's sheet name. */
+  sheet: 100,
 } as const
 
 /**
@@ -37,12 +39,34 @@ const context = {
   suffix: z.string().max(COMMENT_LIMITS.context).optional(),
 }
 
+const count = (max: number) => z.number().int().max(max)
+
+/**
+ * Where in its file an item is: the page of a PDF, the line of code, the
+ * sheet and cell of a spreadsheet (a CSV file's cell has no sheet, and its
+ * header is row 1), and which of several blocks that read alike an edit was
+ * made on, counted from 0 in reading order, which only draws it.
+ */
+export const commentPlaceSchema = z.strictObject({
+  page: count(1_000_000).positive().optional(),
+  line: count(10_000_000).positive().optional(),
+  sheet: z.string().min(1).max(COMMENT_LIMITS.sheet).optional(),
+  cell: z
+    .string()
+    .regex(/^[A-Z]{1,3}[1-9][0-9]{0,6}$/u)
+    .optional(),
+  block: count(1_000_000).nonnegative().optional(),
+})
+
+const place = { place: commentPlaceSchema.optional() }
+
 /** One new item: a comment, an edit, or a reply to a comment or an edit. */
 export const newCommentItemSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("comment"),
     quote: z.string().min(1).max(COMMENT_LIMITS.quote),
     ...context,
+    ...place,
     text,
   }),
   z
@@ -51,6 +75,7 @@ export const newCommentItemSchema = z.discriminatedUnion("kind", [
       old: z.string().max(COMMENT_LIMITS.edit),
       new: z.string().max(COMMENT_LIMITS.edit),
       ...context,
+      ...place,
     })
     .refine((edit) => edit.old !== edit.new, "An edit must change the text"),
   z.strictObject({ kind: z.literal("reply"), parentId: commentIdSchema, text }),
@@ -100,6 +125,7 @@ export const commentItemSchema = z.discriminatedUnion("kind", [
     ...stored,
     quote: z.string().min(1),
     ...context,
+    ...place,
     text: z.string().min(1),
     resolved,
   }),
@@ -109,6 +135,7 @@ export const commentItemSchema = z.discriminatedUnion("kind", [
     old: z.string(),
     new: z.string(),
     ...context,
+    ...place,
     resolved,
   }),
   z.object({
@@ -141,6 +168,7 @@ export const commentAnswersSchema = z
   )
   .max(COMMENT_LIMITS.batch)
 
+export type CommentPlace = z.infer<typeof commentPlaceSchema>
 export type NewCommentItem = z.infer<typeof newCommentItemSchema>
 export type CommentOp = z.infer<typeof commentOpSchema>
 export type CommentAuthor = z.infer<typeof commentAuthorSchema>

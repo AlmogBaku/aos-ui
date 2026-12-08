@@ -69,15 +69,24 @@ const reply = (parentId: string): CommentOp => ({
 })
 
 describe("comments_save and comments_list", () => {
-  it("keeps a person's item under its file alone, refusing one that names its own author", async () => {
+  it("keeps a person's item and its place under its file alone, refusing one that names its own author or a place out of bounds", async () => {
     const view = await commentsView()
+    const place = { sheet: "Leads", cell: "B3" }
 
     expect(
       await view.refusal([
         { op: "add", item: { ...comment().item, author: { kind: "agent" } } },
       ])
     ).toMatch(/Unrecognized key/u)
-    const [saved] = await view.save([comment()])
+    for (const outside of [{ cell: "B0" }, { page: 0 }, { sheet: "" }])
+      expect(
+        await view.refusal([
+          { op: "add", item: { ...comment().item, place: outside } },
+        ])
+      ).toMatch(/place/u)
+    const [saved] = await view.save([
+      { op: "add", item: { ...comment().item, place } },
+    ])
 
     expect(await view.list()).toEqual([
       {
@@ -86,6 +95,7 @@ describe("comments_save and comments_list", () => {
         author: { kind: "person" },
         createdAt: saved!.createdAt,
         quote: "Revenue grew 12%",
+        place,
         text: "Where does this figure come from?",
       },
     ])

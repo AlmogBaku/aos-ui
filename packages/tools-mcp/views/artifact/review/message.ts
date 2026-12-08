@@ -1,16 +1,21 @@
-import { COMMENT_LIMITS } from "../../../../../shared/presentation/comments"
+import {
+  COMMENT_LIMITS,
+  type CommentPlace,
+} from "../../../../../shared/presentation/comments"
+
+type Placed = { place?: CommentPlace | undefined }
 
 /** One line of the message: a comment, an edit, or a reply, with the id the Agent answers. */
 export type MessageItem =
-  | { kind: "comment"; id: string; quote: string; text: string }
-  | {
+  | ({ kind: "comment"; id: string; quote: string; text: string } & Placed)
+  | ({
       kind: "edit"
       id: string
       old: string
       new: string
       prefix?: string | undefined
       suffix?: string | undefined
-    }
+    } & Placed)
   | { kind: "reply"; id: string; on: string; text: string }
 
 // Characters that reorder text or hide it: bidirectional controls, the
@@ -33,13 +38,32 @@ const quoteOf = (text: string) => {
     : clean
 }
 
+/**
+ * Where an item is, as the person reads it, before its quote: `line 14`,
+ * `page 2`, `Sheet1!B3`, or a CSV file's `B3`; nothing for a block, which
+ * only draws it.
+ */
+function where({ place }: Placed) {
+  const cell =
+    place?.cell &&
+    (place.sheet ? `${cleanText(place.sheet)}!${place.cell}` : place.cell)
+  const label =
+    cell ||
+    (place?.line
+      ? `line ${place.line}`
+      : place?.page
+        ? `page ${place.page}`
+        : "")
+  return label ? `${label} ` : ""
+}
+
 const passage = (edit: Extract<MessageItem, { kind: "edit" }>, side: string) =>
   `"${edit.prefix ? `…${edit.prefix}` : ""}${side}${edit.suffix ? `${edit.suffix}…` : ""}"`
 
 function line(item: MessageItem) {
   switch (item.kind) {
     case "comment":
-      return `${item.id} · "${quoteOf(item.quote)}" — ${cleanText(item.text)}`
+      return `${item.id} · ${where(item)}"${quoteOf(item.quote)}" — ${cleanText(item.text)}`
     case "reply":
       return `${item.id} · reply on "${quoteOf(item.on)}" — ${cleanText(item.text)}`
     case "edit": {
@@ -49,7 +73,7 @@ function line(item: MessageItem) {
         prefix: item.prefix && oneLine(item.prefix),
         suffix: item.suffix && oneLine(item.suffix),
       }
-      return `${item.id} · ${passage(clean, oneLine(item.old))} → ${passage(clean, oneLine(item.new))}`
+      return `${item.id} · ${where(item)}${passage(clean, oneLine(item.old))} → ${passage(clean, oneLine(item.new))}`
     }
   }
 }

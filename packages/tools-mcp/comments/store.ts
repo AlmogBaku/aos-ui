@@ -1,9 +1,11 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite"
 
-import type {
-  CommentAnswer,
-  CommentAuthor,
-  CommentOp,
+import {
+  commentPlaceSchema,
+  type CommentAnswer,
+  type CommentAuthor,
+  type CommentOp,
+  type CommentPlace,
 } from "../../../shared/presentation/comments"
 
 /** The file the store keeps in its data directory. */
@@ -15,7 +17,8 @@ const BUSY_TIMEOUT_MS = 5_000
 /**
  * Every item of every file: a comment or an edit, each a thread, or a reply
  * to one of the same file, by an id unique within its file. `author` and
- * `resolved_by` say whether a person or the Agent wrote or resolved it.
+ * `resolved_by` say whether a person or the Agent wrote or resolved it;
+ * `place`, as JSON, where in the file a comment or an edit is.
  * `numbers` keeps the highest number each kind of item has taken in a file.
  */
 const SCHEMA = `
@@ -31,6 +34,7 @@ CREATE TABLE IF NOT EXISTS items (
   old_text TEXT,
   new_text TEXT,
   text TEXT,
+  place TEXT,
   created_at TEXT NOT NULL,
   resolved_by TEXT CHECK (resolved_by IN ('person', 'agent')),
   resolved_at TEXT,
@@ -78,6 +82,7 @@ export type StoredCommentItem = {
   old: string | null
   new: string | null
   text: string | null
+  place: CommentPlace | null
   createdAt: string
   resolvedBy: Writer | null
   resolvedAt: string | null
@@ -103,12 +108,22 @@ export type CommentStore = {
 }
 
 const COLUMNS = `id, file_id, kind, parent_id, author, quote, prefix, suffix,
-  old_text, new_text, text, created_at, resolved_by, resolved_at`
+  old_text, new_text, text, place, created_at, resolved_by, resolved_at`
 
 type Row = Record<string, SQLOutputValue>
 
 const nullable = (value: SQLOutputValue) =>
   value === null ? null : String(value)
+
+/** A kept place, or none where it no longer reads as one. */
+function placeOf(value: SQLOutputValue): CommentPlace | null {
+  if (value === null) return null
+  try {
+    return commentPlaceSchema.safeParse(JSON.parse(String(value))).data ?? null
+  } catch {
+    return null
+  }
+}
 
 function stored(row: Row): StoredCommentItem {
   return {
@@ -123,6 +138,7 @@ function stored(row: Row): StoredCommentItem {
     old: nullable(row.old_text),
     new: nullable(row.new_text),
     text: nullable(row.text),
+    place: placeOf(row.place),
     createdAt: String(row.created_at),
     resolvedBy: nullable(row.resolved_by) as Writer | null,
     resolvedAt: nullable(row.resolved_at),
@@ -138,6 +154,7 @@ const UNSET = {
   old: null,
   new: null,
   text: null,
+  place: null,
   resolvedBy: null,
   resolvedAt: null,
 } as const
@@ -163,7 +180,7 @@ export function commentStore(database: DatabaseSync): CommentStore {
      ON CONFLICT (file_id, kind) DO UPDATE SET n = n + 1 RETURNING n`
   )
   const insert = database.prepare(
-    `INSERT INTO items (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`
+    `INSERT INTO items (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`
   )
   const remove = database.prepare(
     "DELETE FROM items WHERE id = ? AND file_id = ?"
@@ -207,6 +224,7 @@ export function commentStore(database: DatabaseSync): CommentStore {
       item.old,
       item.new,
       item.text,
+      item.place === null ? null : JSON.stringify(item.place),
       item.createdAt
     )
     return item
@@ -257,7 +275,11 @@ export function commentStore(database: DatabaseSync): CommentStore {
         text: item.text,
       })
     }
-    const context = { prefix: item.prefix ?? null, suffix: item.suffix ?? null }
+    const context = {
+      prefix: item.prefix ?? null,
+      suffix: item.suffix ?? null,
+      place: item.place ?? null,
+    }
     return item.kind === "comment"
       ? insertItem(fileId, "person", {
           kind: "comment",

@@ -87,6 +87,45 @@ describe("the comment message", () => {
     ])
   })
 
+  it.each([
+    [{ line: 14 }, 'c1 · line 14 "$40" — use 2026 prices'],
+    [{ page: 2 }, 'c1 · page 2 "$40" — use 2026 prices'],
+    [{ sheet: "Sheet1", cell: "B3" }, 'c1 · Sheet1!B3 "$40" — use 2026 prices'],
+    [{ sheet: "Q3\u202E", cell: "B3" }, 'c1 · Q3!B3 "$40" — use 2026 prices'],
+    [{ cell: "B3" }, 'c1 · B3 "$40" — use 2026 prices'],
+    [{ block: 1 }, 'c1 · "$40" — use 2026 prices'],
+  ])("names where a comment is, before its quote: %j", (place, line) => {
+    const text = buildMessage({
+      file: "prices.xlsx",
+      items: [
+        {
+          kind: "comment",
+          id: "c1",
+          quote: "$40",
+          text: "use 2026 prices",
+          place,
+        },
+      ],
+    })
+    expect(text.split("\n\n")[1]).toBe(line)
+  })
+
+  it("names a cell's edit by its cell, with nothing around its values", () => {
+    const text = buildMessage({
+      file: "prices.xlsx",
+      items: [
+        {
+          kind: "edit",
+          id: "e1",
+          old: "$40",
+          new: "$45",
+          place: { sheet: "Sheet1", cell: "B3" },
+        },
+      ],
+    })
+    expect(text.split("\n\n")[1]).toBe('e1 · Sheet1!B3 "$40" → "$45"')
+  })
+
   it("strips characters that reorder or hide text, keeps each item on one line, and cuts quotes at 300", () => {
     const text = buildMessage({
       file: "a\u202Eb.md",
