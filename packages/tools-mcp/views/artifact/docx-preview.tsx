@@ -15,21 +15,12 @@ import {
   ZOOM_SCRIPT,
 } from "./html-preview"
 import { officeScript } from "./office-script"
-import { FRAME_HIGHLIGHT_CSS, frameEvent, relayScript } from "./review/frame"
-import { EDIT_FORMATS, EDIT_LIMIT } from "./review/kit"
+import { RELAY_SCRIPT, useFrameReview } from "./review/frame"
 import { ReviewOverlay } from "./review/layer"
 import { useReviewContext } from "./review/use-review"
 
 /** What the Word frame may ask: to open a link, or to say it failed. */
 const DOCX_MESSAGES = [AGENT_LINK, DOCX_FAILED] as const
-
-/** The review relay a Word frame runs while the view can comment on it. */
-const RELAY_SCRIPT = relayScript({
-  formats: EDIT_FORMATS.docx,
-  limit: EDIT_LIMIT,
-  frame: true,
-  css: FRAME_HIGHLIGHT_CSS,
-})
 
 /** A nonce no document can guess: 16 random bytes, as base64. */
 function drawNonce() {
@@ -66,10 +57,7 @@ export function DocxPreview({
   const frame = useRef<HTMLIFrameElement>(null)
   const review = useReviewContext()
   const on = review?.on === true
-  const latest = useRef(review)
-  useEffect(() => {
-    latest.current = review
-  })
+  useFrameReview(frame, on, on)
   // The page the bytes went to: a page built again, with the relay or without
   // it, loads afresh and takes them again.
   const posted = useRef<string>(undefined)
@@ -97,10 +85,6 @@ export function DocxPreview({
       if (message?.type === AGENT_LINK)
         void openLink({ url: message.url }).catch(() => undefined)
       else if (message?.type === DOCX_FAILED) setFailed(true)
-      else {
-        const reported = frameEvent(event, frame.current?.contentWindow)
-        if (reported) latest.current?.receive(reported)
-      }
     }
     window.addEventListener("message", relay)
     return () => window.removeEventListener("message", relay)
@@ -122,18 +106,6 @@ export function DocxPreview({
           ),
     [nonce, renderer, on]
   )
-  // The layer speaks to the frame while it shows.
-  useEffect(() => {
-    if (!on) return
-    const detach = latest.current?.attach((command) =>
-      frame.current?.contentWindow?.postMessage(command, "*")
-    )
-    latest.current?.setReviewing(true)
-    return () => {
-      latest.current?.setReviewing(false)
-      detach?.()
-    }
-  }, [on])
   const send = () => {
     if (posted.current === html) return
     posted.current = html

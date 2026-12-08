@@ -12,8 +12,7 @@ import type { ViewApp } from "../view"
 import { Code } from "./code"
 import { CopyOver } from "./copy-button"
 import { DOCX_FAILED } from "./docx-frame"
-import { FRAME_HIGHLIGHT_CSS, frameEvent, relayScript } from "./review/frame"
-import { EDIT_FORMATS, EDIT_LIMIT } from "./review/kit"
+import { RELAY_SCRIPT, useFrameReview } from "./review/frame"
 import { ReviewOverlay } from "./review/layer"
 import { runsScripts } from "./review/scripts"
 import { useReviewContext } from "./review/use-review"
@@ -382,14 +381,6 @@ export function SandboxFrame({
  * values as it mounts, again each time Preview shows after Source, and never
  * on a write, which the frame already holds, so a write never reloads it.
  */
-/** The review relay a file's frame runs while the view can comment on it. */
-const RELAY_SCRIPT = relayScript({
-  formats: EDIT_FORMATS.html,
-  limit: EDIT_LIMIT,
-  frame: true,
-  css: FRAME_HIGHLIGHT_CSS,
-})
-
 function AgentFrame({
   frame,
   text,
@@ -456,10 +447,9 @@ export function HtmlPreview({
   const shown = tabs.includes(tab) ? tab : "preview"
   const reviewing = on && shown === (scripts ? "review" : "preview")
   const frame = useRef<HTMLIFrameElement>(null)
-  const latest = useRef(review)
-  useEffect(() => {
-    latest.current = review
-  })
+  // The layer speaks to the frame while it shows.
+  const framed = shown !== "source"
+  useFrameReview(frame, on && framed, reviewing)
   useEffect(() => {
     const relay = (event: MessageEvent) => {
       const message = agentMessage(
@@ -470,26 +460,10 @@ export function HtmlPreview({
       if (message?.type === AGENT_LINK)
         void openLink({ url: message.url }).catch(() => undefined)
       else if (message?.type === AGENT_STORAGE) storage?.save(message.items)
-      else {
-        const reported = frameEvent(event, frame.current?.contentWindow)
-        if (reported) latest.current?.receive(reported)
-      }
     }
     window.addEventListener("message", relay)
     return () => window.removeEventListener("message", relay)
   }, [openLink, storage])
-  // The layer speaks to the frame while it shows.
-  const framed = shown !== "source"
-  useEffect(() => {
-    if (!on || !framed) return
-    const detach = latest.current?.attach((command) =>
-      frame.current?.contentWindow?.postMessage(command, "*")
-    )
-    return () => detach?.()
-  }, [on, framed])
-  useEffect(() => {
-    latest.current?.setReviewing(reviewing)
-  }, [reviewing])
   const waiting =
     (review?.drafts.length ?? 0) +
     (review?.waiting.filter((entry) => entry.item.kind === "reply").length ?? 0)

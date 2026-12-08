@@ -1,16 +1,24 @@
+import { useEffect, useRef, type RefObject } from "react"
 import { z } from "zod"
 
 import {
   COMMENT_LIMITS,
   commentPlaceSchema,
 } from "../../../../../shared/presentation/comments"
-import { EDIT_LIMIT, FRAME_BLOCKS, reviewKit, type ReviewKit } from "./kit"
+import {
+  EDIT_FORMATS,
+  EDIT_LIMIT,
+  FRAME_BLOCKS,
+  reviewKit,
+  type ReviewKit,
+} from "./kit"
 import {
   installSurface,
   type SurfaceCommand,
   type SurfaceEvent,
   type SurfaceOptions,
 } from "./surface"
+import { useReviewContext } from "./use-review"
 
 /**
  * The highlights a file's own frame draws with. The frame has none of the
@@ -180,4 +188,52 @@ export function frameEvent(
 ): SurfaceEvent | undefined {
   if (source === null || source !== frame) return undefined
   return frameEventSchema.safeParse(data).data as SurfaceEvent | undefined
+}
+
+/**
+ * The review relay a file's frame runs while the view can comment on it: an
+ * HTML file's, or a Word document's, whose edits keep the same formats.
+ */
+export const RELAY_SCRIPT = relayScript({
+  formats: EDIT_FORMATS.html,
+  limit: EDIT_LIMIT,
+  frame: true,
+  css: FRAME_HIGHLIGHT_CSS,
+})
+
+/**
+ * The comment layer's side of a file's `frame`: what the frame reports
+ * reaches the layer, the layer's commands reach the frame while it `shows`,
+ * and the layer counts the person as reviewing while `reviewing` holds.
+ */
+export function useFrameReview(
+  frame: RefObject<HTMLIFrameElement | null>,
+  shows: boolean,
+  reviewing: boolean
+) {
+  const review = useReviewContext()
+  const latest = useRef(review)
+  useEffect(() => {
+    latest.current = review
+  })
+  useEffect(() => {
+    const relay = (event: MessageEvent) => {
+      const reported = frameEvent(event, frame.current?.contentWindow)
+      if (reported) latest.current?.receive(reported)
+    }
+    window.addEventListener("message", relay)
+    return () => window.removeEventListener("message", relay)
+  }, [frame])
+  useEffect(() => {
+    if (!shows) return
+    const detach = latest.current?.attach((command) =>
+      frame.current?.contentWindow?.postMessage(command, "*")
+    )
+    return () => detach?.()
+  }, [frame, shows])
+  useEffect(() => {
+    if (!reviewing) return
+    latest.current?.setReviewing(true)
+    return () => latest.current?.setReviewing(false)
+  }, [reviewing])
 }
