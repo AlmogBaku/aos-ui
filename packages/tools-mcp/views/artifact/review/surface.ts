@@ -36,7 +36,6 @@ export type SurfaceCommand =
   | { type: "aos/focus-edit" }
   | { type: "aos/reveal"; id: string }
   | { type: "aos/unselect" }
-  | { type: "aos/slide"; index: number }
   | { type: "aos/overview"; on: boolean }
 
 /** A selection, widened to whole words: what it quotes and where it ends. */
@@ -224,8 +223,8 @@ export function installSurface(
     return { text, segments }
   }
   const index = () => (cache ??= buildIndex())
-  /** The offset in the text of a point in the page, `end` for a range's end. */
-  function offsetOf(node: Node, offset: number, end: boolean) {
+  /** The offset in the text of a point in the page. */
+  function offsetOf(node: Node, offset: number) {
     const { segments, text } = index()
     const own = segments.find((segment) => segment.node === node)
     if (own) {
@@ -240,7 +239,7 @@ export function installSurface(
       if (segment.node === point || position & 4 || position & 16)
         return segment.start
     }
-    return end ? text.length : text.length
+    return text.length
   }
   /** The page's range for `[start, end)` of the text. */
   function rangeOf(start: number, end: number) {
@@ -417,7 +416,6 @@ export function installSurface(
   }
   function layout() {
     frameRequest = 0
-    const { text } = index()
     const missing: string[] = []
     const out: { id: string; rect?: Rect; slide?: number }[] = []
     for (const mark of marks) {
@@ -431,9 +429,7 @@ export function installSurface(
             .replace(/\s+/gu, " ")
             .includes(mark.anchor.quote)
         })
-        if (!inEdit || !kit.findAnchor(text, mark.anchor)) {
-          if (!inEdit) missing.push(mark.id)
-        }
+        if (!inEdit) missing.push(mark.id)
         continue
       }
       out.push({
@@ -570,8 +566,8 @@ export function installSurface(
       return undefined
     const range = selection.getRangeAt(0)
     if (!root.contains(range.commonAncestorContainer)) return undefined
-    const start = offsetOf(range.startContainer, range.startOffset, false)
-    let end = offsetOf(range.endContainer, range.endOffset, true)
+    const start = offsetOf(range.startContainer, range.startOffset)
+    let end = offsetOf(range.endContainer, range.endOffset)
     // One passage at a time: a selection ending in another block stops at its own.
     const span = blockSpan(blockOf(range.startContainer))
     if (span) end = Math.min(end, span[1])
@@ -1172,9 +1168,6 @@ export function installSurface(
         case "aos/unselect":
           win.getSelection()?.removeAllRanges()
           reported = false
-          return
-        case "aos/slide":
-          reveal?.slide(command.index)
           return
         case "aos/overview":
           reveal?.toggleOverview(command.on)

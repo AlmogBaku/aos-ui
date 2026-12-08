@@ -8,6 +8,7 @@ import { McpServer } from "@modelcontextprotocol/server"
 import { describe, expect, it, onTestFinished } from "vitest"
 
 import type {
+  CommentAnswer,
   CommentItem,
   CommentOp,
 } from "../../../shared/presentation/comments"
@@ -24,7 +25,8 @@ const OTHER_FILE_ID = "fedcba9876543210"
 /** A view's client of the comment tools over an empty store. */
 async function commentsView() {
   const server = new McpServer({ name: "aos-ui", version: "0.0.0" })
-  registerCommentTools(server, commentStore(openCommentDatabase(":memory:")))
+  const store = commentStore(openCommentDatabase(":memory:"))
+  registerCommentTools(server, store)
   const client = new Client({ name: "artifact-view", version: "0.0.0" })
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair()
@@ -40,6 +42,8 @@ async function commentsView() {
     return (settled.structuredContent as { items: CommentItem[] }).items
   }
   return {
+    /** The Agent's answers, as `present_artifact` writes them. */
+    answer: (answers: CommentAnswer[]) => store.answer(FILE_ID, answers),
     list: (file = FILE_ID) => items(call("comments_list", { file })),
     save: (ops: unknown[], file = FILE_ID) =>
       items(call("comments_save", { file, items: ops })),
@@ -50,6 +54,8 @@ async function commentsView() {
     },
   }
 }
+
+type CommentsView = Awaited<ReturnType<typeof commentsView>>
 
 const comment = (
   text = "Where does this figure come from?"
@@ -119,22 +125,41 @@ describe("comments_save and comments_list", () => {
     expect(await view.list()).toEqual([kept])
   })
 
-  it.each([
-    ["once it has a reply", (id: string) => [reply(id)], /has replies/u],
+  const removals: Array<
+    [string, (view: CommentsView, id: string) => Promise<string>, RegExp]
+  > = [
     [
-      "once it is resolved",
-      (id: string) => [{ op: "resolve", id }],
+      "of a comment once it has a reply",
+      async (view, id) => {
+        await view.save([reply(id)])
+        return id
+      },
+      /has replies/u,
+    ],
+    [
+      "of a comment once it is resolved",
+      async (view, id) => {
+        await view.save([{ op: "resolve", id }])
+        return id
+      },
       /is resolved/u,
     ],
-  ] as const)("refuses removal %s", async (_case, answer, refusal) => {
+    [
+      "of the Agent's reply",
+      async (view, id) => {
+        view.answer([{ id, reply: "From the Q3 ledger." }])
+        return (await view.list()).find((item) => item.kind === "reply")!.id
+      },
+      /is the Agent's/u,
+    ],
+  ]
+  it.each(removals)("refuses removal %s", async (_case, answer, refusal) => {
     const view = await commentsView()
     const [first] = await view.save([comment()])
-    await view.save([...answer(first!.id)])
+    const target = await answer(view, first!.id)
 
-    expect(await view.refusal([{ op: "remove", id: first!.id }])).toMatch(
-      refusal
-    )
-    expect((await view.list()).map(({ id }) => id)).toContain(first!.id)
+    expect(await view.refusal([{ op: "remove", id: target }])).toMatch(refusal)
+    expect((await view.list()).map(({ id }) => id)).toContain(target)
   })
 
   it("resolves a comment or an edit as a person's, and no reply", async () => {

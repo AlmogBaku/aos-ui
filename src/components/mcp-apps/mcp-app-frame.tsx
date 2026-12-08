@@ -23,6 +23,7 @@ import {
   McpAppToolCallRequestSchema,
   type McpAppView,
 } from "@harness-gw/sdk/protocol"
+import { shownFileOf } from "@/artifacts/artifacts"
 import { useToolUiLocale } from "@/components/tool-ui/locale"
 import { cn } from "@/lib/utils"
 import {
@@ -262,6 +263,7 @@ export default function McpAppFrame({
     files,
     renew,
     sendAppMessage,
+    result,
   })
   useEffect(() => {
     context.current = {
@@ -275,6 +277,7 @@ export default function McpAppFrame({
       files,
       renew,
       sendAppMessage,
+      result,
     }
   }, [
     aui,
@@ -285,6 +288,7 @@ export default function McpAppFrame({
     onUnavailable,
     placement,
     renew,
+    result,
     sendAppMessage,
     toolName,
   ])
@@ -519,12 +523,16 @@ export default function McpAppFrame({
       return {}
     }
     // What waits to be sent from the view, kept in this browser under the
-    // view's own target, so no view reaches another's.
+    // file its call's own result shows, never one the view names.
     const waiting = createWaitingStore(window.localStorage)
     bridge.setRequestHandler(AppWaitingRequestSchema, ({ params }) => {
       if (!admit()) refuse()
-      if (params.items === undefined) return { items: waiting.take(target) }
-      if (!waiting.keep(target, params.items))
+      const view = {
+        ...target,
+        fileId: shownFileOf(context.current.result)?.fileId,
+      }
+      if (params.items === undefined) return { items: waiting.take(view) }
+      if (!waiting.keep(view, params.items))
         throw new Error("The waiting items could not be kept")
       return { items: params.items }
     })

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import { MAX_WAITING_BYTES, createWaitingStore } from "./app-waiting"
 
-const view = { agentId: "aos-test", sessionId: "s-41", toolCallId: "call-1" }
+const view = {
+  agentId: "aos-test",
+  sessionId: "s-41",
+  toolCallId: "call-1",
+  fileId: "1a2b000000000000",
+}
 
 function memoryStorage(): Storage {
   const entries = new Map<string, string>()
@@ -19,20 +24,30 @@ function memoryStorage(): Storage {
 }
 
 describe("createWaitingStore", () => {
-  it("gives a view back its own items alone", () => {
+  it.each([
+    [
+      "the same file from another tool call",
+      true,
+      {},
+      { toolCallId: "call-2" },
+    ],
+    ["another file", false, {}, { fileId: "9f2c000000000000" }],
+    ["another Session", false, {}, { sessionId: "s-42" }],
+    [
+      "another tool call, where neither shows a file",
+      false,
+      { fileId: undefined },
+      { toolCallId: "call-2", fileId: undefined },
+    ],
+  ])("%s gets what one view kept: %s", (_case, kept, keeper, taker) => {
     const store = createWaitingStore(memoryStorage())
-    expect(store.keep(view, [{ note: "use the 2026 prices" }])).toBe(true)
+    expect(store.keep({ ...view, ...keeper }, [{ note: "2026 prices" }])).toBe(
+      true
+    )
 
-    expect(store.take(view)).toEqual([{ note: "use the 2026 prices" }])
-    expect(store.take({ ...view, toolCallId: "call-2" })).toEqual([])
-    expect(store.take({ ...view, sessionId: "s-42" })).toEqual([])
-    expect(
-      store.take({
-        agentId: view.agentId,
-        sessionId: view.sessionId,
-        artifactId: "a-1",
-      })
-    ).toEqual([])
+    expect(store.take({ ...view, ...taker })).toEqual(
+      kept ? [{ note: "2026 prices" }] : []
+    )
   })
 
   it("forgets on an empty list and refuses a list over the limit", () => {

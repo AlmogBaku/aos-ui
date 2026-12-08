@@ -16,17 +16,24 @@ export const AppWaitingRequestSchema = z.object({
 })
 
 /**
+ * A view whose waiting items the page keeps: its target, and `fileId`, the
+ * file its call's own result shows, which the page reads itself and never
+ * takes from the view.
+ */
+export type WaitingView = McpAppTarget & { fileId?: string | undefined }
+
+/**
  * What waits to be sent from each view, kept in `storage` so a reload gives
- * it back. Each view, by its Agent, Session, and tool call or Artifact, has
- * its own entry, and the page reaches only the one of the view it answers. A
- * list over `MAX_WAITING_BYTES` is refused, and a storage that refuses a
- * write keeps nothing new.
+ * it back. Each Agent and Session keeps one entry per file, so a newer card
+ * of the same file gets its items back, and a view that shows no file one
+ * of its own, by its tool call or Artifact. A list over `MAX_WAITING_BYTES`
+ * is refused, and a storage that refuses a write keeps nothing new.
  */
 export function createWaitingStore(storage: Storage) {
-  const key = (view: McpAppTarget) =>
-    `aos-ui.waiting:${view.agentId}:${view.sessionId}:${"toolCallId" in view ? view.toolCallId : view.artifactId}`
+  const key = (view: WaitingView) =>
+    `aos-ui.waiting:${view.agentId}:${view.sessionId}:${view.fileId ?? ("toolCallId" in view ? view.toolCallId : view.artifactId)}`
   return {
-    take(view: McpAppTarget): unknown[] {
+    take(view: WaitingView): unknown[] {
       try {
         const parsed: unknown = JSON.parse(storage.getItem(key(view)) ?? "[]")
         return Array.isArray(parsed) ? parsed : []
@@ -34,7 +41,7 @@ export function createWaitingStore(storage: Storage) {
         return []
       }
     },
-    keep(view: McpAppTarget, items: readonly unknown[]): boolean {
+    keep(view: WaitingView, items: readonly unknown[]): boolean {
       if (items.length === 0) {
         storage.removeItem(key(view))
         return true

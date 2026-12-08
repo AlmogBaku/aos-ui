@@ -5,7 +5,7 @@ import { VIEW_LABELS } from "../../locale"
 import type { ViewApp } from "../../view"
 import { frameEvent } from "./frame"
 import type { SurfaceSelection } from "./surface"
-import { useReview } from "./use-review"
+import { useReview, type ReviewKind } from "./use-review"
 
 const FILE_ID = "2ac3018a4fdefe21"
 
@@ -55,7 +55,10 @@ const selection: SurfaceSelection = {
 
 function mount(
   app: ViewApp,
-  context: Record<string, unknown> = { "aos/agentRunning": false }
+  {
+    context = { "aos/agentRunning": false },
+    kind = "markdown",
+  }: { context?: Record<string, unknown>; kind?: ReviewKind } = {}
 ) {
   return renderHook(
     (current) =>
@@ -64,8 +67,8 @@ function mount(
         context: current,
         filename: "brief.md",
         fileId: FILE_ID,
-        kind: "markdown",
-        source: "The renewal keeps a 12% uplift for the tier.",
+        kind,
+        source: kind === "html" ? `<p>${selection.block}</p>` : selection.block,
         revision: "r1",
         active: true,
         labels: VIEW_LABELS.en.review,
@@ -79,9 +82,9 @@ const saves = (callServerTool: ReturnType<typeof vi.fn>) =>
   callServerTool.mock.calls.filter(([{ name }]) => name === "comments_save")
 
 describe("the comment layer's trust in the page", () => {
-  it("makes no comment or edit from what an HTML file's frame posts", async () => {
+  it("makes no comment or edit from what an HTML file's frame posts, and lets it name no waiting comment as an edit", async () => {
     const { app, callServerTool } = fakePage()
-    const { result } = mount(app)
+    const { result } = mount(app, { kind: "html" })
     await waitFor(() => expect(result.current.on).toBe(true))
     const frame = {} as MessageEventSource
     const forged = [
@@ -106,6 +109,29 @@ describe("the comment layer's trust in the page", () => {
     expect(result.current.waiting).toEqual([])
     await act(() => result.current.sendNow())
     expect(saves(callServerTool)).toEqual([])
+
+    // While the person edits, the frame names their waiting comment as the
+    // edit it laid, unchanged, which would remove it.
+    act(() => result.current.openBox(selection))
+    act(() => result.current.addComment("keep the 12%"))
+    const [comment] = result.current.waiting
+    act(() => result.current.startEdit(selection))
+    const passage = `<p>${selection.block}</p>`
+    const named = frameEvent(
+      {
+        source: frame,
+        data: {
+          type: "aos/edited",
+          commit: true,
+          laid: comment!.key,
+          before: passage,
+          after: passage,
+        },
+      },
+      frame
+    )
+    act(() => result.current.receive(named!))
+    expect(result.current.waiting).toEqual([comment])
   })
 
   it("ignores a message from any window but the file's frame", () => {
@@ -183,7 +209,7 @@ describe("a send", () => {
         "aos/agentRunning": true,
         ...(steers ? { "aos/sendSteers": true } : {}),
       }
-      const { result, rerender } = mount(app, running)
+      const { result, rerender } = mount(app, { context: running })
       await waitFor(() => expect(result.current.on).toBe(true))
       act(() => result.current.openBox(selection))
       act(() => result.current.addComment("use the 2026 prices"))

@@ -110,7 +110,7 @@ export type Notice =
   | { kind: "removed"; edit: boolean; undo: () => void }
   | { kind: "restored"; count: number }
   | {
-      kind: "toolong" | "block" | "drawn" | "refused" | "redrawn" | "newversion"
+      kind: "toolong" | "block" | "drawn" | "refused" | "redrawn"
     }
 
 export type ReviewBox =
@@ -565,9 +565,10 @@ export function useReview({
       setNotice({ kind: "toolong" })
       return
     }
-    const draft = drafts.find((entry) => entry.key === event.laid)
-    const thread = threads.find((entry) => entry.id === event.laid)
+    // The frame may name only an edit the view laid, never another item.
     const laidEdit = edits.find((entry) => entry.id === event.laid)
+    const draft = laidEdit && drafts.find((entry) => entry.key === laidEdit.id)
+    const thread = laidEdit && threads.find((entry) => entry.id === laidEdit.id)
     let item: NewCommentItem | undefined
     if (kind === "html") {
       const old = laidEdit?.block ?? kit.textOf(beforeRuns)

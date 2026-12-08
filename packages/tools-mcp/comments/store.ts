@@ -220,6 +220,8 @@ export function commentStore(database: DatabaseSync): CommentStore {
     if (op.op === "remove") {
       const item = find(fileId, op.id)
       if (!item) throw new Refusal(`no item ${op.id} on this file`)
+      if (item.author !== "person")
+        throw new Refusal(`${op.id} is the Agent's, so it stays`)
       if (item.resolvedAt !== null)
         throw new Refusal(`${op.id} is resolved, so it stays`)
       if (hasReplies.get(op.id))

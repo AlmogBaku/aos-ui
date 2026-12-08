@@ -13,10 +13,10 @@ export type MessageItem =
     }
   | { kind: "reply"; id: string; on: string; text: string }
 
-// Characters that reorder text or hide it: bidirectional controls, and the
-// zero-width and other invisible format characters.
+// Characters that reorder text or hide it: bidirectional controls, the
+// zero-width and other invisible format characters, and the tag characters.
 const INVISIBLE =
-  /[\u00AD\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]/gu
+  /[\u00AD\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0\u{E0000}-\u{E007F}]/gu
 
 /** Text on one line, with nothing invisible left in it. */
 const oneLine = (text: string) =>

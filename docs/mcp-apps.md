@@ -266,10 +266,12 @@ in the guest lane, `aos/sendSteers: true`: a message it sends while the Agent
 works steers the running turn instead of waiting for one of its own. It may
 keep what waits to be sent from it with the host request
 `aos/waiting { items? }`: with `items` the page keeps them in this browser
-under the view's own Agent, Session, and tool call (or Artifact), replacing
-what was there, and an empty list forgets them; without, it answers what it
-kept. A view reaches only its own entry, never another view's, even in the
-same Session.
+under the view's Agent, Session, and the file its call's own result shows,
+replacing what was there, and an empty list forgets them; without, it answers
+what it kept. A view of the same file in the same Session, from a newer card,
+gets them back; another file or Session gets nothing, and a view whose result
+shows no file keeps its own entry by its tool call or Artifact. The page reads
+the file id from the result itself and never takes one from the view.
 
 ## Limits
 
