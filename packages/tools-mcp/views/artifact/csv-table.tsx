@@ -1,6 +1,6 @@
 import { useMemo, type CSSProperties } from "react"
 
-import { csvCell, MAX_ROWS, parseCsv } from "./csv"
+import { csvAddress, MAX_ROWS, parseCsv } from "./csv"
 import { Reviewed } from "./review/reviewed"
 
 /**
@@ -93,10 +93,6 @@ export function DataTable({
     </div>
   )
 }
-
-/** A CSV table's cell's address: the rows under the header follow it. */
-const csvAddress = (row: number | "header", column: number) =>
-  csvCell(row === "header" ? 0 : row + 1, column)
 
 /**
  * A CSV file as a table whose first row names the columns, and in the side

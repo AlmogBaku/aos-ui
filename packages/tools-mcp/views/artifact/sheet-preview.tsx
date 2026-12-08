@@ -19,6 +19,13 @@ type Read =
   | { status: "failed" }
   | { status: "ready"; workbook: Workbook }
 
+/**
+ * A cell's address as the grid shows it, by its row and column in `sheet`:
+ * its column's letters, then its row's number.
+ */
+const sheetCell = (sheet: Sheet, row: number, column: number) =>
+  `${sheet.columns[column]}${sheet.rows[row]!.number}`
+
 /** One sheet as Excel lays it out: column letters across, row numbers down. */
 function SheetGrid({
   sheet,
@@ -47,12 +54,9 @@ function SheetGrid({
       header={sheet.columns}
       rows={sheet.rows.map(({ cells }) => cells)}
       rowHeaders={sheet.rows.map(({ number }) => String(number))}
-      // A cell is named as the grid shows it: its column's letters, then its
-      // row's number; the letters and numbers themselves are none.
+      // The column letters and row numbers name no cell of their own.
       address={(row, column) =>
-        row === "header"
-          ? undefined
-          : `${sheet.columns[column]}${sheet.rows[row]!.number}`
+        row === "header" ? undefined : sheetCell(sheet, row, column)
       }
       label={label}
       note={
@@ -111,11 +115,11 @@ export function SheetPreview({
     if (workbook)
       setBlocks?.(
         blob,
-        workbook.sheets.flatMap(({ name, columns, rows }) =>
-          rows.flatMap(({ number, cells }) =>
+        workbook.sheets.flatMap((sheet) =>
+          sheet.rows.flatMap(({ cells }, row) =>
             cells.flatMap((value, column) =>
               value
-                ? [cellBlock(value, `${columns[column]}${number}`, name)]
+                ? [cellBlock(value, sheetCell(sheet, row, column), sheet.name)]
                 : []
             )
           )

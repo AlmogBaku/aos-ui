@@ -2,7 +2,7 @@ import {
   COMMENT_LIMITS,
   type CommentPlace,
 } from "../../../../../shared/presentation/comments"
-import { csvCell, parseCsv } from "../csv"
+import { csvAddress, parseCsv } from "../csv"
 import { EDIT_FORMATS, kit, type EditState, type Format, type Run } from "./kit"
 
 /**
@@ -85,10 +85,12 @@ export const cellBlock = (
 ): FileBlock => ({ text: oneLine(value), ser: oneLine(value), cell, sheet })
 
 /** Every cell a CSV file's preview shows, by address, its header as row 1. */
-export const csvBlocks = (text: string) =>
-  parseCsv(text).rows.flatMap((row, at) =>
-    row.map((value, column) => cellBlock(value, csvCell(at, column)))
-  )
+export function csvBlocks(text: string) {
+  const [header = [], ...rows] = parseCsv(text).rows
+  const cells = (row: readonly string[], at: number | "header") =>
+    row.map((value, column) => cellBlock(value, csvAddress(at, column)))
+  return [...cells(header, "header"), ...rows.flatMap(cells)]
+}
 
 /**
  * Whether a version holds a cell's edit: applied when the cell at its place

@@ -39,12 +39,13 @@ export function parseCsv(input: string, maxRows = MAX_ROWS) {
 }
 
 /**
- * A cell's address as a spreadsheet names it, by its row in the file, the
- * header's 0, and its column, from 0: the header's first cell is A1.
+ * A cell's address as a spreadsheet names it, by its row under the header,
+ * from 0, or the header, and its column, from 0: the header's first cell is
+ * A1.
  */
-export function csvCell(row: number, column: number) {
+export function csvAddress(row: number | "header", column: number) {
   let name = ""
   for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26))
     name = String.fromCharCode(65 + ((n - 1) % 26)) + name
-  return `${name}${row + 1}`
+  return `${name}${row === "header" ? 1 : row + 2}`
 }
