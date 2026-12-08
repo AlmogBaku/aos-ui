@@ -1,4 +1,4 @@
-import { expect, test } from "./test"
+import { expect, test, type Locator } from "./test"
 
 const ready = (page: import("./test").Page) =>
   expect(
@@ -355,7 +355,7 @@ const selectPart = (element: Element, part: string) => {
   throw new Error(`No text holds ${part}`)
 }
 
-test("the artifact view comments on a Markdown passage widened to whole words, edits another in place, and sends both as one message", async ({
+test("the artifact view comments on a Markdown passage widened to whole words, edits a paragraph, a table cell and a list item in place, and sends them as one message", async ({
   page,
 }) => {
   await page.goto("/en/agent-aster/thread-aster-market")
@@ -380,15 +380,47 @@ test("the artifact view comments on a Markdown passage widened to whole words, e
     .fill("Name the two pilots")
   await view.getByRole("button", { name: "Add comment" }).click()
 
-  // An edit opens the passage's block in place; Enter finishes it.
-  await paragraph.evaluate(selectPart, "12%")
+  // An edit opens the passage's block in place, a paragraph, a table cell or
+  // a list item; Enter finishes it.
+  const edit = async (block: Locator, part: string, typed: string) => {
+    await block.evaluate(selectPart, part)
+    await view
+      .getByRole("button", {
+        name: "Edit the passage that holds the selection",
+      })
+      .click()
+    await expect(
+      view.getByRole("toolbar", { name: "Formatting" })
+    ).toBeVisible()
+    await page.keyboard.type(typed)
+    await page.keyboard.press("Enter")
+    await expect(view.getByRole("toolbar", { name: "Formatting" })).toBeHidden()
+  }
+  await edit(paragraph, "12%", "9%")
+  await edit(view.getByRole("cell", { name: "$40" }), "40", "45")
+  await edit(
+    view.getByRole("listitem").filter({ hasText: "onboarding credit" }),
+    "annual",
+    "yearly"
+  )
+
+  // A selection across two cells stops at its own cell.
+  await view.getByRole("row", { name: /Basic/u }).evaluate((row) => {
+    const [plan, seats] = row.querySelectorAll("td")
+    const range = document.createRange()
+    range.setStart(plan!.firstChild!, 0)
+    range.setEnd(seats!.firstChild!, 2)
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(range)
+  })
   await view
-    .getByRole("button", { name: "Edit the passage that holds the selection" })
+    .getByRole("button", { name: "Comment on the selected text" })
     .click()
-  await expect(view.getByRole("toolbar", { name: "Formatting" })).toBeVisible()
-  await page.keyboard.type("9%")
-  await page.keyboard.press("Enter")
-  await expect(view.getByRole("toolbar", { name: "Formatting" })).toBeHidden()
+  await expect(view.getByText("“Basic”")).toBeVisible()
+  await view
+    .getByRole("textbox", { name: "Comment for the Agent" })
+    .fill("Check the seat count")
+  await view.getByRole("button", { name: "Add comment" }).click()
 
   // The message's opening line, and the message it opens.
   const opener = page.getByText(
@@ -396,12 +428,17 @@ test("the artifact view comments on a Markdown passage widened to whole words, e
   )
   const message = opener.locator("xpath=..")
   await expect(opener).toHaveCount(0)
-  await view.getByRole("button", { name: "Send 1 comment and 1 edit" }).click()
+  await view
+    .getByRole("button", { name: "Send 2 comments and 3 edits" })
+    .click()
   await expect(opener).toBeVisible()
   await expect(message).toContainText('"pilots" — Name the two pilots')
   await expect(message).toContainText("12% uplift")
   await expect(message).toContainText("→")
   await expect(message).toContainText("9% uplift")
+  await expect(message).toContainText("$45")
+  await expect(message).toContainText("yearly plans")
+  await expect(message).toContainText('"Basic" — Check the seat count')
   // What was sent no longer waits.
   await expect(view.getByRole("button", { name: /^Send / })).toHaveCount(0)
 })

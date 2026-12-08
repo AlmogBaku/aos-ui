@@ -146,8 +146,11 @@ export function installSurface(
     "draft",
   ]
   const SKIP = "script,style,noscript,template,[data-aos-layer]"
-  const NOT_EDITABLE =
-    "pre,textarea,select,button,input,svg,canvas,iframe,video,audio,img,table,ul,ol"
+  // Text inside these is not prose; a block holding any of them, or a table,
+  // list or image, is more than one passage.
+  const NOT_TEXT =
+    "pre,textarea,select,button,input,svg,canvas,iframe,video,audio"
+  const NOT_EDITABLE = `${NOT_TEXT},img,table,ul,ol`
   let review = false
   let marks: SurfaceMark[] = []
   let draft: Anchor | undefined
@@ -532,11 +535,15 @@ export function installSurface(
   }
 
   // ---------- The selection ----------
-  /** A block the person may edit: one that holds no other block or list. */
+  /**
+   * A block the person may edit, such as a paragraph, a list item or a table
+   * cell: one that holds no other block, list or table, inside nothing that
+   * is not prose.
+   */
   const editableBlock = (node: Node) => {
     const block = blockOf(node)
     if (block === root && root !== doc.body) return undefined
-    if (block.closest(NOT_EDITABLE) || block.querySelector(NOT_EDITABLE))
+    if (block.closest(NOT_TEXT) || block.querySelector(NOT_EDITABLE))
       return undefined
     if ([...block.querySelectorAll("*")].some((inner) => isBlock(inner)))
       return undefined
