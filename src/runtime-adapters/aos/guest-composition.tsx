@@ -147,6 +147,35 @@ function failureOf(cause: unknown): GuestFailure {
   return isAuthenticationRequired(cause) ? "inactive" : "unavailable"
 }
 
+/**
+ * A view's message in an invitation, which has no queue: the guest's own turn
+ * while the Agent is idle; while it works, a steer into the running turn, as
+ * the guest's own typed message is, and refused where the Session cannot
+ * steer. Answers whether it went.
+ */
+export async function sendGuestAppMessage(
+  text: string,
+  {
+    running,
+    append,
+    steer,
+  }: {
+    running: boolean
+    append: (text: string) => void
+    steer: ((text: string) => Promise<unknown>) | undefined
+  }
+) {
+  if (!running) {
+    append(text)
+    return true
+  }
+  if (!steer) return false
+  return steer(text).then(
+    () => true,
+    () => false
+  )
+}
+
 /** The gateway, not decoded bearer claims, selects the guest's public scope. */
 export async function fetchGuestRuntimeContext(
   fetcher: typeof fetch,
@@ -532,26 +561,24 @@ function ReadyGuestAosSurface({
       steeringAvailable,
     ]
   )
-  // An invitation has no queue: a view's message sent while the Agent works
-  // steers the running turn, as the guest's own typed message does, and is
-  // refused where the Session cannot steer.
   const sendAppMessage = useCallback(
-    async (text: string) => {
-      if (!runtime.thread.getState().isRunning) {
-        runtime.thread.append({
-          role: "user",
-          content: [{ type: "text", text }],
-        })
-        return true
-      }
-      if (!steeringAvailable) return false
-      return connection
-        .steer({ sessionId, requestId: crypto.randomUUID(), text })
-        .then(
-          () => true,
-          () => false
-        )
-    },
+    (text: string) =>
+      sendGuestAppMessage(text, {
+        running: runtime.thread.getState().isRunning,
+        append: (message) =>
+          runtime.thread.append({
+            role: "user",
+            content: [{ type: "text", text: message }],
+          }),
+        steer: steeringAvailable
+          ? (message) =>
+              connection.steer({
+                sessionId,
+                requestId: crypto.randomUUID(),
+                text: message,
+              })
+          : undefined,
+      }),
     [connection, runtime, sessionId, steeringAvailable]
   )
   const composer = useMemo<ThreadComponents["Composer"]>(
