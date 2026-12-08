@@ -32,6 +32,7 @@ export type FixturePresentationCallId =
   | "fixture-present_artifact-video"
   | "fixture-present_artifact-xlsx"
   | "fixture-present_artifact-docx"
+  | "fixture-present_artifact-deck"
 
 /** Builds one present_artifact call entry: args + the full structured result. */
 function artifactCall(
@@ -159,6 +160,7 @@ export const fixturePresentationCalls: Record<
     "document",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   ),
+  "fixture-present_artifact-deck": artifactCall("deck", "text/html"),
 }
 
 /** What the real server answers a presentation call with, in short. */
