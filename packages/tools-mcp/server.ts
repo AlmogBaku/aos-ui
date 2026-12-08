@@ -381,7 +381,6 @@ function createToolsServer(
         filename: displayFilename(path, title),
         fileId,
         ...(mimeType ? { mimeType } : {}),
-        ...(comments ? { comments: true as const } : {}),
       }
       // Only this call's own file's threads take its answers.
       const unanswered =

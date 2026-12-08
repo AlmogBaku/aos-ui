@@ -690,12 +690,15 @@ describe("a reviewed file's region", () => {
     })
     const { unmount } = render(<Reviewing>{preview}</Reviewing>)
     onTestFinished(unmount)
-    const region = screen.getByRole("region", { name: filename })
+    const region = () => screen.getByRole("region", { name: filename })
     await waitFor(() =>
-      expect(region).toHaveAccessibleDescription(VIEW_LABELS.en.review.keys)
+      expect(region()).toHaveAccessibleDescription(VIEW_LABELS.en.review.keys)
     )
-    region.focus()
-    return region
+    // The layer comes on once the list answers; the surface takes keys a
+    // render later, when it is told the layer is reviewing.
+    await act(async () => {})
+    region().focus()
+    return region()
   }
   const focusedTable = () =>
     focused(

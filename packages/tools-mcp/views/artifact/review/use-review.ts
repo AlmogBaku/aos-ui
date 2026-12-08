@@ -241,7 +241,7 @@ export function useReview({
 }) {
   const agentRunning = context?.["aos/agentRunning"] === true
   const sendSteers = context?.["aos/sendSteers"] === true
-  const on =
+  const ready =
     active &&
     kind !== undefined &&
     fileId !== undefined &&
@@ -252,6 +252,10 @@ export function useReview({
     () => (fileId ? commentTools(app, fileId) : undefined),
     [app, fileId]
   )
+  // The server keeps comments once it lists this file's threads; until then,
+  // and on a server without the comment tools, there is no layer.
+  const [offered, setOffered] = useState(false)
+  const on = ready && offered
   const [unavailable, setUnavailable] = useState(false)
 
   const [stored, setStored] = useState<CommentItem[]>([])
@@ -333,12 +337,13 @@ export function useReview({
   // Threads, from the store: on opening, at each new version, when the file
   // changes, and as each turn starts and ends.
   useEffect(() => {
-    if (!on || !tools) return
+    if (!ready || !tools) return
     let live = true
     tools.list().then(
       (items) => {
         if (!live) return
         setStored(items)
+        setOffered(true)
         setUnavailable(false)
       },
       () => live && setUnavailable(true)
@@ -346,7 +351,7 @@ export function useReview({
     return () => {
       live = false
     }
-  }, [on, revision, tools, agentRunning])
+  }, [ready, revision, tools, agentRunning])
 
   // What waited when the view last closed comes back from the page.
   useEffect(() => {
