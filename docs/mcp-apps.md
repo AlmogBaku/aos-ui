@@ -188,13 +188,14 @@ grants images and media `data:` only, `blob:` images stay blank.
 The `artifact` view draws a Word `.docx` the same way, in a Word frame
 sandboxed with `allow-scripts` alone, under a stricter policy that names no
 host: its scripts must carry a nonce the view draws fresh for each frame, so
-only the frame's own three run (the zoom script, the link stand-ins, and the
-docx-preview renderer, read from the server's `ui://aos-ui/office/` folder),
-and neither an inline handler, a `javascript:` link, nor any script a document
+only the frame's own run (the zoom script, the link stand-ins, the
+docx-preview renderer, read from the server's `ui://aos-ui/office/` folder,
+and, where the file takes comments, the comment layer's relay, which reports
+selections to the view and takes its commands alone), and neither an inline handler, a `javascript:` link, nor any script a document
 carries does. Styles stay inline, and pictures and fonts arrive as `data:`
 addresses; `connect-src` and `frame-src` are `'none'`. The renderer never
 draws a document's embedded HTML part. The view posts the file's bytes into
-the frame once, as it first loads, and `https:` link clicks are relayed as
+the frame once each time it loads, and `https:` link clicks are relayed as
 Agent HTML's are. Any other link but one to a place in the document does
 nothing, so the frame never leaves the document for a page its policy refuses.
 

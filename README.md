@@ -44,8 +44,9 @@ AOS UI complements the [AOS kit](https://github.com/AlmogBaku/aos), which packag
   harness the `render_chart`, `render_map`, and `render_stats` MCP Apps and
   `present_artifact`, which shows a file in a live card with PDF rendering,
   image preview, text view, and sandboxed HTML — with pip, download, and refresh;
-  with `AOS_UI_TOOLS_MCP_DATA_DIR` set, it keeps comment threads on Markdown and
-  HTML Artifacts, which whoever can open a file's view reads and writes
+  with `AOS_UI_TOOLS_MCP_DATA_DIR` set, it keeps comment threads on Markdown,
+  HTML, code, CSV, spreadsheet, PDF, and Word Artifacts, which whoever can open
+  a file's view reads and writes
 - Agent icons and visibility management, and `New Agent` creation through a
   hidden Hermes creator profile where one is configured
 - Activity history, opt-in browser notifications, optional Web Push, and an
