@@ -25,7 +25,10 @@ export const COMMENT_LIMITS = {
   batch: 50,
 } as const
 
-/** An item's id, which the server makes. */
+/**
+ * An item's id, which the server makes and numbers per file and kind: `c1`
+ * for a comment, `e1` for an edit, `r1` for a reply.
+ */
 export const commentIdSchema = z.string().min(1).max(64)
 
 const text = z.string().min(1).max(COMMENT_LIMITS.text)

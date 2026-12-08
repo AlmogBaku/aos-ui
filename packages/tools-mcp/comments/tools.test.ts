@@ -100,8 +100,10 @@ describe("comments_save and comments_list", () => {
     "refuses to %s another file's item as it refuses an unknown id, saving nothing of the call",
     async (_case, op, refusal) => {
       const view = await commentsView()
-      const [theirs] = await view.save([comment()])
-      const unknown = "00000000-0000-4000-8000-000000000000"
+      // The second, so its id is not the one this call's own comment gets.
+      const saved = await view.save([comment(), comment()])
+      const theirs = saved[1]
+      const unknown = "c9"
 
       const refused = await view.refusal(
         [comment(), op(theirs!.id)],
@@ -113,7 +115,7 @@ describe("comments_save and comments_list", () => {
         refused.replace(theirs!.id, unknown)
       )
       expect(await view.list(OTHER_FILE_ID)).toEqual([])
-      expect(await view.list()).toEqual([theirs])
+      expect(await view.list()).toEqual(saved)
     }
   )
 

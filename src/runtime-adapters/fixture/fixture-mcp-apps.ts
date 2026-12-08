@@ -54,6 +54,13 @@ function fixtureComments() {
     isError: true,
   })
   const author = { kind: "person" as const }
+  // Each file numbers each kind of item from 1, as the real store does.
+  const numbers = new Map<string, number>()
+  const nextId = (fileId: string, kind: CommentItem["kind"]) => {
+    const n = (numbers.get(`${fileId}:${kind}`) ?? 0) + 1
+    numbers.set(`${fileId}:${kind}`, n)
+    return `${kind[0]}${n}`
+  }
   return (name: string, args: unknown) => {
     const listed = commentsListInputSchema.safeParse(args)
     const asked = commentsSaveInputSchema.safeParse(args)
@@ -80,7 +87,7 @@ function fixtureComments() {
       }
       const item = {
         ...op.item,
-        id: crypto.randomUUID(),
+        id: nextId(fileId, op.item.kind),
         author,
         createdAt: new Date().toISOString(),
       } as CommentItem

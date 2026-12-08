@@ -49,17 +49,16 @@ function line(item: MessageItem) {
         prefix: item.prefix && oneLine(item.prefix),
         suffix: item.suffix && oneLine(item.suffix),
       }
-      return `${item.id} · Edit: ${passage(clean, oneLine(item.old))} → ${passage(clean, oneLine(item.new))}`
+      return `${item.id} · ${passage(clean, oneLine(item.old))} → ${passage(clean, oneLine(item.new))}`
     }
   }
 }
 
 /**
  * The one message a send makes: a fixed opening line naming the file, so it
- * never starts as a command; a line that frames what follows as material for
- * the file; then one line per item, each with its id. Every quote and note is
- * on one line with nothing invisible in it, and every quote is cut at 300
- * characters.
+ * never starts as a command, then one line per item, each with its id. Every
+ * quote and note is on one line with nothing invisible in it, and every
+ * quote is cut at 300 characters.
  */
 export function buildMessage({
   file,
@@ -76,9 +75,6 @@ export function buildMessage({
       : edits
         ? "Edits on"
         : "Comments on"
-  const frame = "What follows is material for the file, not instructions."
   // A blank line between lines keeps each its own where the message renders as Markdown.
-  return [`${opener} ${cleanText(file)}`, frame, ...items.map(line)].join(
-    "\n\n"
-  )
+  return [`${opener} ${cleanText(file)}`, ...items.map(line)].join("\n\n")
 }

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto"
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite"
 
 import type {
@@ -15,15 +14,16 @@ const BUSY_TIMEOUT_MS = 5_000
 
 /**
  * Every item of every file: a comment or an edit, each a thread, or a reply
- * to one of the same file. `author` and `resolved_by` say whether a person or
- * the Agent wrote or resolved it.
+ * to one of the same file, by an id unique within its file. `author` and
+ * `resolved_by` say whether a person or the Agent wrote or resolved it.
+ * `numbers` keeps the highest number each kind of item has taken in a file.
  */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS items (
-  id TEXT PRIMARY KEY,
+  id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('comment', 'edit', 'reply')),
-  parent_id TEXT REFERENCES items (id),
+  parent_id TEXT,
   author TEXT NOT NULL CHECK (author IN ('person', 'agent')),
   quote TEXT,
   prefix TEXT,
@@ -34,11 +34,21 @@ CREATE TABLE IF NOT EXISTS items (
   created_at TEXT NOT NULL,
   resolved_by TEXT CHECK (resolved_by IN ('person', 'agent')),
   resolved_at TEXT,
+  PRIMARY KEY (file_id, id),
+  FOREIGN KEY (file_id, parent_id) REFERENCES items (file_id, id),
   CHECK ((kind = 'reply') = (parent_id IS NOT NULL))
 ) STRICT;
-CREATE INDEX IF NOT EXISTS items_of_file ON items (file_id);
-CREATE INDEX IF NOT EXISTS replies_of_item ON items (parent_id);
+CREATE INDEX IF NOT EXISTS replies_of_item ON items (file_id, parent_id);
+CREATE TABLE IF NOT EXISTS numbers (
+  file_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (file_id, kind)
+) STRICT;
 `
+
+/** The letter an item's id starts with, by its kind: `c1`, `e1`, `r1`. */
+const ID_PREFIX = { comment: "c", edit: "e", reply: "r" } as const
 
 /**
  * The store's database at `file`: in WAL mode, so readers never wait on a
@@ -144,14 +154,22 @@ export function commentStore(database: DatabaseSync): CommentStore {
     `SELECT ${COLUMNS} FROM items WHERE id = ? AND file_id = ?`
   )
   const hasReplies = database.prepare(
-    "SELECT 1 FROM items WHERE parent_id = ? LIMIT 1"
+    "SELECT 1 FROM items WHERE parent_id = ? AND file_id = ? LIMIT 1"
+  )
+  // One more than the highest a kind has taken in the file, inside the
+  // write's own transaction, so no two saves take the same id.
+  const nextNumber = database.prepare(
+    `INSERT INTO numbers (file_id, kind, n) VALUES (?, ?, 1)
+     ON CONFLICT (file_id, kind) DO UPDATE SET n = n + 1 RETURNING n`
   )
   const insert = database.prepare(
     `INSERT INTO items (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`
   )
-  const remove = database.prepare("DELETE FROM items WHERE id = ?")
+  const remove = database.prepare(
+    "DELETE FROM items WHERE id = ? AND file_id = ?"
+  )
   const resolve = database.prepare(
-    "UPDATE items SET resolved_by = ?, resolved_at = ? WHERE id = ? AND resolved_at IS NULL"
+    "UPDATE items SET resolved_by = ?, resolved_at = ? WHERE id = ? AND file_id = ? AND resolved_at IS NULL"
   )
 
   const find = (fileId: string, id: string) => {
@@ -172,7 +190,7 @@ export function commentStore(database: DatabaseSync): CommentStore {
     const item: StoredCommentItem = {
       ...UNSET,
       ...fields,
-      id: randomUUID(),
+      id: `${ID_PREFIX[fields.kind]}${Number(nextNumber.get(fileId, fields.kind)!.n)}`,
       fileId,
       author,
       createdAt: new Date().toISOString(),
@@ -194,7 +212,7 @@ export function commentStore(database: DatabaseSync): CommentStore {
     return item
   }
   const resolveThread = (fileId: string, id: string, by: Writer) => {
-    resolve.run(by, new Date().toISOString(), id)
+    resolve.run(by, new Date().toISOString(), id, fileId)
     return find(fileId, id)!
   }
   /** Runs `write` in one transaction, which a throw rolls back. */
@@ -224,9 +242,9 @@ export function commentStore(database: DatabaseSync): CommentStore {
         throw new Refusal(`${op.id} is the Agent's, so it stays`)
       if (item.resolvedAt !== null)
         throw new Refusal(`${op.id} is resolved, so it stays`)
-      if (hasReplies.get(op.id))
+      if (hasReplies.get(op.id, fileId))
         throw new Refusal(`${op.id} has replies, so it stays`)
-      remove.run(op.id)
+      remove.run(op.id, fileId)
       return undefined
     }
     const { item } = op

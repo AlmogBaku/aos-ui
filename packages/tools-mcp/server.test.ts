@@ -899,6 +899,8 @@ describe("Artifact comments", () => {
   it("writes an Agent's answers to the call's own file alone, naming another file's id as it names an unknown one", async () => {
     const store = commentStore(openCommentDatabase(":memory:"))
     const onReport = commentOn(store, REPORT)
+    // The second on its file, so its id is not one the report has.
+    commentOn(store, NOTES)
     const onNotes = commentOn(store, NOTES)
     const notesBefore = store.list(artifactFileId(NOTES))
 
