@@ -34,12 +34,7 @@ import type { DeploymentOrigins } from "@shared/listener-origins"
 import { sandboxPageUrl, sandboxPolicyOrigins } from "@shared/mcp-app-sandbox"
 
 import { AppUnavailable } from "./app-unavailable"
-import {
-  AppWaitingRequestSchema,
-  createWaitingStore,
-  filesIdentity,
-  waitingScope,
-} from "./app-waiting"
+import { AppWaitingRequestSchema, createWaitingStore } from "./app-waiting"
 import {
   appMessageText,
   createRateLimiter,
@@ -256,7 +251,6 @@ export default function McpAppFrame({
     target,
     connectionStatus,
   })
-  const identity = filesIdentity(files)
   const context = useRef({
     aui,
     locale,
@@ -325,9 +319,7 @@ export default function McpAppFrame({
     ...(filesRevision === undefined
       ? {}
       : { "aos/filesRevision": filesRevision }),
-    // Who opened the view, as the gateway signed it for the view's server, and
-    // whether the Agent is working now.
-    ...(identity ? { "aos/identity": identity } : {}),
+    // Whether the Agent is working now.
     "aos/agentRunning": agentRunning,
     // Inline, the view grows with its content; elsewhere it fills its space.
     ...(size === undefined
@@ -523,20 +515,13 @@ export default function McpAppFrame({
       aui.thread().append({ role: "user", content: [{ type: "text", text }] })
       return {}
     }
-    // What waits to be sent for one of the view's files, kept in this browser
-    // for the Session. Only a view the gateway signed an identity for keeps
-    // anything, and only under a file that identity names.
+    // What waits to be sent from the view, kept in this browser under the
+    // view's own target, so no view reaches another's.
     const waiting = createWaitingStore(window.localStorage)
     bridge.setRequestHandler(AppWaitingRequestSchema, ({ params }) => {
       if (!admit()) refuse()
-      const scope = waitingScope(
-        filesIdentity(context.current.files)?.token,
-        target,
-        params.fileId
-      )
-      if (!scope) throw new Error("The view keeps nothing for this file")
-      if (params.items === undefined) return { items: waiting.take(scope) }
-      if (!waiting.keep(scope, params.items))
+      if (params.items === undefined) return { items: waiting.take(target) }
+      if (!waiting.keep(target, params.items))
         throw new Error("The waiting items could not be kept")
       return { items: params.items }
     })

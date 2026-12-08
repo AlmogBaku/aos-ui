@@ -38,10 +38,8 @@ import {
   type FileReadOptions,
   type FileReader,
 } from "./file-reads"
-import {
-  registerCommentTools,
-  type CommentToolsOptions,
-} from "./comments/tools"
+import type { CommentStore } from "./comments/store"
+import { registerCommentTools } from "./comments/tools"
 
 /** Each presentation view's built, self-contained HTML document. */
 export type PresentationViewDocuments = Record<PresentationViewName, string>
@@ -76,11 +74,10 @@ export type ToolsServerOptions = {
   /** Where the artifact view's file reads are answered; by default, nowhere. */
   fileReads?: FileReadOptions
   /**
-   * Where Artifact comment threads are kept and their callers verified; by
-   * default nowhere, so the comment tools are not offered and
-   * `present_artifact` ignores `answers`.
+   * Where Artifact comment threads are kept; by default nowhere, so the
+   * comment tools are not offered and `present_artifact` ignores `answers`.
    */
-  comments?: CommentToolsOptions
+  comments?: CommentStore
 }
 
 const SAFE_OUTPUT =
@@ -304,7 +301,7 @@ function createToolsServer(
   }: ToolsServerFiles,
   artifactDomain: string | undefined,
   readFile: FileReader,
-  comments: CommentToolsOptions | undefined
+  comments: CommentStore | undefined
 ): McpServer {
   const server = new McpServer({ name: "aos-ui", version: "0.0.1" })
 
@@ -387,7 +384,7 @@ function createToolsServer(
       }
       // Only this call's own file's threads take its answers.
       const unanswered =
-        comments && answers ? comments.store.answer(fileId, answers) : []
+        comments && answers ? comments.answer(fileId, answers) : []
       return presentationResult(
         "present_artifact",
         file.filename,

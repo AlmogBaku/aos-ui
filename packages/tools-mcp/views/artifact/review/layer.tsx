@@ -32,7 +32,7 @@ import { IconButton } from "../../ui/icon-button"
 import { cn } from "../../ui/cn"
 import { kit } from "./kit"
 import type { Rect } from "./surface"
-import { authorName, type Draft, type Review, type Thread } from "./use-review"
+import type { Draft, Review, Thread } from "./use-review"
 
 const BUTTON =
   "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none *:[svg]:size-3.5 [@media(pointer:coarse)]:h-11"
@@ -134,23 +134,17 @@ const when = (review: Review, at: string) =>
     minute: "2-digit",
   }).format(new Date(at))
 
-/** One entry of a thread: who wrote it and when, and what they wrote. */
+/** One entry of a thread: when it was written, by the Agent if it was, and what it says. */
 function Entry({ review, item }: { review: Review; item: CommentItem }) {
-  const labels = review.labels
-  const elsewhere =
-    item.session !== undefined && item.session !== review.session
   return (
     <li className="flex flex-col gap-0.5">
       <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">
-          <bdi>{authorName(item.author, labels)}</bdi>
-        </span>
-        <time dateTime={item.createdAt}>{when(review, item.createdAt)}</time>
-        {elsewhere ? (
-          <Chip tone="resolved">
-            <bdi>{item.sessionTitle ?? labels.otherSession}</bdi>
-          </Chip>
+        {item.author.kind === "agent" ? (
+          <span className="font-medium text-foreground">
+            {review.labels.agent}
+          </span>
         ) : null}
+        <time dateTime={item.createdAt}>{when(review, item.createdAt)}</time>
       </p>
       {"text" in item ? (
         <p className="m-0 whitespace-pre-wrap" dir="auto">
@@ -230,10 +224,10 @@ function Composer({
   )
 }
 
-const boxHints = (review: Review) =>
-  review.guest
-    ? [review.labels.boxHint]
-    : [review.labels.boxHint, review.labels.everyone]
+const boxHints = (review: Review) => [
+  review.labels.boxHint,
+  review.labels.everyone,
+]
 
 /** A thread's card: its passage, its entries, and what can be done with it. */
 function ThreadCard({ review, thread }: { review: Review; thread: Thread }) {
@@ -241,6 +235,11 @@ function ThreadCard({ review, thread }: { review: Review; thread: Thread }) {
   const { item, status } = thread
   const replying =
     review.box?.kind === "reply" && review.box.threadId === thread.id
+  // What no one has answered yet may still be taken back.
+  const unanswered =
+    status !== "resolved" &&
+    thread.replies.length === 0 &&
+    thread.waitingReplies.length === 0
   const label = (item.kind === "edit" ? labels.editCard : labels.card)(
     thread.n,
     labels.status[status]
@@ -273,6 +272,16 @@ function ThreadCard({ review, thread }: { review: Review; thread: Thread }) {
               <Check />
             </IconButton>
           ) : null}
+          {unanswered && !review.unavailable ? (
+            <IconButton
+              label={
+                item.kind === "edit" ? labels.removeSentEdit : labels.remove
+              }
+              onClick={() => void review.removeThread(thread)}
+            >
+              <Trash2 />
+            </IconButton>
+          ) : null}
           <IconButton
             label={labels.dismiss}
             onClick={() => review.setOpenCard(undefined)}
@@ -294,7 +303,6 @@ function ThreadCard({ review, thread }: { review: Review; thread: Thread }) {
         {thread.waitingReplies.map((reply) => (
           <li key={reply.key} className="flex flex-col gap-0.5">
             <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">{labels.you}</span>
               <Chip tone={reply.notsent ? "notsent" : "waiting"}>
                 {labels.status[reply.notsent ? "notsent" : "waiting"]}
               </Chip>
@@ -342,7 +350,7 @@ function ThreadCard({ review, thread }: { review: Review; thread: Thread }) {
         />
       ) : (
         <div className="flex justify-end gap-1">
-          {status === "notapplied" && item.author.self ? (
+          {status === "notapplied" ? (
             <button
               type="button"
               className={OUTLINE}
@@ -901,18 +909,18 @@ export function ReviewToolbar({ review }: { review: Review }) {
                             {thread.n}
                           </span>
                           <Chip tone="resolved">{labels.status.resolved}</Chip>
-                          {thread.item.resolved ? (
-                            <bdi>
-                              {authorName(thread.item.resolved.by, labels)}
-                            </bdi>
-                          ) : null}
+                          {thread.item.resolved?.by.kind === "agent"
+                            ? labels.agent
+                            : null}
                         </span>
                         <span className="line-clamp-2">
                           <bdi dir="auto">{menuText(thread.item)}</bdi>
                         </span>
                         {thread.replies.map((reply) => (
                           <span key={reply.id} className="line-clamp-2 ps-3">
-                            <bdi>{authorName(reply.author, labels)}</bdi>:{" "}
+                            {reply.author.kind === "agent"
+                              ? `${labels.agent}: `
+                              : null}
                             <bdi dir="auto">{reply.text}</bdi>
                           </span>
                         ))}

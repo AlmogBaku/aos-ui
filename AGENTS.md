@@ -245,8 +245,8 @@ product.
   `present_artifact`; it never reads Agent files from the filesystem. Its one
   state is the comment threads on Artifacts it keeps in SQLite under
   `AOS_UI_TOOLS_MCP_DATA_DIR`, keyed by the gateway's file id, behind two
-  app-only tools that verify the view identity the gateway signs. For file
-  reads it
+  app-only tools: whoever can open a file's view reads and writes its
+  comments. For file reads it
   fetches from the gateway's file route server to server and returns the
   bytes as a base64 blob. All four are MCP Apps whose single-file views
   live in `packages/tools-mcp/views`; `present_artifact`'s view reads the

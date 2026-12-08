@@ -8,49 +8,32 @@ import {
 } from "../../../../../shared/presentation/comments"
 import type { ViewApp } from "../../view"
 
-/** The text the server refuses an identity with. */
-const IDENTITY_REFUSED = "The identity could not be verified."
-
-/** A comment tool's refusal; `identity` when the server could not verify the caller. */
-export class CommentsRefusedError extends Error {
-  constructor(
-    message: string,
-    readonly identity: boolean
-  ) {
-    super(message)
-    this.name = "CommentsRefusedError"
-  }
-}
-
+/** A comment tool's items, or its refusal as an error. */
 function itemsOf(result: CallToolResult): CommentItem[] {
-  if (result.isError) {
-    const text = result.content
-      .flatMap((block) => (block.type === "text" ? [block.text] : []))
-      .join("\n")
-    throw new CommentsRefusedError(text, text === IDENTITY_REFUSED)
-  }
-  const parsed = commentItemsResultSchema.safeParse(result.structuredContent)
-  if (!parsed.success)
-    throw new CommentsRefusedError(
-      "The comment tool answered out of shape",
-      false
+  if (result.isError)
+    throw new Error(
+      result.content
+        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+        .join("\n")
     )
+  const parsed = commentItemsResultSchema.safeParse(result.structuredContent)
+  if (!parsed.success) throw new Error("The comment tool answered out of shape")
   return parsed.data.items
 }
 
 /**
- * The comment store's two tools, called through the page for the artifact
- * named `path`, as the identity the gateway signed for the view.
+ * The comment store's two tools, called through the page for the file whose
+ * id is `fileId`, as the view's own result gives it.
  */
 export function commentTools(
   app: Pick<ViewApp, "callServerTool">,
-  token: string
+  fileId: string
 ) {
   const call = async (name: string, args: Record<string, unknown>) =>
     itemsOf(
       await app.callServerTool({
         name,
-        arguments: { identity: token, file: "path", ...args },
+        arguments: { file: fileId, ...args },
       })
     )
   return {
@@ -81,7 +64,7 @@ export function commentTools(
       }
       return saved
     },
-    /** Removes items the caller wrote; a removal that fails leaves them. */
+    /** Removes unanswered items; a removal that fails leaves them. */
     async remove(ids: readonly string[]) {
       for (let at = 0; at < ids.length; at += COMMENT_LIMITS.batch)
         await call("comments_save", {

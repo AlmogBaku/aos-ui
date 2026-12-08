@@ -7,16 +7,7 @@ import { frameEvent } from "./frame"
 import type { SurfaceSelection } from "./surface"
 import { useReview } from "./use-review"
 
-const encode = (value: unknown) =>
-  btoa(JSON.stringify(value)).replaceAll("=", "")
-
-const identity = {
-  token: `${encode({ alg: "none" })}.${encode({
-    sub: "operator",
-    session: "s1",
-    files: { path: "f1" },
-  })}.sig`,
-}
+const FILE_ID = "2ac3018a4fdefe21"
 
 /** A page whose comment store keeps what it is given, and whose message send answers `sent`. */
 function fakePage(sent: { isError?: boolean } = {}) {
@@ -32,7 +23,7 @@ function fakePage(sent: { isError?: boolean } = {}) {
               {
                 ...op.item,
                 id: `id-${++next}`,
-                author: { kind: "operator", self: true },
+                author: { kind: "person" },
                 createdAt: "2026-12-07T10:00:00.000Z",
               },
             ]
@@ -66,8 +57,9 @@ function mount(app: ViewApp) {
   return renderHook(() =>
     useReview({
       app,
-      context: { "aos/identity": identity, "aos/agentRunning": false },
+      context: { "aos/agentRunning": false },
       filename: "brief.md",
+      fileId: FILE_ID,
       kind: "markdown",
       source: "The renewal keeps a 12% uplift for the tier.",
       revision: "r1",
@@ -129,8 +121,7 @@ describe("a send", () => {
     act(() => result.current.addComment("use the 2026 prices"))
     await act(() => result.current.sendNow())
     expect(saves(callServerTool)[0]![0].arguments).toMatchObject({
-      identity: identity.token,
-      file: "path",
+      file: FILE_ID,
       items: [
         {
           op: "add",

@@ -5,9 +5,10 @@ import { z } from "zod"
  * the gateway's file id, so a thread outlives the Session, page, and device
  * it was written on. A thread is a comment on a quoted passage, or an edit
  * that replaces one passage with another; a reply answers one thread, one
- * level deep. The artifact view calls the two app-only tools below, handing
- * each the identity the gateway signed for it, which alone says who writes
- * and from which Session.
+ * level deep. Whoever can open a file's view reads and writes its comments:
+ * the artifact view calls the two app-only tools below with the file id its
+ * own `present_artifact` result gives. A person writes an item, or the Agent
+ * does, and people have no names.
  */
 
 /** The bounds every write is held to. */
@@ -53,9 +54,8 @@ export const newCommentItemSchema = z.discriminatedUnion("kind", [
 ])
 
 /**
- * One write: add an item; remove one the caller wrote, while it has no
- * replies and is not resolved; or resolve a comment or an edit, which anyone
- * whose identity names the file may.
+ * One write: add an item; remove one while it has no replies and is not
+ * resolved; or resolve a comment or an edit.
  */
 export const commentOpSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("add"), item: newCommentItemSchema }),
@@ -63,45 +63,26 @@ export const commentOpSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("resolve"), id: commentIdSchema }),
 ])
 
-/**
- * Who a call is: `identity`, the token the gateway signed for the view, and
- * `file`, the name of the tool argument whose file the call is about, which
- * the identity maps to that file's id.
- */
-const caller = {
-  identity: z.string().min(1).max(16_384),
-  file: z.string().min(1).max(256),
-}
+/** The file a call is about, by the id its `present_artifact` result gives. */
+const file = z.string().min(1).max(64)
 
-export const commentsListInputSchema = z.strictObject(caller)
+export const commentsListInputSchema = z.strictObject({ file })
 
 export const commentsSaveInputSchema = z.strictObject({
-  ...caller,
+  file,
   items: z.array(commentOpSchema).min(1).max(COMMENT_LIMITS.batch),
 })
 
-/**
- * Who wrote an item, as the caller may see it: an operator by login when the
- * gateway named one, a guest by a short tag of its invite, never more, or the
- * Agent; and whether the caller wrote it.
- */
+/** Who wrote an item: a person, who has no name, or the Agent. */
 export const commentAuthorSchema = z.object({
-  kind: z.enum(["operator", "guest", "agent"]),
-  name: z.string().min(1).optional(),
-  tag: z.string().min(1).optional(),
-  self: z.boolean(),
+  kind: z.enum(["person", "agent"]),
 })
 
-/**
- * What every item carries: `session` and `sessionTitle` name the Session it
- * was written in, and only an operator sees them; an Agent's reply has none.
- */
+/** What every item carries. */
 const stored = {
   id: commentIdSchema,
   author: commentAuthorSchema,
   createdAt: z.iso.datetime(),
-  session: z.string().min(1).optional(),
-  sessionTitle: z.string().min(1).optional(),
 }
 
 /** Who resolved a thread, and when. */
@@ -109,7 +90,7 @@ const resolved = z
   .object({ by: commentAuthorSchema, at: z.iso.datetime() })
   .optional()
 
-/** One item of a file's threads, as a caller sees it. */
+/** One item of a file's threads. */
 export const commentItemSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("comment"),

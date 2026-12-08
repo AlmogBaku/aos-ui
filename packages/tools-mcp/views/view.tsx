@@ -24,9 +24,9 @@ import "./styles.css"
 
 /**
  * The requests a view sends its page; `waiting`, the page's `aos/waiting`,
- * which keeps what waits to be sent for one file, or with no `items` answers
- * what it kept; and `fitWidth`, the width in CSS pixels the view takes in its
- * message, or `undefined` to fill it.
+ * which keeps what waits to be sent from this view, or with no `items`
+ * answers what it kept; and `fitWidth`, the width in CSS pixels the view
+ * takes in its message, or `undefined` to fill it.
  */
 export type ViewApp = Pick<
   App,
@@ -37,10 +37,7 @@ export type ViewApp = Pick<
   | "openLink"
   | "requestDisplayMode"
 > & {
-  waiting: (params: {
-    fileId: string
-    items?: unknown[]
-  }) => Promise<{ items: unknown[] }>
+  waiting: (params: { items?: unknown[] }) => Promise<{ items: unknown[] }>
   fitWidth: (width: number | undefined) => void
 }
 
@@ -251,7 +248,7 @@ export function startView<T>(
       app.callServerTool(params, options)
     ),
     sendMessage: paced((params, options) => app.sendMessage(params, options)),
-    waiting: paced((params: { fileId: string; items?: unknown[] }) =>
+    waiting: paced((params: { items?: unknown[] }) =>
       app.request({ method: "aos/waiting", params }, waitingResultSchema)
     ),
     downloadFile: (params) => app.downloadFile(params),

@@ -38,67 +38,9 @@ import {
 export const FIXTURE_MCP_APP_TOOL = "show_launch_board"
 const REFRESH_TOOL = "refresh_launch_board"
 
-/** The Session the preview's identities name. */
-const FIXTURE_SESSION = "thread-aster-market"
-
-const base64url = (value: unknown) =>
-  btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value))))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/u, "")
-
 /**
- * The identity the gateway would sign for an artifact view, shaped as its
- * token is but signed by nothing: the preview's comment tools read the file
- * id from it and check nothing else.
- */
-function fixtureIdentity(path: string) {
-  const fileId = FIXTURE_MCP_APP_FILE_IDS.get(path)
-  if (fileId === undefined) return undefined
-  const expiresAt = "2099-01-01T00:00:00.000Z"
-  const claims = {
-    sub: "operator",
-    agent: "agent-aster",
-    session: FIXTURE_SESSION,
-    files: { path: fileId },
-    exp: Date.parse(expiresAt) / 1000,
-  }
-  return {
-    token: `${base64url({ alg: "none", typ: "JWT" })}.${base64url(claims)}.fixture`,
-    expiresAt,
-  }
-}
-
-/** The files a call's view opens with: their addresses, and a present_artifact view's identity. */
-function viewFiles(call: FixturePresentationCall) {
-  const { addresses } = withheldFiles(call.args)
-  const path = call.args.path
-  const identity =
-    call.toolName === "present_artifact" && typeof path === "string"
-      ? fixtureIdentity(path)
-      : undefined
-  return { addresses, ...(identity ? { identity } : {}) }
-}
-
-/** The file id a comment tool's identity names for its `file` argument. */
-function identityFileId(token: string, file: string) {
-  try {
-    const payload = token.split(".")[1] ?? ""
-    const claims: unknown = JSON.parse(
-      atob(payload.replaceAll("-", "+").replaceAll("_", "/"))
-    )
-    const id = z
-      .object({ files: z.record(z.string(), z.string()) })
-      .parse(claims).files[file]
-    return id
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * The preview's comment store: each file's items in memory, in the order
- * they came, with every author the person in the preview. It keeps none of
+ * The preview's comment store: each file's items in memory by the file id a
+ * call names, in the order they came, every one a person's. It keeps none of
  * the real store's rules.
  */
 function fixtureComments() {
@@ -111,14 +53,13 @@ function fixtureComments() {
     content: [{ type: "text" as const, text }],
     isError: true,
   })
-  const author = { kind: "operator" as const, self: true }
+  const author = { kind: "person" as const }
   return (name: string, args: unknown) => {
     const listed = commentsListInputSchema.safeParse(args)
     const asked = commentsSaveInputSchema.safeParse(args)
     const caller = name === "comments_list" ? listed : asked
     if (!caller.success) return refused("The call does not parse.")
-    const fileId = identityFileId(caller.data.identity, caller.data.file)
-    if (!fileId) return refused("The identity names no such file.")
+    const fileId = caller.data.file
     const items = files.get(fileId) ?? []
     files.set(fileId, items)
     if (name === "comments_list" || !asked.success) return result(items)
@@ -142,7 +83,6 @@ function fixtureComments() {
         id: crypto.randomUUID(),
         author,
         createdAt: new Date().toISOString(),
-        session: FIXTURE_SESSION,
       } as CommentItem
       items.push(item)
       saved.push(item)
@@ -435,13 +375,12 @@ async function presentationView(
     typeof uri === "string" ? server.resources[uri]?.contents[0] : undefined
   if (!content || !("text" in content))
     throw new Error(`${call.toolName} declares no recorded view`)
-  const { toolInput } = withheldFiles(call.args)
-  const files = viewFiles(call)
+  const { toolInput, addresses } = withheldFiles(call.args)
   return {
     html: content.text,
     ...declaredUi(content),
     toolInput,
-    ...(Object.keys(files.addresses).length ? { files } : {}),
+    ...(Object.keys(addresses).length ? { files: { addresses } } : {}),
     toolResult: call.result ?? {
       content: [
         { type: "text", text: JSON.stringify(FIXTURE_PRESENTATION_RESULT) },
@@ -514,7 +453,11 @@ export function createFixtureMcpAppAdapter(): McpAppAdapter {
       if ("artifactId" in target)
         return { addresses: attachmentFile(target.artifactId).addresses }
       const presentation = fixturePresentationCall(target.toolCallId)
-      return presentation ? viewFiles(presentation) : { addresses: {} }
+      return {
+        addresses: presentation
+          ? withheldFiles(presentation.args).addresses
+          : {},
+      }
     },
     // The preview runs no model, so it takes nothing for one, as a runtime
     // with nowhere to put it answers.

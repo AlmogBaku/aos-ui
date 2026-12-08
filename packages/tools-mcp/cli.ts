@@ -133,10 +133,7 @@ if (import.meta.main) {
       values.stdio === true
     )
     const fileReads = fileReadSettings(process.env)
-    const { comments, note: commentsNote } = commentSettings(
-      process.env,
-      fileReads.options
-    )
+    const { comments, note: commentsNote } = commentSettings(process.env)
     const tailnet = learnTailnetOrigin(fileReads.options.upstreams ?? new Map())
     options = {
       artifactStableOrigin: origin,

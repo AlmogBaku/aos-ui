@@ -84,14 +84,11 @@ the artifact view. Waiting items go to the Agent as one ordinary message, and
 the Agent writes every edit into the file itself. The server keeps the threads,
 its only state, in one SQLite file under `AOS_UI_TOOLS_MCP_DATA_DIR`, keyed by
 the gateway's file id, so they follow the file across reloads, devices, and
-Sessions. The view reads and writes them through two app-only tools,
-`comments_list` and `comments_save`, and the Agent answers through
-`present_artifact`'s `answers`. Each tool call carries the view identity the
-gateway signs for the view: who opened it, the Agent, a key for the Session,
-and the files its role can read. The server verifies it against the gateway's
-public keys (`GET /api/v1/mcp-apps/keys`) and takes the author from it, never
-from an argument. Everyone who can open a file sees its comments; only
-operators see which Session a comment came from.
+Sessions. Whoever can open a file's view reads and writes its comments: the
+view calls two app-only tools, `comments_list` and `comments_save`, with the
+file id its own `present_artifact` result gives, and the Agent answers through
+`present_artifact`'s `answers`, which reach only that call's own file. A
+comment comes from a person or from the Agent; people have no names.
 
 ## Rich output and Artifacts
 

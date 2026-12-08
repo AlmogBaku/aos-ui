@@ -261,15 +261,13 @@ the workspace itself is served over `http`. A download names the file by a
 `resource_link` and saves it under the link's `name`, without any directory or
 reserved character; another address, or content the view embeds, is refused.
 
-A view of a server `mcpApps.files.servers` admits also finds, under
-`aos/identity`, the identity the gateway signed for it: `{ token, expiresAt }`,
-renewed with its files. The view passes the token to its server's tools, and
-the server verifies it against `GET /api/v1/mcp-apps/keys`. `aos/agentRunning`
-says whether the Agent is working now. Such a view may keep what waits to be
-sent for one of its files with the host request
-`aos/waiting { fileId, items? }`: with `items` the page keeps them in this
-browser for the Session, replacing what was there, and without it answers what
-it kept. The page answers it only for a file the view's identity names.
+A view also finds `aos/agentRunning`, whether the Agent is working now. It may
+keep what waits to be sent from it with the host request
+`aos/waiting { items? }`: with `items` the page keeps them in this browser
+under the view's own Agent, Session, and tool call (or Artifact), replacing
+what was there, and an empty list forgets them; without, it answers what it
+kept. A view reaches only its own entry, never another view's, even in the
+same Session.
 
 ## Limits
 

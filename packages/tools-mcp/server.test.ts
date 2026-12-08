@@ -858,11 +858,6 @@ describe("present_artifact", () => {
 describe("Artifact comments", () => {
   const REPORT = "/workspace/out/report.md"
   const NOTES = "/workspace/out/notes.md"
-  const GUEST = {
-    author: "guest:k3y9a7b2c1d4",
-    session: "aaaaaaaaaaaaaaaa",
-    sessionTitle: null,
-  }
 
   /** A client of a server that keeps comments in `store`. */
   async function commenting(
@@ -871,18 +866,17 @@ describe("Artifact comments", () => {
     const commenter = new Client({ name: "tools-mcp-test", version: "0.0.0" })
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair()
-    await toolsServerFactory(
-      { views },
-      { comments: { store, verify: async () => undefined } }
-    )().connect(serverTransport)
+    await toolsServerFactory({ views }, { comments: store })().connect(
+      serverTransport
+    )
     await commenter.connect(clientTransport)
     onTestFinished(() => commenter.close())
     return commenter
   }
 
-  /** A comment on `path`, as a guest wrote it. */
+  /** A person's comment on `path`. */
   function commentOn(store: ReturnType<typeof commentStore>, path: string) {
-    const saved = store.save(artifactFileId(path), GUEST, [
+    const saved = store.save(artifactFileId(path), [
       {
         op: "add",
         item: { kind: "comment", quote: "Revenue grew 12%", text: "Source?" },
@@ -928,7 +922,6 @@ describe("Artifact comments", () => {
       kind: "reply",
       parentId: onReport,
       author: "agent",
-      session: null,
       text: "From the Q3 ledger.",
     })
     expect(store.list(artifactFileId(NOTES))).toEqual(notesBefore)

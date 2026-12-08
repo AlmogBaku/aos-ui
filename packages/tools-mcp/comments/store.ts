@@ -3,9 +3,9 @@ import { DatabaseSync, type SQLOutputValue } from "node:sqlite"
 
 import type {
   CommentAnswer,
+  CommentAuthor,
   CommentOp,
 } from "../../../shared/presentation/comments"
-import { AGENT_PRINCIPAL } from "./identity"
 
 /** The file the store keeps in its data directory. */
 export const COMMENTS_FILE = "comments.sqlite"
@@ -15,8 +15,8 @@ const BUSY_TIMEOUT_MS = 5_000
 
 /**
  * Every item of every file: a comment or an edit, each a thread, or a reply
- * to one of the same file. `author` is the writer's principal, and `session`
- * and `session_title` the Session it wrote from; an Agent's reply has none.
+ * to one of the same file. `author` and `resolved_by` say whether a person or
+ * the Agent wrote or resolved it.
  */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS items (
@@ -24,9 +24,7 @@ CREATE TABLE IF NOT EXISTS items (
   file_id TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('comment', 'edit', 'reply')),
   parent_id TEXT REFERENCES items (id),
-  author TEXT NOT NULL,
-  session TEXT,
-  session_title TEXT,
+  author TEXT NOT NULL CHECK (author IN ('person', 'agent')),
   quote TEXT,
   prefix TEXT,
   suffix TEXT,
@@ -34,7 +32,7 @@ CREATE TABLE IF NOT EXISTS items (
   new_text TEXT,
   text TEXT,
   created_at TEXT NOT NULL,
-  resolved_by TEXT,
+  resolved_by TEXT CHECK (resolved_by IN ('person', 'agent')),
   resolved_at TEXT,
   CHECK ((kind = 'reply') = (parent_id IS NOT NULL))
 ) STRICT;
@@ -54,15 +52,16 @@ export function openCommentDatabase(file: string): DatabaseSync {
   return database
 }
 
+/** Who writes or resolves an item: a person or the Agent. */
+type Writer = CommentAuthor["kind"]
+
 /** One item as kept. */
 export type StoredCommentItem = {
   id: string
   fileId: string
   kind: "comment" | "edit" | "reply"
   parentId: string | null
-  author: string
-  session: string | null
-  sessionTitle: string | null
+  author: Writer
   quote: string | null
   prefix: string | null
   suffix: string | null
@@ -70,15 +69,8 @@ export type StoredCommentItem = {
   new: string | null
   text: string | null
   createdAt: string
-  resolvedBy: string | null
+  resolvedBy: Writer | null
   resolvedAt: string | null
-}
-
-/** Who writes, as the verified identity alone says. */
-export type CommentWriter = {
-  author: string
-  session: string | null
-  sessionTitle: string | null
 }
 
 /** A call's writes, all saved, or none and why not. */
@@ -88,10 +80,10 @@ export type CommentStore = {
   /** Every item of `fileId`, oldest first. */
   list(fileId: string): StoredCommentItem[]
   /**
-   * Applies `ops` to `fileId`'s items as `writer`, all or none: what each
-   * add or resolve saved, in order, or why one op was refused.
+   * Applies a person's `ops` to `fileId`'s items, all or none: what each add
+   * or resolve saved, in order, or why one op was refused.
    */
-  save(fileId: string, writer: CommentWriter, ops: CommentOp[]): CommentSave
+  save(fileId: string, ops: CommentOp[]): CommentSave
   /**
    * Writes the Agent's `answers` to `fileId`'s threads, and names each
    * answer whose id is no thread of that file, alike whether it is another
@@ -100,9 +92,8 @@ export type CommentStore = {
   answer(fileId: string, answers: CommentAnswer[]): string[]
 }
 
-const COLUMNS = `id, file_id, kind, parent_id, author, session, session_title,
-  quote, prefix, suffix, old_text, new_text, text, created_at, resolved_by,
-  resolved_at`
+const COLUMNS = `id, file_id, kind, parent_id, author, quote, prefix, suffix,
+  old_text, new_text, text, created_at, resolved_by, resolved_at`
 
 type Row = Record<string, SQLOutputValue>
 
@@ -115,9 +106,7 @@ function stored(row: Row): StoredCommentItem {
     fileId: String(row.file_id),
     kind: String(row.kind) as StoredCommentItem["kind"],
     parentId: nullable(row.parent_id),
-    author: String(row.author),
-    session: nullable(row.session),
-    sessionTitle: nullable(row.session_title),
+    author: String(row.author) as Writer,
     quote: nullable(row.quote),
     prefix: nullable(row.prefix),
     suffix: nullable(row.suffix),
@@ -125,7 +114,7 @@ function stored(row: Row): StoredCommentItem {
     new: nullable(row.new_text),
     text: nullable(row.text),
     createdAt: String(row.created_at),
-    resolvedBy: nullable(row.resolved_by),
+    resolvedBy: nullable(row.resolved_by) as Writer | null,
     resolvedAt: nullable(row.resolved_at),
   }
 }
@@ -143,13 +132,6 @@ const UNSET = {
   resolvedAt: null,
 } as const
 
-/** The Agent, which writes from no Session the store knows of. */
-const AGENT_WRITER: CommentWriter = {
-  author: AGENT_PRINCIPAL,
-  session: null,
-  sessionTitle: null,
-}
-
 /** Why one op of a call is refused; the call saves nothing. */
 class Refusal extends Error {}
 
@@ -165,7 +147,7 @@ export function commentStore(database: DatabaseSync): CommentStore {
     "SELECT 1 FROM items WHERE parent_id = ? LIMIT 1"
   )
   const insert = database.prepare(
-    `INSERT INTO items (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`
+    `INSERT INTO items (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`
   )
   const remove = database.prepare("DELETE FROM items WHERE id = ?")
   const resolve = database.prepare(
@@ -181,10 +163,10 @@ export function commentStore(database: DatabaseSync): CommentStore {
     const item = find(fileId, id)
     return item && item.kind !== "reply" ? item : undefined
   }
-  /** Keeps a new item of `fileId` by `writer`, made of `fields`. */
+  /** Keeps a new item of `fileId` by `author`, made of `fields`. */
   const insertItem = (
     fileId: string,
-    writer: CommentWriter,
+    author: Writer,
     fields: Partial<StoredCommentItem> & Pick<StoredCommentItem, "kind">
   ) => {
     const item: StoredCommentItem = {
@@ -192,7 +174,7 @@ export function commentStore(database: DatabaseSync): CommentStore {
       ...fields,
       id: randomUUID(),
       fileId,
-      ...writer,
+      author,
       createdAt: new Date().toISOString(),
     }
     insert.run(
@@ -201,8 +183,6 @@ export function commentStore(database: DatabaseSync): CommentStore {
       item.kind,
       item.parentId,
       item.author,
-      item.session,
-      item.sessionTitle,
       item.quote,
       item.prefix,
       item.suffix,
@@ -213,7 +193,7 @@ export function commentStore(database: DatabaseSync): CommentStore {
     )
     return item
   }
-  const resolveThread = (fileId: string, id: string, by: string) => {
+  const resolveThread = (fileId: string, id: string, by: Writer) => {
     resolve.run(by, new Date().toISOString(), id)
     return find(fileId, id)!
   }
@@ -230,21 +210,16 @@ export function commentStore(database: DatabaseSync): CommentStore {
     }
   }
 
-  function apply(
-    fileId: string,
-    writer: CommentWriter,
-    op: CommentOp
-  ): StoredCommentItem | undefined {
+  /** Applies one of a person's `op`s to `fileId`'s items. */
+  function apply(fileId: string, op: CommentOp): StoredCommentItem | undefined {
     if (op.op === "resolve") {
       if (!thread(fileId, op.id))
         throw new Refusal(`no comment ${op.id} on this file`)
-      return resolveThread(fileId, op.id, writer.author)
+      return resolveThread(fileId, op.id, "person")
     }
     if (op.op === "remove") {
       const item = find(fileId, op.id)
       if (!item) throw new Refusal(`no item ${op.id} on this file`)
-      if (item.author !== writer.author)
-        throw new Refusal(`${op.id} is not yours to remove`)
       if (item.resolvedAt !== null)
         throw new Refusal(`${op.id} is resolved, so it stays`)
       if (hasReplies.get(op.id))
@@ -256,7 +231,7 @@ export function commentStore(database: DatabaseSync): CommentStore {
     if (item.kind === "reply") {
       if (!thread(fileId, item.parentId))
         throw new Refusal(`no comment ${item.parentId} on this file`)
-      return insertItem(fileId, writer, {
+      return insertItem(fileId, "person", {
         kind: "reply",
         parentId: item.parentId,
         text: item.text,
@@ -264,13 +239,13 @@ export function commentStore(database: DatabaseSync): CommentStore {
     }
     const context = { prefix: item.prefix ?? null, suffix: item.suffix ?? null }
     return item.kind === "comment"
-      ? insertItem(fileId, writer, {
+      ? insertItem(fileId, "person", {
           kind: "comment",
           quote: item.quote,
           ...context,
           text: item.text,
         })
-      : insertItem(fileId, writer, {
+      : insertItem(fileId, "person", {
           kind: "edit",
           old: item.old,
           new: item.new,
@@ -280,12 +255,12 @@ export function commentStore(database: DatabaseSync): CommentStore {
 
   return {
     list: (fileId) => listOf.all(fileId).map(stored),
-    save(fileId, writer, ops) {
+    save(fileId, ops) {
       try {
         return inTransaction(() => ({
           items: ops.flatMap((op, index) => {
             try {
-              return apply(fileId, writer, op) ?? []
+              return apply(fileId, op) ?? []
             } catch (error) {
               if (error instanceof Refusal)
                 throw new Refusal(`items[${index}]: ${error.message}`)
@@ -303,12 +278,12 @@ export function commentStore(database: DatabaseSync): CommentStore {
         answers.flatMap(({ id, reply, resolved }) => {
           if (!thread(fileId, id)) return [`unknown comment id ${id}`]
           if (reply)
-            insertItem(fileId, AGENT_WRITER, {
+            insertItem(fileId, "agent", {
               kind: "reply",
               parentId: id,
               text: reply,
             })
-          if (resolved) resolveThread(fileId, id, AGENT_PRINCIPAL)
+          if (resolved) resolveThread(fileId, id, "agent")
           return []
         })
       )

@@ -12,7 +12,6 @@ import { z } from "zod"
 import {
   COMMENT_LIMITS,
   newCommentItemSchema,
-  type CommentAuthor,
   type CommentItem,
   type NewCommentItem,
 } from "../../../../../shared/presentation/comments"
@@ -30,7 +29,6 @@ import {
   markdownRuns,
   type FileBlock,
 } from "./edits"
-import { readIdentity } from "./identity"
 import {
   EDIT_LIMIT,
   kit,
@@ -39,7 +37,7 @@ import {
   type Format,
 } from "./kit"
 import { buildMessage, type MessageItem } from "./message"
-import { CommentsRefusedError, commentTools, type CommentTools } from "./store"
+import { commentTools } from "./store"
 import type {
   LaidEdit,
   MarkStatus,
@@ -190,24 +188,13 @@ function editAnchor(
 const isThread = (item: CommentItem): item is StoredThread =>
   item.kind !== "reply"
 
-/** Who wrote an entry, as the view names them. */
-export function authorName(
-  author: CommentAuthor,
-  labels: ViewLabels["review"]
-) {
-  if (author.self) return labels.you
-  if (author.kind === "agent") return labels.agent
-  if (author.kind === "guest") return labels.guest(author.tag ?? "")
-  return author.name ?? labels.operator
-}
-
 let counter = 0
 const newKey = () => `w${Date.now().toString(36)}${(counter++).toString(36)}`
 
 /**
- * The comment and edit layer of one Artifact, from what the page reports:
- * the identity it signed for the view, whether the Agent is working, and each
- * new version. It keeps what waits for the next send with the page, reads and
+ * The comment and edit layer of one Artifact, the file whose id is `fileId`,
+ * from what the page reports: whether the Agent is working, and each new
+ * version. It keeps what waits for the next send with the page, reads and
  * writes threads through the comment store's tools, and sends one message per
  * send. It runs only while the view is in the side panel or full screen.
  */
@@ -215,6 +202,7 @@ export function useReview({
   app,
   context,
   filename,
+  fileId,
   kind,
   source,
   revision,
@@ -225,6 +213,7 @@ export function useReview({
   app: ViewApp
   context: Record<string, unknown> | undefined
   filename: string
+  fileId: string | undefined
   kind: ReviewKind | undefined
   source: string | undefined
   revision: string | undefined
@@ -232,46 +221,15 @@ export function useReview({
   labels: ViewLabels["review"]
   locale: ViewLocale
 }) {
-  const identity = readIdentity(context?.["aos/identity"])
   const agentRunning = context?.["aos/agentRunning"] === true
   const on =
-    active &&
-    kind !== undefined &&
-    identity !== undefined &&
-    source !== undefined
-  const token = identity?.token
-  const fileId = identity?.fileId
-  const guest = identity?.guest === true
+    active && kind !== undefined && fileId !== undefined && source !== undefined
 
   const tools = useMemo(
-    () => (token ? commentTools(app, token) : undefined),
-    [app, token]
+    () => (fileId ? commentTools(app, fileId) : undefined),
+    [app, fileId]
   )
-  const toolsRef = useRef<CommentTools | undefined>(tools)
-  useEffect(() => {
-    toolsRef.current = tools
-  }, [tools])
-  // A refused identity waits for the next one the page reports, once.
-  const identityWaiters = useRef<(() => void)[]>([])
-  useEffect(() => {
-    for (const wake of identityWaiters.current.splice(0)) wake()
-  }, [token])
   const [unavailable, setUnavailable] = useState(false)
-  const withTools = async <T>(call: (tools: CommentTools) => Promise<T>) => {
-    const current = toolsRef.current
-    if (!current) throw new Error("No identity")
-    try {
-      return await call(current)
-    } catch (error) {
-      if (!(error instanceof CommentsRefusedError && error.identity))
-        throw error
-      await new Promise<void>((resolve, reject) => {
-        identityWaiters.current.push(resolve)
-        setTimeout(() => reject(error), 30_000)
-      })
-      return await call(toolsRef.current!)
-    }
-  }
 
   const [stored, setStored] = useState<CommentItem[]>([])
   const [waiting, setWaiting] = useState<Waiting[]>([])
@@ -335,12 +293,12 @@ export function useReview({
     [blocks, kind]
   )
 
-  // Threads, from the store: on opening, at each new version, when the
-  // identity changes, and as each turn starts and ends.
+  // Threads, from the store: on opening, at each new version, when the file
+  // changes, and as each turn starts and ends.
   useEffect(() => {
-    if (!on || !toolsRef.current) return
+    if (!on || !tools) return
     let live = true
-    withTools((current) => current.list()).then(
+    tools.list().then(
       (items) => {
         if (!live) return
         setStored(items)
@@ -351,14 +309,14 @@ export function useReview({
     return () => {
       live = false
     }
-  }, [on, revision, fileId, agentRunning])
+  }, [on, revision, tools, agentRunning])
 
   // What waited when the view last closed comes back from the page.
   useEffect(() => {
-    if (!on || !fileId || restored) return
+    if (!on || restored) return
     let live = true
     app
-      .waiting({ fileId })
+      .waiting({})
       .then(({ items }) => {
         if (!live) return
         const kept = items.flatMap((item) => {
@@ -376,11 +334,11 @@ export function useReview({
     return () => {
       live = false
     }
-  }, [app, labels, on, fileId, restored])
+  }, [app, labels, on, restored])
   useEffect(() => {
-    if (!restored || !fileId) return
-    void app.waiting({ fileId, items: waiting }).catch(() => undefined)
-  }, [app, fileId, restored, waiting])
+    if (!restored) return
+    void app.waiting({ items: waiting }).catch(() => undefined)
+  }, [app, restored, waiting])
 
   // The send's line follows the Agent's turns: a queued send starts when
   // the turn before it ends, and a working one ends with its own turn.
@@ -452,14 +410,12 @@ export function useReview({
       }))
   }, [threads.length, waiting, redrawn])
 
-  /** Own edits the new version left out: the next send carries them again. */
+  /** Edits the new version left out: the next send carries them again. */
   const resend = useMemo(
     () =>
       threads.filter(
         (thread) =>
-          thread.item.kind === "edit" &&
-          thread.item.author.self &&
-          thread.status === "notapplied"
+          thread.item.kind === "edit" && thread.status === "notapplied"
       ),
     [threads]
   )
@@ -802,14 +758,25 @@ export function useReview({
     })
   }
   const resolve = async (id: string) => {
+    if (!tools) return
     try {
-      const saved = await withTools((current) =>
-        current.save([{ op: "resolve", id }])
-      )
+      const saved = await tools.save([{ op: "resolve", id }])
       setStored((now) =>
         now.map((item) => saved.find((next) => next.id === item.id) ?? item)
       )
       setOpenCard(undefined)
+    } catch {
+      setUnavailable(true)
+    }
+  }
+  /** Removes a sent thread no one has answered. */
+  const removeThread = async (thread: Thread) => {
+    if (!tools) return
+    try {
+      await tools.save([{ op: "remove", id: thread.id }])
+      setStored((now) => now.filter((item) => item.id !== thread.id))
+      setOpenCard(undefined)
+      say(thread.item.kind === "edit" ? labels.sentEditRemoved : labels.removed)
     } catch {
       setUnavailable(true)
     }
@@ -847,7 +814,8 @@ export function useReview({
   }
 
   const sendNow = async () => {
-    if (sending || unavailable || (!waiting.length && !resend.length)) return
+    if (sending || unavailable || !tools || (!waiting.length && !resend.length))
+      return
     setSending(true)
     const taken = waiting
     const keys = new Set(taken.map((entry) => entry.key))
@@ -864,10 +832,8 @@ export function useReview({
       let saved: CommentItem[] = []
       try {
         saved = taken.length
-          ? await withTools((current) =>
-              current.save(
-                taken.map((entry) => ({ op: "add" as const, item: entry.item }))
-              )
+          ? await tools.save(
+              taken.map((entry) => ({ op: "add" as const, item: entry.item }))
             )
           : []
       } catch {
@@ -878,20 +844,19 @@ export function useReview({
       const text = buildMessage({
         file: filename,
         items: items.map(messageItem),
-        guest,
       })
       const result = await app
         .sendMessage({ role: "user", content: [{ type: "text", text }] })
         .catch(() => ({ isError: true }))
       if (result.isError) {
-        await toolsRef.current?.remove(saved.map(({ id }) => id))
+        await tools.remove(saved.map(({ id }) => id))
         refuse()
         return
       }
       setWaiting((now) => now.filter((entry) => !keys.has(entry.key)))
       setStored((now) => [...now, ...saved])
       setNotice(undefined)
-      const queued = agentRunning && !guest
+      const queued = agentRunning
       setSend({
         ids: items.map(({ id }) => id),
         state: queued ? "queued" : "working",
@@ -958,11 +923,9 @@ export function useReview({
 
   return {
     on,
-    guest,
     locale,
     labels,
     kind,
-    session: identity?.session,
     unavailable,
     threads,
     drafts,
@@ -1018,6 +981,7 @@ export function useReview({
     addComment,
     addReply,
     removeWaiting,
+    removeThread,
     resolve,
     sendNow,
   }

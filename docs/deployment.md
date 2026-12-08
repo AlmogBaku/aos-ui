@@ -85,7 +85,8 @@ a checkout. It serves Streamable HTTP at `/mcp` and a liveness check at
 one state is comment threads on Artifacts, a SQLite file in
 [`AOS_UI_TOOLS_MCP_DATA_DIR`](configuration.md#tools-mcp-server): mount a
 volume there (the image's `/data/comments` belongs to `bun`) and back it up.
-Unset, the server offers no comments.
+Unset, the server offers no comments. Whoever can open a file's view reads and
+writes its comments.
 
 It has no authentication: keep it on loopback or a private network. A harness
 on the same host registers `http://127.0.0.1:4110/mcp`. On Hermes and OpenCode
