@@ -16,11 +16,13 @@ import { useReviewContext } from "./use-review"
 /**
  * The review surface over `root` while the layer is on, its boxes measured
  * from `container`, which holds the layer's overlay beside `root`, never in
- * it. Code names each selection's line.
+ * it, and its keys read on `region`, the focusable region around `root`,
+ * else on `root`. Code names each selection's line.
  */
 export function useSurface(
   root: RefObject<HTMLElement | null>,
-  container: RefObject<HTMLElement | null>
+  container: RefObject<HTMLElement | null>,
+  region?: RefObject<HTMLElement | null>
 ) {
   const review = useReviewContext()
   const on = review?.on === true
@@ -42,7 +44,8 @@ export function useSurface(
         frame: false,
         lines: kind === "code",
       },
-      container.current
+      container.current,
+      region?.current ?? undefined
     )
     const detach = latest.current?.attach(surface.handle)
     latest.current?.setReviewing(true)
@@ -51,17 +54,18 @@ export function useSurface(
       detach?.()
       surface.destroy()
     }
-  }, [on, kind, root, container])
+  }, [on, kind, root, container, region])
   return review
 }
 
 /**
  * `children` in a region named `label` that scrolls and takes focus, as
  * Markdown's does, with the review surface inside it while the layer is on:
- * the region keeps its Tab stop and its arrow keys, and the layer is drawn
- * over the children with its markers in a margin beside the region, outside
- * its scroll, so a wide table or line never runs under them. `style` sizes
- * the region and its margin together.
+ * the region keeps its Tab stop, takes the layer's keys and scrolls on its
+ * arrows until a passage is chosen, and the layer is drawn over the children
+ * with its markers in a margin beside the region, outside its scroll, so a
+ * wide table or line never runs under them. `style` sizes the region and its
+ * margin together.
  */
 export function Reviewed({
   label,
@@ -76,7 +80,8 @@ export function Reviewed({
 }) {
   const root = useRef<HTMLDivElement>(null)
   const wrapper = useRef<HTMLDivElement>(null)
-  const review = useSurface(root, wrapper)
+  const region = useRef<HTMLDivElement>(null)
+  const review = useSurface(root, wrapper, region)
   const on = review?.on === true
   return (
     <div
@@ -86,6 +91,7 @@ export function Reviewed({
       className={on ? "relative pe-10" : undefined}
     >
       <div
+        ref={region}
         tabIndex={0}
         role="region"
         aria-label={label}

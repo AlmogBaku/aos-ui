@@ -149,7 +149,8 @@ export type Surface = {
  * frame, so it references nothing outside its own body.
  *
  * `container`, when given, is what its rectangles are measured from, else
- * the window.
+ * the window. In the view, `keys` is the focusable region around `root`
+ * whose keys it reads; the frame reads its window's.
  */
 export function installSurface(
   win: Window,
@@ -157,7 +158,8 @@ export function installSurface(
   kit: ReviewKit,
   post: (event: SurfaceEvent) => void,
   options: SurfaceOptions,
-  container?: HTMLElement
+  container?: HTMLElement,
+  keys?: HTMLElement
 ): Surface {
   const doc = win.document
   // The frame's own constructors, not the view's.
@@ -763,6 +765,9 @@ export function installSurface(
         editKey(event)
       return
     }
+    // The region's own controls beside the surface keep their keys.
+    if (keys && event.target !== keys && !root.contains(event.target as Node))
+      return
     const mod = event.altKey || event.ctrlKey || event.metaKey
     const stop = () => {
       event.preventDefault()
@@ -773,12 +778,21 @@ export function installSurface(
       !mod &&
       !event.shiftKey
     ) {
-      stop()
       const blocks = visibleBlocks()
       const focused = doc.activeElement
-      const at = blocks.findIndex(
-        (block) => block === focused || block.contains(focused)
-      )
+      const selection = win.getSelection()
+      // The passage that holds the focus, else the one the selection is in.
+      const current =
+        blocks.find((block) => block === focused || block.contains(focused)) ??
+        (selection?.anchorNode &&
+        !selection.isCollapsed &&
+        root.contains(selection.anchorNode)
+          ? blockOf(selection.anchorNode)
+          : undefined)
+      // With no passage chosen, the region scrolls.
+      if (!current && focused === keys) return
+      stop()
+      const at = current ? blocks.indexOf(current) : -1
       const next =
         at < 0
           ? blocks[0]
@@ -791,7 +805,7 @@ export function installSurface(
                 )
               )
             ]
-      win.getSelection()?.removeAllRanges()
+      selection?.removeAllRanges()
       focusBlock(next)
       return
     }
@@ -1173,7 +1187,7 @@ export function installSurface(
     style.textContent = options.css
     doc.head.append(style)
   }
-  const keyTarget: EventTarget = options.frame ? win : root
+  const keyTarget: EventTarget = options.frame ? win : (keys ?? root)
   keyTarget.addEventListener("keydown", onKey as EventListener, true)
   doc.addEventListener("selectionchange", onSelectionChange)
   win.addEventListener("pointerdown", onPointerDown, true)

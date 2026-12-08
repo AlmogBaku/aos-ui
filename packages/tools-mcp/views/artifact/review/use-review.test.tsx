@@ -13,6 +13,7 @@ import { useFakeClock } from "../../../../../test/support/fake-clock"
 import { VIEW_LABELS } from "../../locale"
 import type { ViewApp } from "../../view"
 import { CsvTable } from "../csv-table"
+import { Markdown } from "../markdown"
 import { frameEvent } from "./frame"
 import type { SurfaceCommand, SurfaceEvent, SurfaceSelection } from "./surface"
 import {
@@ -639,18 +640,27 @@ describe("a file shown a page or a sheet at a time", () => {
   )
 })
 
-describe("a reviewed table's region", () => {
-  it("keeps its Tab stop and its arrow keys while the layer is on", async () => {
-    const csv = "item,price\nlamp,$40\ndesk,$65"
+describe("a reviewed file's region", () => {
+  const csv = "item,price\nlamp,$40\ndesk,$65"
+  /**
+   * `preview` of `filename` under the layer as `kind`, its region focused
+   * once the layer is on.
+   */
+  async function focused(
+    kind: ReviewKind,
+    text: string,
+    filename: string,
+    preview: ReactNode
+  ) {
     const { app } = fakePage()
     function Reviewing({ children }: { children: ReactNode }) {
       const review = useReview({
         app,
         context: { "aos/agentRunning": false },
-        filename: "spend.csv",
+        filename,
         fileId: FILE_ID,
-        kind: "csv",
-        version: csv,
+        kind,
+        version: text,
         revision: "r1",
         active: true,
         labels: VIEW_LABELS.en.review,
@@ -662,29 +672,96 @@ describe("a reviewed table's region", () => {
         </ReviewProvider>
       )
     }
-    // Every cell is laid out, so the surface's keys have passages to step to.
+    // Every cell and range is laid out, so the surface's keys have passages
+    // to step to and selections to read.
+    const box = [new DOMRect(0, 0, 10, 10)]
     const rects = vi
       .spyOn(Element.prototype, "getClientRects")
-      .mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList)
-    onTestFinished(() => rects.mockRestore())
-    render(
-      <Reviewing>
-        <CsvTable
-          text={csv}
-          label="spend.csv"
-          truncatedLabel={() => ""}
-          style={{ height: 200 }}
-        />
-      </Reviewing>
-    )
-    const region = screen.getByRole("region", { name: "spend.csv" })
+      .mockReturnValue(box as unknown as DOMRectList)
+    Object.defineProperty(Range.prototype, "getClientRects", {
+      configurable: true,
+      value: () => box,
+    })
+    Element.prototype.scrollIntoView = () => {}
+    onTestFinished(() => {
+      rects.mockRestore()
+      delete (Range.prototype as Partial<Range>).getClientRects
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+    const { unmount } = render(<Reviewing>{preview}</Reviewing>)
+    onTestFinished(unmount)
+    const region = screen.getByRole("region", { name: filename })
     await waitFor(() =>
       expect(region).toHaveAccessibleDescription(VIEW_LABELS.en.review.keys)
     )
     region.focus()
+    return region
+  }
+  const focusedTable = () =>
+    focused(
+      "csv",
+      csv,
+      "spend.csv",
+      <CsvTable
+        text={csv}
+        label="spend.csv"
+        truncatedLabel={() => ""}
+        style={{ height: 200 }}
+      />
+    )
+  /** Selects the cell that reads `text`, as a double-click would. */
+  const selectCell = (text: string) => {
+    const range = document.createRange()
+    range.selectNodeContents(
+      screen.getByRole("cell", { name: text }).firstChild!
+    )
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(range)
+  }
+
+  it("scrolls on Up and Down until a cell is chosen, then moves by cell", async () => {
+    const region = await focusedTable()
     for (const key of ["ArrowDown", "ArrowUp"])
       expect(fireEvent.keyDown(region, { key })).toBe(true)
-    expect(region).toHaveFocus()
-    expect(region.tabIndex).toBe(0)
+    selectCell("lamp")
+    expect(fireEvent.keyDown(region, { key: "ArrowDown" })).toBe(false)
+    expect(screen.getByRole("cell", { name: "$40" })).toHaveFocus()
+  })
+
+  it.each([
+    ["Enter", { key: "Enter" }, "textbox", "Comment for the Agent"],
+    ["E", { key: "e", code: "KeyE" }, "toolbar", "Formatting"],
+  ] as const)(
+    "opens on %s on the focused region for the selection",
+    async (_, key, role, name) => {
+      const region = await focusedTable()
+      selectCell("lamp")
+      expect(screen.queryByRole(role, { name })).toBeNull()
+      expect(fireEvent.keyDown(region, key)).toBe(false)
+      expect(await screen.findByRole(role, { name })).toBeInTheDocument()
+    }
+  )
+  it("leaves the keys typed in Markdown's comment box, which its region holds, to the box", async () => {
+    const source = "Renewal keeps a 12% uplift."
+    const region = await focused(
+      "markdown",
+      source,
+      "brief.md",
+      <Markdown
+        source={source}
+        label="brief.md"
+        openLink={vi.fn()}
+        read={vi.fn()}
+        labels={VIEW_LABELS.en.artifact}
+        style={{}}
+      />
+    )
+    expect(fireEvent.keyDown(region, { key: "Enter" })).toBe(false)
+    const box = await screen.findByRole("textbox", {
+      name: "Comment for the Agent",
+    })
+    for (const key of [{ key: "e", code: "KeyE" }, { key: "Enter" }])
+      expect(fireEvent.keyDown(box, key)).toBe(true)
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull()
   })
 })

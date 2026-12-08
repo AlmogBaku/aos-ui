@@ -158,7 +158,8 @@ export function Markdown({
 }) {
   const root = useRef<HTMLDivElement>(null)
   const wrapper = useRef<HTMLDivElement>(null)
-  const review = useSurface(root, wrapper)
+  const region = useRef<HTMLDivElement>(null)
+  const review = useSurface(root, wrapper, region)
   const on = review?.on === true
   const parts = useMemo(
     () => components(openLink, read, labels),
@@ -184,6 +185,7 @@ export function Markdown({
   }, [on, rendered, source, setBlocks])
   return (
     <div
+      ref={region}
       tabIndex={0}
       role="region"
       aria-label={label}

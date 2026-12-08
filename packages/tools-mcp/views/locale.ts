@@ -121,7 +121,7 @@ const REVIEW_EN = {
   allSlides: "All slides",
   closeSlides: "Close all slides",
   onSlide: (count: number) => (count === 1 ? "1 item" : `${count} items`),
-  keys: "Up and Down move by passage. Left and Right select a word; with Shift they extend the selection. Enter comments on the selection, or on the whole passage, and E edits it. Escape clears the selection.",
+  keys: "Left and Right select a word; with Shift they extend the selection. Then Up and Down move by passage. Enter comments on the selection, or on the whole passage, and E edits it. Escape clears the selection.",
   fmt: {
     bar: "Formatting",
     b: "Bold",
@@ -236,7 +236,7 @@ const REVIEW_HE: ReviewLabels = {
   allSlides: "כל השקופיות",
   closeSlides: "סגירת כל השקופיות",
   onSlide: (count) => (count === 1 ? "פריט אחד" : `${count} פריטים`),
-  keys: "למעלה ולמטה עוברים בין קטעים. ימינה ושמאלה בוחרים מילה, ועם Shift מרחיבים את הבחירה. Enter מוסיף הערה על הבחירה או על הקטע כולו, ו-E עורך אותו. Escape מנקה את הבחירה.",
+  keys: "ימינה ושמאלה בוחרים מילה, ועם Shift מרחיבים את הבחירה. אחר כך למעלה ולמטה עוברים בין קטעים. Enter מוסיף הערה על הבחירה או על הקטע כולו, ו-E עורך אותו. Escape מנקה את הבחירה.",
   fmt: {
     bar: "עיצוב",
     b: "מודגש",
