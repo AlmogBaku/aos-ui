@@ -432,14 +432,17 @@ export type ReviewKit = ReturnType<typeof reviewKit>
 /** The view's own kit, made once. */
 export const kit = reviewKit()
 
+/** The formats an edit keeps in a file's frame, an HTML file's or a Word document's. */
+export const FRAME_FORMATS: Format[] = ["b", "i", "href"]
+
 /**
  * The formats an edit keeps in each kind of file that takes edits: a cell
  * keeps none. Code and PDFs take comments alone.
  */
 export const EDIT_FORMATS = {
   markdown: ["b", "i", "c", "href"],
-  html: ["b", "i", "href"],
-  docx: ["b", "i", "href"],
+  html: FRAME_FORMATS,
+  docx: FRAME_FORMATS,
   csv: [],
   sheet: [],
 } satisfies Record<string, Format[]>

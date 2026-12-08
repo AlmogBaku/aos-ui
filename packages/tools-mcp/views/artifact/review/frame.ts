@@ -6,9 +6,9 @@ import {
   commentPlaceSchema,
 } from "../../../../../shared/presentation/comments"
 import {
-  EDIT_FORMATS,
   EDIT_LIMIT,
   FRAME_BLOCKS,
+  FRAME_FORMATS,
   reviewKit,
   type ReviewKit,
 } from "./kit"
@@ -195,7 +195,7 @@ export function frameEvent(
  * HTML file's, or a Word document's, whose edits keep the same formats.
  */
 export const RELAY_SCRIPT = relayScript({
-  formats: EDIT_FORMATS.html,
+  formats: FRAME_FORMATS,
   limit: EDIT_LIMIT,
   frame: true,
   css: FRAME_HIGHLIGHT_CSS,
