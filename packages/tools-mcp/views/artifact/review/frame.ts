@@ -52,7 +52,7 @@ function installRelay(
       (event) => parent.postMessage(event, "*"),
       options
     )
-    parent.postMessage({ type: "aos/ready", deck: "Reveal" in win }, "*")
+    parent.postMessage({ type: "aos/ready" }, "*")
     for (const command of pending.splice(0)) surface.handle(command)
   }
   win.addEventListener("message", (event) => {
@@ -103,7 +103,7 @@ const html = z.string().max(200_000)
  * to. None of it makes a comment.
  */
 const frameEventSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("aos/ready"), deck: z.boolean() }),
+  z.object({ type: z.literal("aos/ready") }),
   z.object({
     type: z.literal("aos/selection"),
     ...z.object(selection).partial().shape,
@@ -116,7 +116,6 @@ const frameEventSchema = z.discriminatedUnion("type", [
       )
       .max(1_000),
     missing: z.array(id).max(1_000),
-    unlaid: z.array(id).max(1_000),
     draft: rect.optional(),
     slides: z.array(rect).max(1_000).optional(),
     width: z.number(),
@@ -144,7 +143,6 @@ const frameEventSchema = z.discriminatedUnion("type", [
     laid: id.optional(),
     before: html,
     after: html,
-    src: z.string().max(64).optional(),
     place,
   }),
   z.object({

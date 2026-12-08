@@ -75,8 +75,6 @@ export type Waiting = {
   /** The send that carried it was refused. */
   notsent?: boolean | undefined
   slide?: number | undefined
-  /** The page's own script drew the edited block again. */
-  redrawn?: boolean | undefined
 }
 
 const waitingSchema = z.object({
@@ -85,7 +83,6 @@ const waitingSchema = z.object({
   item: newCommentItemSchema,
   notsent: z.boolean().optional(),
   slide: z.number().int().optional(),
-  redrawn: z.boolean().optional(),
 })
 
 type StoredThread = Extract<CommentItem, { kind: "comment" | "edit" }>
@@ -113,7 +110,12 @@ export type Thread = {
 }
 
 /** A comment or edit not yet sent. */
-export type Draft = Waiting & { n: number; status: "waiting" | "notsent" }
+export type Draft = Waiting & {
+  n: number
+  status: "waiting" | "notsent"
+  /** The page's own script drew the edited block again. */
+  redrawn: boolean
+}
 
 /** The one line that follows a send while the Agent has it. */
 export type SendState = {

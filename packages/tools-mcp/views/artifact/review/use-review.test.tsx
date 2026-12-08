@@ -344,7 +344,7 @@ describe("a send", () => {
 
   it.each([
     ["refused to open it", { type: "aos/refused", reason: "block" }],
-    ["was replaced by a new page", { type: "aos/ready", deck: false }],
+    ["was replaced by a new page", { type: "aos/ready" }],
   ] as const)(
     "goes at once where the surface %s, so no edit is open",
     async (_case, event) => {
@@ -443,7 +443,6 @@ describe("an edit", () => {
       type: "aos/layout",
       marks: [],
       missing: [],
-      unlaid: [],
       width: 400,
       height: 300,
     }
@@ -614,7 +613,6 @@ describe("a file shown a page or a sheet at a time", () => {
           type: "aos/layout",
           marks: [{ id: "c2", rect: selection.rect }],
           missing: [],
-          unlaid: [],
           width: 400,
           height: 300,
         })

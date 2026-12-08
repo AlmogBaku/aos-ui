@@ -74,7 +74,7 @@ export type SurfaceSelection = {
 
 /** What the surface tells the view. The view trusts none of it to make a comment. */
 export type SurfaceEvent =
-  | { type: "aos/ready"; deck: boolean }
+  | { type: "aos/ready" }
   | ({ type: "aos/selection" } & Partial<SurfaceSelection>)
   | {
       type: "aos/layout"
@@ -84,7 +84,6 @@ export type SurfaceEvent =
         slide?: number | undefined
       }[]
       missing: string[]
-      unlaid: string[]
       draft?: Rect | undefined
       slides?: Rect[] | undefined
       width: number
@@ -107,7 +106,6 @@ export type SurfaceEvent =
       laid?: string | undefined
       before: string
       after: string
-      src?: string | undefined
       /** The edited block's cell, and which of the blocks that read as it did it is. */
       place?: SurfacePlace | undefined
     }
@@ -471,9 +469,6 @@ export function installSurface(
         slide: slideOf(range.startContainer),
       })
     }
-    const unlaid: string[] = []
-    const ids = new Set([...laid.values()].map(({ id }) => id))
-    for (const id of wanted.keys()) if (!ids.has(id)) unlaid.push(id)
     const slides =
       reveal && reveal.isOverview()
         ? reveal
@@ -484,7 +479,6 @@ export function installSurface(
       type: "aos/layout",
       marks: out,
       missing,
-      unlaid,
       draft: draftRange ? toRect(lastBox(draftRange)) : undefined,
       slides,
       width: (container ?? doc.documentElement).clientWidth,
@@ -1100,7 +1094,6 @@ export function installSurface(
       laid: laidId,
       before: ed.before,
       after,
-      src: ed.el.getAttribute("data-src") ?? undefined,
       place: { block: Math.max(0, block), cell: cellOf(ed.el) },
     })
     focusBlock(ed.el)
