@@ -503,21 +503,11 @@ describe("artifact view", () => {
   })
 
   it.each([
-    [
-      "offers its comment layer where its result says the server keeps comments",
-      true,
-    ],
-    [
-      "shows no comment layer and calls no comment tool where it does not",
-      false,
-    ],
+    ["offers its comment layer once the server lists the file's threads", true],
+    ["shows no comment layer where the server has no comment tools", false],
   ])("%s", async (_case, kept) => {
     const { app } = showFile(
-      {
-        filename: "brief.md",
-        fileId: "2ac3018a4fdefe21",
-        ...(kept ? { comments: true as const } : {}),
-      },
+      { filename: "brief.md", fileId: "2ac3018a4fdefe21" },
       "Investment is moving to pilots.",
       {
         toolInfo: {
@@ -526,22 +516,29 @@ describe("artifact view", () => {
         },
       }
     )
-    app.callServerTool.mockResolvedValue({
-      content: [],
-      structuredContent: { items: [] },
-    })
+    if (kept)
+      app.callServerTool.mockResolvedValue({
+        content: [],
+        structuredContent: { items: [] },
+      })
+    else
+      app.callServerTool.mockRejectedValue(
+        new Error("Tool comments_list not found")
+      )
     expect(
       await screen.findByText("Investment is moving to pilots.")
     ).toBeVisible()
+    await waitFor(() =>
+      expect(app.callServerTool.mock.calls.map(([{ name }]) => name)).toEqual([
+        "comments_list",
+      ])
+    )
     await waitFor(() =>
       expect(
         screen.queryByText("Select text to comment or edit") !== null
       ).toBe(kept)
     )
     expect(screen.queryByText("Comments unavailable")).toBeNull()
-    expect(app.callServerTool.mock.calls.map(([{ name }]) => name)).toEqual(
-      kept ? ["comments_list"] : []
-    )
   })
 
   it("reads a declared type before the file name's", async () => {
