@@ -53,20 +53,25 @@ const selection: SurfaceSelection = {
   block: "The renewal keeps a 12% uplift for the tier.",
 }
 
-function mount(app: ViewApp) {
-  return renderHook(() =>
-    useReview({
-      app,
-      context: { "aos/agentRunning": false },
-      filename: "brief.md",
-      fileId: FILE_ID,
-      kind: "markdown",
-      source: "The renewal keeps a 12% uplift for the tier.",
-      revision: "r1",
-      active: true,
-      labels: VIEW_LABELS.en.review,
-      locale: "en",
-    })
+function mount(
+  app: ViewApp,
+  context: Record<string, unknown> = { "aos/agentRunning": false }
+) {
+  return renderHook(
+    (current) =>
+      useReview({
+        app,
+        context: current,
+        filename: "brief.md",
+        fileId: FILE_ID,
+        kind: "markdown",
+        source: "The renewal keeps a 12% uplift for the tier.",
+        revision: "r1",
+        active: true,
+        labels: VIEW_LABELS.en.review,
+        locale: "en",
+      }),
+    { initialProps: context }
   )
 }
 
@@ -156,6 +161,40 @@ describe("a send", () => {
       expect.objectContaining({ notsent: true }),
     ])
   })
+
+  it.each([
+    [
+      "joins the running turn and ends with it where a send steers",
+      true,
+      "working",
+      "ended",
+    ],
+    [
+      "waits for a turn of its own where it does not",
+      false,
+      "queued",
+      "working",
+    ],
+  ])(
+    "made while the Agent works %s",
+    async (_case, steers, whileRunning, afterTurn) => {
+      const { app } = fakePage()
+      const running = {
+        "aos/agentRunning": true,
+        ...(steers ? { "aos/sendSteers": true } : {}),
+      }
+      const { result, rerender } = mount(app, running)
+      await waitFor(() => expect(result.current.on).toBe(true))
+      act(() => result.current.openBox(selection))
+      act(() => result.current.addComment("use the 2026 prices"))
+      await act(() => result.current.sendNow())
+      expect(result.current.send?.state).toBe(whileRunning)
+
+      rerender({ ...running, "aos/agentRunning": false })
+
+      expect(result.current.send?.state).toBe(afterTurn)
+    }
+  )
 
   it("opens no edit on a passage over the edit limit", async () => {
     const { app } = fakePage()

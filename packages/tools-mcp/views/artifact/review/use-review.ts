@@ -193,8 +193,8 @@ const newKey = () => `w${Date.now().toString(36)}${(counter++).toString(36)}`
 
 /**
  * The comment and edit layer of one Artifact, the file whose id is `fileId`,
- * from what the page reports: whether the Agent is working, and each new
- * version. It keeps what waits for the next send with the page, reads and
+ * from what the page reports: whether the Agent is working, whether a send
+ * meanwhile steers its turn, and each new version. It keeps what waits for the next send with the page, reads and
  * writes threads through the comment store's tools, and sends one message per
  * send. It runs only while the view is in the side panel or full screen.
  */
@@ -222,6 +222,7 @@ export function useReview({
   locale: ViewLocale
 }) {
   const agentRunning = context?.["aos/agentRunning"] === true
+  const sendSteers = context?.["aos/sendSteers"] === true
   const on =
     active && kind !== undefined && fileId !== undefined && source !== undefined
 
@@ -769,18 +770,6 @@ export function useReview({
       setUnavailable(true)
     }
   }
-  /** Removes a sent thread no one has answered. */
-  const removeThread = async (thread: Thread) => {
-    if (!tools) return
-    try {
-      await tools.save([{ op: "remove", id: thread.id }])
-      setStored((now) => now.filter((item) => item.id !== thread.id))
-      setOpenCard(undefined)
-      say(thread.item.kind === "edit" ? labels.sentEditRemoved : labels.removed)
-    } catch {
-      setUnavailable(true)
-    }
-  }
 
   const messageItem = (item: CommentItem): MessageItem => {
     if (item.kind === "comment")
@@ -856,12 +845,14 @@ export function useReview({
       setWaiting((now) => now.filter((entry) => !keys.has(entry.key)))
       setStored((now) => [...now, ...saved])
       setNotice(undefined)
-      const queued = agentRunning
+      // A send that steers joins the running turn and ends with it; any other
+      // waits behind it for a turn of its own.
+      const queued = agentRunning && !sendSteers
       setSend({
         ids: items.map(({ id }) => id),
         state: queued ? "queued" : "working",
         revision,
-        ran: false,
+        ran: agentRunning && sendSteers,
       })
       const comments = items.filter((item) => item.kind !== "edit").length
       const changes = items.length - comments
@@ -981,7 +972,6 @@ export function useReview({
     addComment,
     addReply,
     removeWaiting,
-    removeThread,
     resolve,
     sendNow,
   }

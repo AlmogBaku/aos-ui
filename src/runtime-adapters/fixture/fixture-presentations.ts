@@ -51,7 +51,8 @@ function artifactCall(
         ok: true,
         type: "aos.presentation",
         kind: "present_artifact",
-        value: { filename, mimeType, fileId },
+        // The preview's comment tools answer every call's own view.
+        value: { filename, mimeType, fileId, comments: true },
       },
     },
   }

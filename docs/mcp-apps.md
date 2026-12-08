@@ -261,7 +261,9 @@ the workspace itself is served over `http`. A download names the file by a
 `resource_link` and saves it under the link's `name`, without any directory or
 reserved character; another address, or content the view embeds, is refused.
 
-A view also finds `aos/agentRunning`, whether the Agent is working now. It may
+A view also finds `aos/agentRunning`, whether the Agent is working now, and,
+in the guest lane, `aos/sendSteers: true`: a message it sends while the Agent
+works steers the running turn instead of waiting for one of its own. It may
 keep what waits to be sent from it with the host request
 `aos/waiting { items? }`: with `items` the page keeps them in this browser
 under the view's own Agent, Session, and tool call (or Artifact), replacing

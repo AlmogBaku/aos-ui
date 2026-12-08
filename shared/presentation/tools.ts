@@ -95,12 +95,14 @@ export type AosUiToolName = PresentationToolName | "present_artifact"
  * declared type, never its path, since a result reaches guests; and `fileId`,
  * an opaque identity of the path that every call for it shares, so the page
  * knows a re-presented file as the same Artifact. A result recorded before
- * `fileId` existed has none.
+ * `fileId` existed has none. `comments` is there only when the server keeps
+ * comment threads, so the view offers its comment layer only then.
  */
 export const presentArtifactResultSchema = z.object({
   filename: z.string().min(1),
   mimeType: z.string().min(1).optional(),
   fileId: z.string().min(1).optional(),
+  comments: z.literal(true).optional(),
 })
 
 export type PresentArtifactResult = z.infer<typeof presentArtifactResultSchema>

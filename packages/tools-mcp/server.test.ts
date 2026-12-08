@@ -932,15 +932,18 @@ describe("Artifact comments", () => {
     expect(value).toEqual({
       filename: "report.md",
       fileId: artifactFileId(REPORT),
+      comments: true,
     })
   })
 
-  it("ignores answers while no comments are kept", async () => {
+  it("ignores answers, and says nothing of comments, while no comments are kept", async () => {
     const result = await call("present_artifact", {
       path: REPORT,
       answers: [{ id: "unknown-id", resolved: true }],
     })
 
-    expect(fallback(result).heading).toBe("report.md is ready for display.")
+    const { heading, value } = fallback(result)
+    expect(heading).toBe("report.md is ready for display.")
+    expect(value).not.toHaveProperty("comments")
   })
 })

@@ -235,11 +235,6 @@ function ThreadCard({ review, thread }: { review: Review; thread: Thread }) {
   const { item, status } = thread
   const replying =
     review.box?.kind === "reply" && review.box.threadId === thread.id
-  // What no one has answered yet may still be taken back.
-  const unanswered =
-    status !== "resolved" &&
-    thread.replies.length === 0 &&
-    thread.waitingReplies.length === 0
   const label = (item.kind === "edit" ? labels.editCard : labels.card)(
     thread.n,
     labels.status[status]
@@ -270,16 +265,6 @@ function ThreadCard({ review, thread }: { review: Review; thread: Thread }) {
               onClick={() => void review.resolve(thread.id)}
             >
               <Check />
-            </IconButton>
-          ) : null}
-          {unanswered && !review.unavailable ? (
-            <IconButton
-              label={
-                item.kind === "edit" ? labels.removeSentEdit : labels.remove
-              }
-              onClick={() => void review.removeThread(thread)}
-            >
-              <Trash2 />
             </IconButton>
           ) : null}
           <IconButton

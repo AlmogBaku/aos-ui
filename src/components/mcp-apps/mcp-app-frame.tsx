@@ -319,8 +319,11 @@ export default function McpAppFrame({
     ...(filesRevision === undefined
       ? {}
       : { "aos/filesRevision": filesRevision }),
-    // Whether the Agent is working now.
+    // Whether the Agent is working now, and whether a message the view sends
+    // meanwhile steers that turn, as the lane with its own send does, rather
+    // than waiting for its own.
     "aos/agentRunning": agentRunning,
+    ...(sendAppMessage ? { "aos/sendSteers": true } : {}),
     // Inline, the view grows with its content; elsewhere it fills its space.
     ...(size === undefined
       ? {}

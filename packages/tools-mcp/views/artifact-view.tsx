@@ -527,13 +527,14 @@ export function ArtifactView({
   const room = useRoom(root, box, expanded && file.state.status === "ready")
   // The comment and edit layer, for Markdown and HTML in the side panel and
   // full screen; its state lives here, so it carries between the two. It is
-  // on the file its result names, only in a tool call's own view: an
-  // Artifact's view has no call to reach the comment tools through.
+  // on the file its result names, only where the result says the server
+  // keeps comments and only in a tool call's own view: an Artifact's view has
+  // no call to reach the comment tools through.
   const review = useReview({
     app,
     context,
     filename: value.filename,
-    fileId: context?.toolInfo ? value.fileId : undefined,
+    fileId: context?.toolInfo && value.comments ? value.fileId : undefined,
     kind:
       ready?.kind === "html"
         ? "html"
