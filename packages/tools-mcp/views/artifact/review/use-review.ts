@@ -768,24 +768,25 @@ export function useReview({
   }
 
   // An item on another page or sheet is shown once its page or sheet is.
-  const [revealing, setRevealing] = useState<string>()
+  const revealing = useRef<string>(undefined)
   const reveal = (id: string) => {
     setOpenCard(id)
     const item =
       threads.find((thread) => thread.id === id)?.item ??
       drafts.find((draft) => draft.key === id)?.item
     const place = item?.kind === "reply" ? undefined : item?.place
+    revealing.current = undefined
     if (place && !onScreen(place)) {
-      setRevealing(id)
+      revealing.current = id
       showing?.show(place)
     } else command({ type: "aos/reveal", id })
   }
   useEffect(() => {
-    if (!revealing || !layout?.marks.some((mark) => mark.id === revealing))
-      return
-    setRevealing(undefined)
-    command({ type: "aos/reveal", id: revealing })
-  }, [layout, revealing])
+    const id = revealing.current
+    if (!id || !layout?.marks.some((mark) => mark.id === id)) return
+    revealing.current = undefined
+    command({ type: "aos/reveal", id })
+  }, [layout])
 
   const attach = (send: (next: SurfaceCommand) => void) => {
     surface.current = send
