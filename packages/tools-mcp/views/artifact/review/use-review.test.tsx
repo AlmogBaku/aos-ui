@@ -1,12 +1,26 @@
-import { act, renderHook, waitFor } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react"
+import type { ReactNode } from "react"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { useFakeClock } from "../../../../../test/support/fake-clock"
 import { VIEW_LABELS } from "../../locale"
 import type { ViewApp } from "../../view"
+import { CsvTable } from "../csv-table"
 import { frameEvent } from "./frame"
 import type { SurfaceCommand, SurfaceEvent, SurfaceSelection } from "./surface"
-import { AUTO_SEND_MS, useReview, type ReviewKind } from "./use-review"
+import {
+  AUTO_SEND_MS,
+  ReviewProvider,
+  useReview,
+  type ReviewKind,
+} from "./use-review"
 
 const FILE_ID = "2ac3018a4fdefe21"
 
@@ -623,4 +637,54 @@ describe("a file shown a page or a sheet at a time", () => {
       expect(revealed()).toEqual([[{ type: "aos/reveal", id: "c2" }]])
     }
   )
+})
+
+describe("a reviewed table's region", () => {
+  it("keeps its Tab stop and its arrow keys while the layer is on", async () => {
+    const csv = "item,price\nlamp,$40\ndesk,$65"
+    const { app } = fakePage()
+    function Reviewing({ children }: { children: ReactNode }) {
+      const review = useReview({
+        app,
+        context: { "aos/agentRunning": false },
+        filename: "spend.csv",
+        fileId: FILE_ID,
+        kind: "csv",
+        version: csv,
+        revision: "r1",
+        active: true,
+        labels: VIEW_LABELS.en.review,
+        locale: "en",
+      })
+      return (
+        <ReviewProvider value={review.on ? review : undefined}>
+          {children}
+        </ReviewProvider>
+      )
+    }
+    // Every cell is laid out, so the surface's keys have passages to step to.
+    const rects = vi
+      .spyOn(Element.prototype, "getClientRects")
+      .mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList)
+    onTestFinished(() => rects.mockRestore())
+    render(
+      <Reviewing>
+        <CsvTable
+          text={csv}
+          label="spend.csv"
+          truncatedLabel={() => ""}
+          style={{ height: 200 }}
+        />
+      </Reviewing>
+    )
+    const region = screen.getByRole("region", { name: "spend.csv" })
+    await waitFor(() =>
+      expect(region).toHaveAccessibleDescription(VIEW_LABELS.en.review.keys)
+    )
+    region.focus()
+    for (const key of ["ArrowDown", "ArrowUp"])
+      expect(fireEvent.keyDown(region, { key })).toBe(true)
+    expect(region).toHaveFocus()
+    expect(region.tabIndex).toBe(0)
+  })
 })

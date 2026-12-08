@@ -195,13 +195,12 @@ function TextPreview({
       )
     case "code":
       return (
-        <Reviewed>
+        <Reviewed label={filename} style={size} className="bg-muted">
           <Code
             code={preview.text}
             language={preview.language}
-            label={filename}
             read={app.readServerResource}
-            style={size}
+            region={false}
           />
         </Reviewed>
       )

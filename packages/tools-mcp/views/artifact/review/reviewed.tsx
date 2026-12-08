@@ -1,4 +1,10 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from "react"
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react"
 
 import { cn } from "../../ui/cn"
 import { editFormats } from "./edits"
@@ -50,13 +56,19 @@ export function useSurface(
 }
 
 /**
- * `children` under the review surface while the layer is on, with the layer
- * drawn over them and its markers in a margin at their inline end.
+ * `children` in a region named `label` that scrolls and takes focus, as
+ * Markdown's does, with the review surface inside it while the layer is on:
+ * the region keeps its Tab stop and its arrow keys, and the layer is drawn
+ * over the children with its markers in a margin at their inline end.
  */
 export function Reviewed({
+  label,
+  style,
   className,
   children,
 }: {
+  label: string
+  style?: CSSProperties | undefined
   className?: string
   children: ReactNode
 }) {
@@ -66,14 +78,24 @@ export function Reviewed({
   const on = review?.on === true
   return (
     <div
-      ref={wrapper}
-      data-review-root=""
-      className={cn(className, on && "relative pe-10")}
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+      aria-description={on ? review?.labels.keys : undefined}
+      style={style}
+      className={cn(
+        "overflow-auto rounded-md outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        className
+      )}
     >
-      <div ref={root} className="h-full">
-        {children}
+      <div
+        ref={wrapper}
+        data-review-root=""
+        className={on ? "relative pe-10" : undefined}
+      >
+        <div ref={root}>{children}</div>
+        {on && review ? <ReviewOverlay review={review} /> : null}
       </div>
-      {on && review ? <ReviewOverlay review={review} /> : null}
     </div>
   )
 }

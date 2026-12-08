@@ -33,13 +33,7 @@ export function DataTable({
     return at === undefined ? { "data-review-skip": "" } : { "data-cell": at }
   }
   return (
-    <div
-      tabIndex={0}
-      role="region"
-      aria-label={label}
-      style={style}
-      className="overflow-auto rounded-md border outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    >
+    <Reviewed label={label} style={style} className="border">
       <table className="w-full border-collapse text-xs tabular-nums">
         {header ? (
           <thead className="sticky top-0 z-10 bg-muted">
@@ -90,7 +84,7 @@ export function DataTable({
       {note ? (
         <p className="m-0 border-t p-3 text-xs text-muted-foreground">{note}</p>
       ) : null}
-    </div>
+    </Reviewed>
   )
 }
 
@@ -126,5 +120,5 @@ export function CsvTable({
       />
     )
   }, [text, label, truncatedLabel, height])
-  return <Reviewed>{table}</Reviewed>
+  return table
 }

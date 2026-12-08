@@ -6,7 +6,6 @@ import { Tabs } from "../ui/tabs"
 import type { ViewApp } from "../view"
 import { DataTable } from "./csv-table"
 import { cellBlock } from "./review/edits"
-import { Reviewed } from "./review/reviewed"
 import { useReviewContext } from "./review/use-review"
 import type { Room } from "./room"
 import { readSheets } from "./sheet-worker"
@@ -160,7 +159,7 @@ export function SheetPreview({
   if (state.status === "loading") return <Status>{labels.loading}</Status>
   if (state.status === "failed") return <Status>{labels.noPreview}</Status>
   if (!sheet) return <Status>{labels.sheetEmpty}</Status>
-  if (one) return <Reviewed>{grid}</Reviewed>
+  if (one) return grid
   return (
     <div className="flex flex-col gap-2" style={{ height: room.height }}>
       <Tabs
@@ -173,7 +172,7 @@ export function SheetPreview({
         onSelect={(name) => setSelected(Number(name))}
         className="min-h-0 flex-1"
       >
-        <Reviewed className="h-full">{grid}</Reviewed>
+        {grid}
       </Tabs>
     </div>
   )
