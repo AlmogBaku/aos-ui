@@ -41,6 +41,13 @@ import { Code } from "./artifact/code"
 import { CopyButton } from "./artifact/copy-button"
 import { CsvTable } from "./artifact/csv-table"
 import { DocxPreview } from "./artifact/docx-preview"
+import { ReviewStatus, ReviewToolbar } from "./artifact/review/layer"
+import { Reviewed } from "./artifact/review/reviewed"
+import {
+  ReviewProvider,
+  useReview,
+  type ReviewKind,
+} from "./artifact/review/use-review"
 import { HtmlPreview } from "./artifact/html-preview"
 import { Markdown } from "./artifact/markdown"
 import { MediaPlayer } from "./artifact/media-player"
@@ -188,13 +195,14 @@ function TextPreview({
       )
     case "code":
       return (
-        <Code
-          code={preview.text}
-          language={preview.language}
-          label={filename}
-          read={app.readServerResource}
-          style={size}
-        />
+        <Reviewed label={filename} style={size} className="bg-muted">
+          <Code
+            code={preview.text}
+            language={preview.language}
+            read={app.readServerResource}
+            region={false}
+          />
+        </Reviewed>
       )
     case "plain":
       return (
@@ -295,6 +303,23 @@ function Preview({
     case "none":
       return <Status>{labels.noPreview}</Status>
   }
+}
+
+/** How the comment and edit layer reviews a preview, if it does. */
+function reviewKind(preview: FilePreview | undefined): ReviewKind | undefined {
+  switch (preview?.kind) {
+    case "html":
+    case "pdf":
+    case "sheet":
+      return preview.kind
+    case "document":
+      return "docx"
+    case "text":
+      return preview.format === "json" || preview.format === "plain"
+        ? undefined
+        : preview.format
+  }
+  return undefined
 }
 
 /** Each kind's icon on the file's card. */
@@ -484,6 +509,7 @@ const OPENS_IN_TAB: ReadonlySet<FileKind> = new Set([
 export function ArtifactView({
   value,
   labels,
+  locale,
   app,
   context,
   previewLimits = PREVIEW_LIMITS,
@@ -522,6 +548,28 @@ export function ArtifactView({
   const box = useRef<HTMLDivElement>(null)
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
   const room = useRoom(root, box, expanded && file.state.status === "ready")
+  // The comment and edit layer, for every file it reviews in the side panel
+  // and full screen; its state lives here, so it carries between the two. It
+  // is on the file its result names, only where the result says the server
+  // keeps comments and only in a tool call's own view: an Artifact's view has
+  // no call to reach the comment tools through.
+  const review = useReview({
+    app,
+    context,
+    filename: value.filename,
+    fileId: context?.toolInfo && value.comments ? value.fileId : undefined,
+    kind: reviewKind(ready),
+    version:
+      ready?.kind === "html" || ready?.kind === "text"
+        ? ready.text
+        : ready && "blob" in ready
+          ? ready.blob
+          : undefined,
+    revision,
+    active: expanded,
+    labels: labels.review,
+    locale,
+  })
   const offered = context?.availableDisplayModes
   const offersPip = offered?.includes("pip") === true
   const openPip = offersPip
@@ -665,6 +713,7 @@ export function ArtifactView({
     <div ref={root} className="flex h-dvh flex-col gap-3 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <div ref={setToolbar} className="flex items-center empty:hidden" />
+        {review.on ? <ReviewToolbar review={review} /> : null}
         <div className="ms-auto flex items-center gap-1">
           {/* HTML carries its Copy over its source. */}
           {ready?.kind === "text" ? (
@@ -692,6 +741,7 @@ export function ArtifactView({
           ) : null}
         </div>
       </div>
+      {review.on ? <ReviewStatus review={review} /> : null}
       {media ? (
         mediaBody
       ) : ready === undefined ? (
@@ -704,15 +754,17 @@ export function ArtifactView({
         <div ref={box}>
           <ToolbarSlot value={toolbar}>
             <Compact value={compact}>
-              <Preview
-                preview={ready}
-                filename={value.filename}
-                fileId={value.fileId}
-                labels={artifact}
-                app={app}
-                room={room}
-                sheetLimits={sheetLimits}
-              />
+              <ReviewProvider value={review.on ? review : undefined}>
+                <Preview
+                  preview={ready}
+                  filename={value.filename}
+                  fileId={value.fileId}
+                  labels={artifact}
+                  app={app}
+                  room={room}
+                  sheetLimits={sheetLimits}
+                />
+              </ReviewProvider>
             </Compact>
           </ToolbarSlot>
         </div>

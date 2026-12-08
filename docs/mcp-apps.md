@@ -188,13 +188,14 @@ grants images and media `data:` only, `blob:` images stay blank.
 The `artifact` view draws a Word `.docx` the same way, in a Word frame
 sandboxed with `allow-scripts` alone, under a stricter policy that names no
 host: its scripts must carry a nonce the view draws fresh for each frame, so
-only the frame's own three run (the zoom script, the link stand-ins, and the
-docx-preview renderer, read from the server's `ui://aos-ui/office/` folder),
-and neither an inline handler, a `javascript:` link, nor any script a document
+only the frame's own run (the zoom script, the link stand-ins, the
+docx-preview renderer, read from the server's `ui://aos-ui/office/` folder,
+and, where the file takes comments, the comment layer's relay, which reports
+selections to the view and takes its commands alone), and neither an inline handler, a `javascript:` link, nor any script a document
 carries does. Styles stay inline, and pictures and fonts arrive as `data:`
 addresses; `connect-src` and `frame-src` are `'none'`. The renderer never
 draws a document's embedded HTML part. The view posts the file's bytes into
-the frame once, as it first loads, and `https:` link clicks are relayed as
+the frame once each time it loads, and `https:` link clicks are relayed as
 Agent HTML's are. Any other link but one to a place in the document does
 nothing, so the frame never leaves the document for a page its policy refuses.
 
@@ -260,6 +261,18 @@ token it carries, and use a fresh one. An own file opens over `http` too when
 the workspace itself is served over `http`. A download names the file by a
 `resource_link` and saves it under the link's `name`, without any directory or
 reserved character; another address, or content the view embeds, is refused.
+
+A view also finds `aos/agentRunning`, whether the Agent is working now, and,
+on the guest listener, `aos/sendSteers: true`: a message it sends while the Agent
+works steers the running turn instead of waiting for one of its own. It may
+keep what waits to be sent from it with the host request
+`aos/waiting { items? }`: with `items` the page keeps them in this browser
+under the view's Agent, Session, and the file its call's own result shows,
+replacing what was there, and an empty list forgets them; without, it answers
+what it kept. A view of the same file in the same Session, from a newer card,
+gets them back; another file or Session gets nothing, and a view whose result
+shows no file keeps its own entry by its tool call or Artifact. The page reads
+the file id from the result itself and never takes one from the view.
 
 ## Limits
 

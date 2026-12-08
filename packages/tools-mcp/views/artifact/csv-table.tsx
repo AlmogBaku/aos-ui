@@ -1,54 +1,21 @@
 import { useMemo, type CSSProperties } from "react"
 
-/** The most rows a CSV preview lays out; Download carries the rest. */
-const MAX_ROWS = 500
-
-/**
- * RFC 4180 rows: quoted fields may hold commas, line breaks, and doubled
- * quotes. Reading stops one row past `maxRows`, which marks it truncated.
- */
-export function parseCsv(input: string, maxRows = MAX_ROWS) {
-  const rows: string[][] = []
-  let row: string[] = []
-  let field = ""
-  let quoted = false
-  const finishRow = () => {
-    row.push(field)
-    rows.push(row)
-    row = []
-    field = ""
-  }
-  for (let index = 0; index < input.length && rows.length <= maxRows; index++) {
-    const character = input[index]!
-    if (quoted) {
-      if (character !== '"') field += character
-      else if (input[index + 1] === '"') {
-        field += '"'
-        index += 1
-      } else quoted = false
-    } else if (character === '"' && field.length === 0) quoted = true
-    else if (character === ",") {
-      row.push(field)
-      field = ""
-    } else if (character === "\n" || character === "\r") {
-      if (character === "\r" && input[index + 1] === "\n") index += 1
-      finishRow()
-    } else field += character
-  }
-  if (rows.length <= maxRows && (field.length > 0 || row.length > 0))
-    finishRow()
-  return { rows: rows.slice(0, maxRows), truncated: rows.length > maxRows }
-}
+import { csvAddress, MAX_ROWS, parseCsv } from "./csv"
+import { Reviewed } from "./review/reviewed"
 
 /**
  * Rows of text as a table in a box of its own that scrolls, under a sticky
  * row naming the columns. With `rowHeaders`, each row leads with its own name,
  * which stays in view as the table scrolls sideways. `note` follows the table.
+ * `address` names each cell of the file, by its row (or the header) and
+ * column, for the review layer; a header cell it names no address for, and
+ * each row's own name, only name the cells, so the layer skips them.
  */
 export function DataTable({
   header,
   rows,
   rowHeaders,
+  address,
   label,
   note,
   style,
@@ -56,18 +23,17 @@ export function DataTable({
   header: readonly string[] | undefined
   rows: readonly (readonly string[])[]
   rowHeaders?: readonly string[]
+  address?: (row: number | "header", column: number) => string | undefined
   label: string
   note?: string | undefined
   style: CSSProperties
 }) {
+  const named = (row: number | "header", column: number) => {
+    const at = address?.(row, column)
+    return at === undefined ? { "data-review-skip": "" } : { "data-cell": at }
+  }
   return (
-    <div
-      tabIndex={0}
-      role="region"
-      aria-label={label}
-      style={style}
-      className="overflow-auto rounded-md border outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    >
+    <Reviewed label={label} style={style} className="border">
       <table className="w-full border-collapse text-xs tabular-nums">
         {header ? (
           <thead className="sticky top-0 z-10 bg-muted">
@@ -80,6 +46,7 @@ export function DataTable({
                   key={index}
                   scope="col"
                   dir="auto"
+                  {...named("header", index)}
                   className="border-b px-3 py-2 text-start font-medium"
                 >
                   {cell}
@@ -94,6 +61,7 @@ export function DataTable({
               {rowHeaders ? (
                 <th
                   scope="row"
+                  data-review-skip=""
                   className="sticky start-0 bg-muted px-3 py-2 text-end font-medium text-muted-foreground"
                 >
                   {rowHeaders[rowIndex]}
@@ -103,6 +71,7 @@ export function DataTable({
                 <td
                   key={cellIndex}
                   dir="auto"
+                  {...named(rowIndex, cellIndex)}
                   className="px-3 py-2 text-start align-top whitespace-pre-wrap"
                 >
                   {cell}
@@ -115,11 +84,14 @@ export function DataTable({
       {note ? (
         <p className="m-0 border-t p-3 text-xs text-muted-foreground">{note}</p>
       ) : null}
-    </div>
+    </Reviewed>
   )
 }
 
-/** A CSV file as a table whose first row names the columns. */
+/**
+ * A CSV file as a table whose first row names the columns, and in the side
+ * panel and full screen the review surface, whose cells take an edit.
+ */
 export function CsvTable({
   text,
   label,
@@ -131,15 +103,22 @@ export function CsvTable({
   truncatedLabel: (rows: number) => string
   style: CSSProperties
 }) {
-  const { rows, truncated } = useMemo(() => parseCsv(text), [text])
-  const [header, ...body] = rows
-  return (
-    <DataTable
-      header={header}
-      rows={body}
-      label={label}
-      note={truncated ? truncatedLabel(MAX_ROWS) : undefined}
-      style={style}
-    />
-  )
+  const { height } = style
+  // One table per version, which React never reconciles under the edits the
+  // layer lays over its cells.
+  const table = useMemo(() => {
+    const { rows, truncated } = parseCsv(text)
+    const [header, ...body] = rows
+    return (
+      <DataTable
+        header={header}
+        rows={body}
+        address={csvAddress}
+        label={label}
+        note={truncated ? truncatedLabel(MAX_ROWS) : undefined}
+        style={{ height }}
+      />
+    )
+  }, [text, label, truncatedLabel, height])
+  return table
 }

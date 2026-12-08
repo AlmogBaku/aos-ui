@@ -14,6 +14,7 @@ import {
 
 import { ARTIFACT_VIEW_HOST_META } from "../../shared/presentation/views"
 import { useFakeClock } from "../../test/support/fake-clock"
+import { commentStore, openCommentDatabase } from "./comments/store"
 import {
   fileReadSettings,
   learnTailnetOrigin,
@@ -105,7 +106,7 @@ describe("tools/list", () => {
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(true)
       expect(tool.inputSchema.type, tool.name).toBe("object")
-      expect(tool.description!.length, tool.name).toBeLessThan(1000)
+      expect(tool.description!.length, tool.name).toBeLessThan(1200)
     }
     const byName = new Map(tools.map((tool) => [tool.name, tool]))
     expect(byName.get("render_chart")!.description).toMatch(/Mermaid/u)
@@ -851,5 +852,100 @@ describe("present_artifact", () => {
     ],
   ])("rejects %s", async (_case, args, issue) => {
     expect(errorText(await call("present_artifact", args))).toMatch(issue)
+  })
+})
+
+describe("Artifact comments", () => {
+  const REPORT = "/workspace/out/report.md"
+  const NOTES = "/workspace/out/notes.md"
+
+  /** A client of a server that keeps comments in `store`. */
+  async function commenting(
+    store = commentStore(openCommentDatabase(":memory:"))
+  ) {
+    const commenter = new Client({ name: "tools-mcp-test", version: "0.0.0" })
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair()
+    await toolsServerFactory({ views }, { comments: store })().connect(
+      serverTransport
+    )
+    await commenter.connect(clientTransport)
+    onTestFinished(() => commenter.close())
+    return commenter
+  }
+
+  /** A person's comment on `path`. */
+  function commentOn(store: ReturnType<typeof commentStore>, path: string) {
+    const saved = store.save(artifactFileId(path), [
+      {
+        op: "add",
+        item: { kind: "comment", quote: "Revenue grew 12%", text: "Source?" },
+      },
+    ])
+    if ("refused" in saved) throw new Error(saved.refused)
+    return saved.items[0]!.id
+  }
+
+  it("offers the comment tools to the view alone", async () => {
+    const { tools } = await (await commenting()).listTools()
+
+    const byName = new Map(tools.map((tool) => [tool.name, tool]))
+    for (const name of ["comments_list", "comments_save"])
+      expect(byName.get(name)?._meta?.ui, name).toEqual({
+        visibility: ["app"],
+      })
+  })
+
+  it("writes an Agent's answers to the call's own file alone, naming another file's id as it names an unknown one", async () => {
+    const store = commentStore(openCommentDatabase(":memory:"))
+    const onReport = commentOn(store, REPORT)
+    // The second on its file, so its id is not one the report has.
+    commentOn(store, NOTES)
+    const onNotes = commentOn(store, NOTES)
+    const notesBefore = store.list(artifactFileId(NOTES))
+
+    const result = await (
+      await commenting(store)
+    ).callTool({
+      name: "present_artifact",
+      arguments: {
+        path: REPORT,
+        answers: [
+          { id: onReport, reply: "From the Q3 ledger.", resolved: true },
+          { id: onNotes, reply: "Not this file.", resolved: true },
+          { id: "unknown-id", reply: "No such comment." },
+        ],
+      },
+    })
+
+    const [comment, answer] = store.list(artifactFileId(REPORT))
+    expect(comment).toMatchObject({ id: onReport, resolvedBy: "agent" })
+    expect(answer).toMatchObject({
+      kind: "reply",
+      parentId: onReport,
+      author: "agent",
+      text: "From the Q3 ledger.",
+    })
+    expect(store.list(artifactFileId(NOTES))).toEqual(notesBefore)
+    const { heading, value } = fallback(result)
+    expect(heading).toBe(
+      `report.md is ready for display.\n\nunknown comment id ${onNotes}\nunknown comment id unknown-id`
+    )
+    expect(value).toEqual({
+      filename: "report.md",
+      fileId: artifactFileId(REPORT),
+      comments: true,
+    })
+  })
+
+  it("ignores answers, and says nothing of comments, while no comments are kept", async () => {
+    const result = await call("present_artifact", {
+      path: REPORT,
+      answers: [{ id: "unknown-id", resolved: true }],
+    })
+
+    const { heading, value } = fallback(result)
+    expect(heading).toBe("report.md is ready for display.")
+    expect(value).not.toHaveProperty("comments")
   })
 })

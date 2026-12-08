@@ -141,8 +141,9 @@ export const FIXTURE_MCP_APP_FILES_PATH = "/fixture/mcp-app-files"
  * image, a PNG, an HTML file whose visible effect confirms that its
  * scripts run and its fetch is refused, a tone, colour bars, a two-sheet
  * workbook, and a Word document carrying a script link and an embedded HTML
- * part its frame must refuse, which the preview's artifact tool calls show;
- * and the Markdown,
+ * part its frame must refuse, and a slide deck that runs reveal.js (MIT, its
+ * script and base styles inlined with its license header, and no theme),
+ * which the preview's artifact tool calls show; and the Markdown,
  * CSV, JSON, code, and HTML files its published attachments carry.
  */
 export const FIXTURE_MCP_APP_FILES = {
@@ -158,6 +159,7 @@ export const FIXTURE_MCP_APP_FILES = {
   page: "market-summary.html",
   sheet: "crm-pipeline.xlsx",
   document: "sales-proposal.docx",
+  deck: "lumen-q1-plan.html",
 } as const
 
 /**
@@ -189,6 +191,7 @@ export const FIXTURE_MCP_APP_FILE_IDS: ReadonlyMap<string, string> = new Map(
       ["page", "19ca46590f90e9d6"],
       ["sheet", "dffccb69c3bffd1c"],
       ["document", "9b419a596a79c8d0"],
+      ["deck", "ed885df4659f4802"],
     ] as const satisfies ReadonlyArray<
       readonly [keyof typeof FIXTURE_MCP_APP_FILES, string]
     >

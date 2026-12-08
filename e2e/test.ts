@@ -2,6 +2,7 @@ import {
   expect,
   test as base,
   type ConsoleMessage,
+  type FrameLocator,
   type Locator,
   type Page,
 } from "@playwright/test"
@@ -64,4 +65,4 @@ export const test = base.extend<BrowserErrorGuard>({
 })
 
 export { expect }
-export type { Locator, Page }
+export type { FrameLocator, Locator, Page }

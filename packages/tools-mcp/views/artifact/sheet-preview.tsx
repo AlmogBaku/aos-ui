@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import type { ViewLabels } from "../locale"
 import { Status } from "../ui/status"
 import { Tabs } from "../ui/tabs"
 import type { ViewApp } from "../view"
 import { DataTable } from "./csv-table"
+import { cellBlock } from "./review/edits"
+import { useReviewContext } from "./review/use-review"
 import type { Room } from "./room"
 import { readSheets } from "./sheet-worker"
 import type { Sheet, SheetLimits, Workbook } from "./sheet-workbook"
@@ -15,6 +17,13 @@ type Read =
   | { status: "loading" }
   | { status: "failed" }
   | { status: "ready"; workbook: Workbook }
+
+/**
+ * A cell's address as the grid shows it, by its row and column in `sheet`:
+ * its column's letters, then its row's number.
+ */
+const sheetCell = (sheet: Sheet, row: number, column: number) =>
+  `${sheet.columns[column]}${sheet.rows[row]!.number}`
 
 /** One sheet as Excel lays it out: column letters across, row numbers down. */
 function SheetGrid({
@@ -44,6 +53,10 @@ function SheetGrid({
       header={sheet.columns}
       rows={sheet.rows.map(({ cells }) => cells)}
       rowHeaders={sheet.rows.map(({ number }) => String(number))}
+      // The column letters and row numbers name no cell of their own.
+      address={(row, column) =>
+        row === "header" ? undefined : sheetCell(sheet, row, column)
+      }
       label={label}
       note={
         sheet.truncated
@@ -59,7 +72,10 @@ function SheetGrid({
  * A spreadsheet, read by the sheet worker up to `limits`, as a grid of the
  * sheet it was saved on; with more than one sheet, a row of tabs above it,
  * which scrolls sideways when the sheets outnumber its width, switches between
- * them. A workbook that cannot be read shows no preview.
+ * them. A workbook that cannot be read shows no preview. In the side panel
+ * and full screen the grid is the review surface, whose cells take an edit:
+ * it tells the layer which sheet shows, turns to another's item, and reports
+ * every sheet's cells for each version.
  */
 export function SheetPreview({
   blob,
@@ -78,6 +94,37 @@ export function SheetPreview({
 }) {
   const [state, setState] = useState<Read>({ status: "loading" })
   const [selected, setSelected] = useState<number>()
+  const review = useReviewContext()
+  const workbook = state.status === "ready" ? state.workbook : undefined
+  const shownSheet = workbook?.sheets[selected ?? workbook.active]?.name
+  const setShowing = review?.setShowing
+  const setBlocks = review?.setBlocks
+  useEffect(() => {
+    if (!workbook || !setShowing) return
+    setShowing({
+      sheet: shownSheet,
+      show: ({ sheet }) => {
+        const at = workbook.sheets.findIndex(({ name }) => name === sheet)
+        if (at >= 0) setSelected(at)
+      },
+    })
+    return () => setShowing(undefined)
+  }, [workbook, shownSheet, setShowing])
+  useEffect(() => {
+    if (workbook)
+      setBlocks?.(
+        blob,
+        workbook.sheets.flatMap((sheet) =>
+          sheet.rows.flatMap(({ cells }, row) =>
+            cells.flatMap((value, column) =>
+              value
+                ? [cellBlock(value, sheetCell(sheet, row, column), sheet.name)]
+                : []
+            )
+          )
+        )
+      )
+  }, [blob, workbook, setBlocks])
   useEffect(() => {
     const controller = new AbortController()
     readSheets(read, blob, limits, controller.signal).then(
@@ -89,38 +136,43 @@ export function SheetPreview({
     return () => controller.abort()
   }, [blob, limits, read])
 
+  const index = workbook ? (selected ?? workbook.active) : 0
+  const sheet = workbook?.sheets[index]
+  const one = workbook?.sheets.length === 1
+  // One grid per sheet, which React never reconciles under the edits the
+  // layer lays over its cells.
+  const grid = useMemo(
+    () =>
+      sheet && (
+        <SheetGrid
+          key={index}
+          sheet={sheet}
+          label={one ? filename : `${filename}: ${sheet.name}`}
+          labels={labels}
+          limits={limits}
+          height={one ? room.height : "100%"}
+        />
+      ),
+    [sheet, index, one, filename, labels, limits, room.height]
+  )
+
   if (state.status === "loading") return <Status>{labels.loading}</Status>
   if (state.status === "failed") return <Status>{labels.noPreview}</Status>
-  const { sheets, active } = state.workbook
-  const index = selected ?? active
-  const sheet = sheets[index]
   if (!sheet) return <Status>{labels.sheetEmpty}</Status>
-  if (sheets.length === 1)
-    return (
-      <SheetGrid
-        sheet={sheet}
-        label={filename}
-        labels={labels}
-        limits={limits}
-        height={room.height}
-      />
-    )
+  if (one) return grid
   return (
     <div className="flex flex-col gap-2" style={{ height: room.height }}>
       <Tabs
         label={labels.sheets}
-        tabs={sheets.map(({ name }, at) => ({ name: String(at), label: name }))}
+        tabs={state.workbook.sheets.map(({ name }, at) => ({
+          name: String(at),
+          label: name,
+        }))}
         selected={String(index)}
         onSelect={(name) => setSelected(Number(name))}
         className="min-h-0 flex-1"
       >
-        <SheetGrid
-          sheet={sheet}
-          label={`${filename}: ${sheet.name}`}
-          labels={labels}
-          limits={limits}
-          height="100%"
-        />
+        {grid}
       </Tabs>
     </div>
   )

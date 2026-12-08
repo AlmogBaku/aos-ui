@@ -219,6 +219,7 @@ function HostedMcpApp({
           target={target}
           adapter={adapter}
           origins={host.origins}
+          sendAppMessage={host.sendAppMessage}
           title={viewTitle(labels, { file, toolName, target })}
           detail={file?.mimeType}
           filesRevision={revision}
@@ -385,6 +386,7 @@ function PipPanel({
             target={pip.target}
             adapter={adapter}
             origins={host.origins}
+            sendAppMessage={host.sendAppMessage}
             title={title}
             detail={pip.file?.mimeType}
             filesRevision={fileRevision(host, pip.file, pip.target)}

@@ -20,6 +20,7 @@ import {
   type ToolsServerOptions,
   type ViewFiles,
 } from "./server"
+import { commentSettings } from "./comments/tools"
 import { fileReadSettings, learnTailnetOrigin } from "./file-reads"
 import { artifactStableOrigin } from "./stable-origin"
 
@@ -132,14 +133,17 @@ if (import.meta.main) {
       values.stdio === true
     )
     const fileReads = fileReadSettings(process.env)
+    const { comments, note: commentsNote } = commentSettings(process.env)
     const tailnet = learnTailnetOrigin(fileReads.options.upstreams ?? new Map())
     options = {
       artifactStableOrigin: origin,
       fileReads: { ...fileReads.options, ...(tailnet ? { tailnet } : {}) },
+      ...(comments ? { comments } : {}),
     }
     // On stderr, since stdout carries the protocol under --stdio.
     console.warn(note)
     console.warn(fileReads.note)
+    console.warn(commentsNote)
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(2)

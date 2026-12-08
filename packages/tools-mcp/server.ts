@@ -13,6 +13,7 @@ import {
 } from "@modelcontextprotocol/server"
 import { z } from "zod"
 
+import { commentAnswersSchema } from "../../shared/presentation/comments"
 import {
   presentationToolDefinitions,
   type AosUiToolName,
@@ -37,6 +38,8 @@ import {
   type FileReadOptions,
   type FileReader,
 } from "./file-reads"
+import type { CommentStore } from "./comments/store"
+import { registerCommentTools } from "./comments/tools"
 
 /** Each presentation view's built, self-contained HTML document. */
 export type PresentationViewDocuments = Record<PresentationViewName, string>
@@ -70,6 +73,11 @@ export type ToolsServerOptions = {
   artifactStableOrigin?: ArtifactStableOrigin
   /** Where the artifact view's file reads are answered; by default, nowhere. */
   fileReads?: FileReadOptions
+  /**
+   * Where Artifact comment threads are kept; by default nowhere, so the
+   * comment tools are not offered and `present_artifact` ignores `answers`.
+   */
+  comments?: CommentStore
 }
 
 const SAFE_OUTPUT =
@@ -78,7 +86,7 @@ const SAFE_OUTPUT =
 // The first sentence fits 60 characters: a harness that defers MCP tools behind
 // tool search, as Hermes does, lists each by its first sentence clipped there.
 const PRESENT_ARTIFACT_DESCRIPTION =
-  "Shows a file to the user; use it instead of a MEDIA: line. The file appears as an Artifact: a card in the conversation that previews it, and a row in the Session's Artifacts list where the user can open it full screen and download it. It previews documents, Markdown, code, PDFs, spreadsheets, Word documents, images and screenshots, HTML pages and slide decks, audio, and video. Use it whenever a file you created, changed, or found is part of your answer, as its output, subject, or source, rather than a MEDIA: line, a Markdown image, or a bare path. Call it again after each change to the file: one path is one Artifact, so each call refreshes the same card and row in place instead of adding another. Keep the title the same on every call or omit it, and never copy or rename a file to mark a version. Do not use it for files you only read or checked along the way. It returns the file's display name and an id, never its contents, so it cannot be used to read a file."
+  "Shows a file to the user; use it instead of a MEDIA: line. The file appears as an Artifact: a card in the conversation that previews it, and a row in the Session's Artifacts list where the user can open it full screen and download it. It previews documents, Markdown, code, PDFs, spreadsheets, Word documents, images and screenshots, HTML pages and slide decks, audio, and video. Use it whenever a file you created, changed, or found is part of your answer, as its output, subject, or source, rather than a MEDIA: line, a Markdown image, or a bare path. Call it again after each change to the file: one path is one Artifact, so each call refreshes the same card and row in place instead of adding another. Keep the title the same on every call or omit it, and never copy or rename a file to mark a version. Do not use it for files you only read or checked along the way. It returns the file's display name and an id, never its contents, so it cannot be used to read a file. A message of comments and edits on a file asks you to change the file: apply each edit exactly, then show the file again with present_artifact. In that same call, answer each comment through answers."
 
 const MIME_TYPE =
   /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/u
@@ -116,6 +124,11 @@ const presentArtifactSchema = z.strictObject({
     .describe(
       "Optional MIME type, only when the file's extension does not reveal its type, e.g. text/markdown for a file named NOTES."
     ),
+  answers: commentAnswersSchema
+    .optional()
+    .describe(
+      "Optional answers to the comments and edits on this file, each by the id its message gave: a reply to post, resolved: true once it is done, or both."
+    ),
 })
 
 /**
@@ -132,18 +145,20 @@ function displayFilename(path: string, title: string | undefined) {
 
 /**
  * A tool's result: its value as structured content, and again as the JSON the
- * text ends with, for a harness that forwards only text.
+ * text ends with, for a harness that forwards only text, after any `notes`.
  */
 function presentationResult(
   kind: AosUiToolName,
   heading: string,
-  value: object
+  value: object,
+  notes: readonly string[] = []
 ): CallToolResult {
+  const noted = notes.length > 0 ? `\n\n${notes.join("\n")}` : ""
   return {
     content: [
       {
         type: "text",
-        text: `${heading} is ready for display.\n\nStructured fallback:\n${JSON.stringify(value)}`,
+        text: `${heading} is ready for display.${noted}\n\nStructured fallback:\n${JSON.stringify(value)}`,
       },
     ],
     structuredContent: { ok: true, type: "aos.presentation", kind, value },
@@ -246,18 +261,23 @@ function registerFiles(
  */
 export function toolsServerFactory(
   files: ToolsServerFiles,
-  { artifactStableOrigin, fileReads = { origins: [] } }: ToolsServerOptions = {}
+  {
+    artifactStableOrigin,
+    fileReads = { origins: [] },
+    comments,
+  }: ToolsServerOptions = {}
 ): () => McpServer {
   // One reader for every server made, so its bound on reads holds across them.
   const readFile = fileReader(fileReads)
   if (artifactStableOrigin === undefined)
-    return () => createToolsServer(files, undefined, readFile)
+    return () => createToolsServer(files, undefined, readFile, comments)
   const { domain, host } = artifactStableOrigin
   const views = {
     ...files.views,
     artifact: withExpectedHost(files.views.artifact, host),
   }
-  return () => createToolsServer({ ...files, views }, domain, readFile)
+  return () =>
+    createToolsServer({ ...files, views }, domain, readFile, comments)
 }
 
 /**
@@ -268,7 +288,8 @@ export function toolsServerFactory(
  * `ui://aos-ui/<view>` resource, the artifact view's declaring
  * `artifactDomain`, when it has one. `present_artifact` opens no file: its
  * view reads the file at the address the page hands it, which the server
- * answers with `readFile` alone.
+ * answers with `readFile` alone. With `comments`, it offers the view the
+ * comment tools, and writes a call's `answers` to its own file's threads.
  */
 function createToolsServer(
   {
@@ -279,7 +300,8 @@ function createToolsServer(
     office = new Map(),
   }: ToolsServerFiles,
   artifactDomain: string | undefined,
-  readFile: FileReader
+  readFile: FileReader,
+  comments: CommentStore | undefined
 ): McpServer {
   const server = new McpServer({ name: "aos-ui", version: "0.0.1" })
 
@@ -351,17 +373,29 @@ function createToolsServer(
         ui: { resourceUri: presentationViews.present_artifact.resourceUri },
       },
     },
-    ({ path, title, mimeType }) => {
+    ({ path, title, mimeType, answers }) => {
+      // One file has one id however it is shown: the gateway gives a file it
+      // delivers by path the same one.
+      const fileId = artifactFileId(path)
       const file: PresentArtifactResult = {
         filename: displayFilename(path, title),
-        // One file has one id however it is shown: the gateway gives a file
-        // it delivers by path the same one.
-        fileId: artifactFileId(path),
+        fileId,
         ...(mimeType ? { mimeType } : {}),
+        ...(comments ? { comments: true as const } : {}),
       }
-      return presentationResult("present_artifact", file.filename, file)
+      // Only this call's own file's threads take its answers.
+      const unanswered =
+        comments && answers ? comments.answer(fileId, answers) : []
+      return presentationResult(
+        "present_artifact",
+        file.filename,
+        file,
+        unanswered
+      )
     }
   )
+
+  if (comments) registerCommentTools(server, comments)
 
   return server
 }

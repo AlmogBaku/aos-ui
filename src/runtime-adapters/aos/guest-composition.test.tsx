@@ -30,7 +30,11 @@ import { pipedSockets } from "@/runtime-adapters/aos/acp/test-socket"
 
 import { en } from "@/lib/i18n/dictionaries/en"
 
-import { fetchGuestRuntimeContext, GuestAosSurface } from "./guest-composition"
+import {
+  fetchGuestRuntimeContext,
+  GuestAosSurface,
+  sendGuestAppMessage,
+} from "./guest-composition"
 import { sessionCapabilities, singleInteractions } from "./test-capabilities"
 
 const AGENT_ID = "researcher"
@@ -713,6 +717,51 @@ describe("AOS guest browser composition", () => {
       { type: "text", text: "/resume pricing" },
     ])
   })
+
+  it.each([
+    [
+      "while the Agent is idle, is the guest's own turn",
+      false,
+      "steers",
+      true,
+      ["append"],
+    ],
+    [
+      "while it works, steers the running turn",
+      true,
+      "steers",
+      true,
+      ["steer"],
+    ],
+    [
+      "is refused when the gateway refuses its steer",
+      true,
+      "refuses",
+      false,
+      ["steer"],
+    ],
+    ["is refused where the Session cannot steer", true, undefined, false, []],
+  ] as const)(
+    "a view's message %s",
+    async (_case, running, steering, went, calls) => {
+      const made: string[] = []
+      const steer =
+        steering &&
+        (async (text: string) => {
+          made.push("steer")
+          expect(text).toBe('c1 · "pricing" — use 2026 prices')
+          if (steering === "refuses") throw new Error("refused")
+        })
+      await expect(
+        sendGuestAppMessage('c1 · "pricing" — use 2026 prices', {
+          running,
+          append: () => made.push("append"),
+          steer,
+        })
+      ).resolves.toBe(went)
+      expect(made).toEqual(calls)
+    }
+  )
 
   it("does not steer when the invited Session reports steering unavailable", async () => {
     const user = userEvent.setup()

@@ -11,7 +11,7 @@ AOS runs as two programs, each with its own listeners and ports:
   [configuration reference](https://github.com/AlmogBaku/harness-gw/blob/main/docs/configuration.md),
   and its [Tailscale guide](https://github.com/AlmogBaku/harness-gw/blob/main/docs/tailscale.md).
 
-This repository also ships the stateless [tools MCP server](#tools-mcp-server)
+This repository also ships the [tools MCP server](#tools-mcp-server)
 that every harness registers. Each program has a container image. This page
 describes what each one listens on, what it needs, and how the two meet on one
 browser origin. How you run them (a container runtime, a service manager, or
@@ -77,12 +77,16 @@ gateway.
 
 ## Tools MCP server
 
-The stateless MCP server in `packages/tools-mcp` offers `render_chart`,
+The MCP server in `packages/tools-mcp` offers `render_chart`,
 `render_map`, `render_stats`, and `present_artifact`. The `Dockerfile`'s
 `tools-mcp` target builds its image, and `bun run tools-mcp:serve` runs it from
 a checkout. It serves Streamable HTTP at `/mcp` and a liveness check at
-`/health` on port `4110`, and holds no state. Its tools are MCP Apps whose
-views are built in.
+`/health` on port `4110`. Its tools are MCP Apps whose views are built in. Its
+one state is comment threads on Artifacts, a SQLite file in
+[`AOS_UI_TOOLS_MCP_DATA_DIR`](configuration.md#tools-mcp-server): mount a
+volume there (the image's `/data/comments` belongs to `bun`) and back it up.
+Unset, the server offers no comments. Whoever can open a file's view reads and
+writes its comments.
 
 It has no authentication: keep it on loopback or a private network. A harness
 on the same host registers `http://127.0.0.1:4110/mcp`. On Hermes and OpenCode

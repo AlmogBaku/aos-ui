@@ -122,7 +122,8 @@ function tokens(
  * Source text, coloured by its language for the view's theme once that
  * language's grammar loads; plain without a language, past `limit`, or when
  * the grammar cannot load, and plain in each line past `lineLimit`. Each run of text is a React text node, so nothing
- * in the file becomes markup.
+ * in the file becomes markup. It is a region of its own, which scrolls and
+ * takes focus, unless `region` is false, as inside the review layer's own.
  */
 export function Code({
   code,
@@ -131,6 +132,7 @@ export function Code({
   read,
   limit = MAX_HIGHLIGHTED_CHARACTERS,
   lineLimit = MAX_HIGHLIGHTED_LINE,
+  region = true,
   className,
   style,
 }: {
@@ -140,6 +142,7 @@ export function Code({
   read: Read
   limit?: number
   lineLimit?: number
+  region?: boolean
   className?: string
   style?: CSSProperties
 }) {
@@ -178,12 +181,12 @@ export function Code({
   return (
     <pre
       dir="ltr"
-      tabIndex={0}
-      role="region"
-      aria-label={label}
+      {...(region ? { tabIndex: 0, role: "region", "aria-label": label } : {})}
       className={cn(
         styles.code,
-        "m-0 overflow-auto rounded-md bg-muted p-3 font-mono text-xs outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        "m-0 rounded-md bg-muted p-3 font-mono text-xs",
+        region &&
+          "overflow-auto outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
         className
       )}
       style={style}

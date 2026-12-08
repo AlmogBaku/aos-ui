@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 
 import { DOCX_RENDERER_FILE } from "../../../../shared/presentation/views"
 import type { ViewLabels } from "../locale"
+import { cn } from "../ui/cn"
 import { Status } from "../ui/status"
 import type { ViewApp } from "../view"
 import { DOCX_FAILED, DOCX_PAGE, docxPolicy } from "./docx-frame"
@@ -14,6 +15,9 @@ import {
   ZOOM_SCRIPT,
 } from "./html-preview"
 import { officeScript } from "./office-script"
+import { RELAY_SCRIPT, useFrameReview } from "./review/frame"
+import { ReviewOverlay } from "./review/layer"
+import { useReviewContext } from "./review/use-review"
 
 /** What the Word frame may ask: to open a link, or to say it failed. */
 const DOCX_MESSAGES = [AGENT_LINK, DOCX_FAILED] as const
@@ -30,7 +34,8 @@ function drawNonce() {
  * that runs only its own scripts and reaches nothing. The renderer's script
  * comes from the server; the file's bytes go to the frame once, as it first
  * loads, and a link it opens goes to `openLink`. A renderer that cannot be
- * read, or a document it cannot draw, shows no preview.
+ * read, or a document it cannot draw, shows no preview. With the comment
+ * layer, the frame also runs the review relay, whose paragraphs take edits.
  */
 export function DocxPreview({
   blob,
@@ -50,7 +55,12 @@ export function DocxPreview({
   // Drawn once, so a render never rebuilds the frame's page and reloads it.
   const [nonce] = useState(drawNonce)
   const frame = useRef<HTMLIFrameElement>(null)
-  const posted = useRef(false)
+  const review = useReviewContext()
+  const on = review?.on === true
+  useFrameReview(frame, on, on)
+  // The page the bytes went to: a page built again, with the relay or without
+  // it, loads afresh and takes them again.
+  const posted = useRef<string>(undefined)
   useEffect(() => {
     let current = true
     officeScript(read, DOCX_RENDERER_FILE).then(
@@ -86,14 +96,19 @@ export function DocxPreview({
         : withPolicy(
             DOCX_PAGE,
             docxPolicy(nonce),
-            [ZOOM_SCRIPT, standInsScript(undefined), renderer],
+            [
+              ZOOM_SCRIPT,
+              standInsScript(undefined),
+              ...(on ? [RELAY_SCRIPT] : []),
+              renderer,
+            ],
             nonce
           ),
-    [nonce, renderer]
+    [nonce, renderer, on]
   )
   const send = () => {
-    if (posted.current) return
-    posted.current = true
+    if (posted.current === html) return
+    posted.current = html
     void blob
       .arrayBuffer()
       .then((bytes) =>
@@ -104,13 +119,14 @@ export function DocxPreview({
   if (failed) return <Status>{labels.noPreview}</Status>
   if (html === undefined) return <Status>{labels.loading}</Status>
   return (
-    <div style={{ height }}>
+    <div className={cn("relative", on && review && "pe-10")} style={{ height }}>
       <SandboxFrame
         frame={frame}
         html={html}
         title={labels.documentTitle}
         onLoad={send}
       />
+      {on && review ? <ReviewOverlay review={review} framed /> : null}
     </div>
   )
 }

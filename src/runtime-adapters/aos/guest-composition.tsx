@@ -147,6 +147,35 @@ function failureOf(cause: unknown): GuestFailure {
   return isAuthenticationRequired(cause) ? "inactive" : "unavailable"
 }
 
+/**
+ * A view's message in an invitation, which has no queue: the guest's own turn
+ * while the Agent is idle; while it works, a steer into the running turn, as
+ * the guest's own typed message is, and refused where the Session cannot
+ * steer. Answers whether it went.
+ */
+export async function sendGuestAppMessage(
+  text: string,
+  {
+    running,
+    append,
+    steer,
+  }: {
+    running: boolean
+    append: (text: string) => void
+    steer: ((text: string) => Promise<unknown>) | undefined
+  }
+) {
+  if (!running) {
+    append(text)
+    return true
+  }
+  if (!steer) return false
+  return steer(text).then(
+    () => true,
+    () => false
+  )
+}
+
 /** The gateway, not decoded bearer claims, selects the guest's public scope. */
 export async function fetchGuestRuntimeContext(
   fetcher: typeof fetch,
@@ -186,6 +215,7 @@ function GuestArtifactShell({
   messageRewind,
   connectionStatus,
   sessionStatus,
+  sendAppMessage,
 }: {
   locale: Locale
   agentId: string
@@ -193,6 +223,7 @@ function GuestArtifactShell({
   artifacts: AosArtifactAdapter
   mcpApps: AosMcpAppAdapter
   mcpAppOrigins: DeploymentOrigins | undefined
+  sendAppMessage: (text: string) => Promise<boolean>
   title?: string
   message?: string
   brandName: string
@@ -222,6 +253,7 @@ function GuestArtifactShell({
         origins={mcpAppOrigins}
         connectionStatus={connectionStatus}
         messages={messages}
+        sendAppMessage={sendAppMessage}
       >
         <GuestConversationShell
           locale={locale}
@@ -529,6 +561,26 @@ function ReadyGuestAosSurface({
       steeringAvailable,
     ]
   )
+  const sendAppMessage = useCallback(
+    (text: string) =>
+      sendGuestAppMessage(text, {
+        running: runtime.thread.getState().isRunning,
+        append: (message) =>
+          runtime.thread.append({
+            role: "user",
+            content: [{ type: "text", text: message }],
+          }),
+        steer: steeringAvailable
+          ? (message) =>
+              connection.steer({
+                sessionId,
+                requestId: crypto.randomUUID(),
+                text: message,
+              })
+          : undefined,
+      }),
+    [connection, runtime, sessionId, steeringAvailable]
+  )
   const composer = useMemo<ThreadComponents["Composer"]>(
     () =>
       function GuestPendingComposer({ fallback }) {
@@ -574,6 +626,7 @@ function ReadyGuestAosSurface({
               )}
               connectionStatus={connectionOutage}
               sessionStatus={sessionNotice}
+              sendAppMessage={sendAppMessage}
             />
           </VoiceMediaProvider>
         </AssistantRuntimeProvider>

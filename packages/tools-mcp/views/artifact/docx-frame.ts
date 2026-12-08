@@ -15,7 +15,7 @@ export const DOCX_CONTAINER_ID = "document"
 export const DOCX_PAGE = `<!doctype html><html><head></head><body style="margin:0"><main id="${DOCX_CONTAINER_ID}"></main></body></html>`
 
 /**
- * What a Word frame may do: run its own three scripts, which carry `nonce`,
+ * What a Word frame may do: run its own scripts, which carry `nonce`,
  * and nothing else, so neither an inline handler nor a `javascript:` link nor
  * any script a document carries runs; keep its styles inline; and show
  * pictures and fonts from `data:` addresses, the only images and fonts the

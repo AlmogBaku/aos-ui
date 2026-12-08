@@ -240,9 +240,13 @@ product.
   notification delivery. `shared/invite-link` packages guest invite logic.
 - `src/lib/i18n` owns shared locale behavior. Some feature-local copy lives beside
   its component; search for both English and Hebrew variants before editing.
-- `packages/tools-mcp` is the stateless `aos-ui` MCP server every harness
+- `packages/tools-mcp` is the `aos-ui` MCP server every harness
   registers for `render_chart`, `render_map`, `render_stats`, and
-  `present_artifact`; it never reads the filesystem. For file reads it
+  `present_artifact`; it never reads Agent files from the filesystem. Its one
+  state is the comment threads on Artifacts it keeps in SQLite under
+  `AOS_UI_TOOLS_MCP_DATA_DIR`, keyed by the gateway's file id, behind two
+  app-only tools: whoever can open a file's view reads and writes its
+  comments. For file reads it
   fetches from the gateway's file route server to server and returns the
   bytes as a base64 blob. All four are MCP Apps whose single-file views
   live in `packages/tools-mcp/views`; `present_artifact`'s view reads the
@@ -273,7 +277,8 @@ case and keep the custom surface as narrow as possible.
 Native runtimes own the catalog, visibility, the creator's marker, and
 persistence; the gateway passes that marker through unread and aos-ui reads it.
 The gateway uses the Hermes gateway's native HTTP/WebSocket APIs without adding
-a workspace database or provider registry, and aos-ui adds none either.
+a workspace database or provider registry, and aos-ui adds none either; its
+one store is the tools server's comment threads, keyed by file.
 
 ## Conventions
 

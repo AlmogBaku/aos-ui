@@ -1,4 +1,4 @@
-import { expect, test } from "./test"
+import { expect, test, type FrameLocator, type Locator } from "./test"
 
 const ready = (page: import("./test").Page) =>
   expect(
@@ -109,7 +109,67 @@ const panelView = (page: import("./test").Page, filename: string) =>
     .locator("iframe")
     .contentFrame()
 
-test("the artifact view shows report.pdf as a card that downloads, opens the side panel, and goes full screen", async ({
+/** Selects `part` of the first text in `element` that holds it, as a drag would. */
+const selectPart = (element: Element, part: string) => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const at = node.textContent?.indexOf(part) ?? -1
+    if (at < 0) continue
+    const range = document.createRange()
+    range.setStart(node, at)
+    range.setEnd(node, at + part.length)
+    const selection = getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return
+  }
+  throw new Error(`No text holds ${part}`)
+}
+
+/** Comments on what is selected in `view` with `text`. */
+const comment = async (view: FrameLocator, text: string) => {
+  await view
+    .getByRole("button", { name: "Comment on the selected text" })
+    .click()
+  await view.getByRole("textbox", { name: "Comment for the Agent" }).fill(text)
+  await view.getByRole("button", { name: "Add comment" }).click()
+}
+
+/**
+ * Edits `part` of `block` in `view`, which opens the passage's block in place,
+ * a paragraph, a table cell or a list item, to read `typed`; Enter finishes it.
+ */
+const edit = async (
+  page: import("./test").Page,
+  view: FrameLocator,
+  block: Locator,
+  part: string,
+  typed: string
+) => {
+  await block.evaluate(selectPart, part)
+  await view
+    .getByRole("button", { name: "Edit the passage that holds the selection" })
+    .click()
+  await expect(view.getByRole("toolbar", { name: "Formatting" })).toBeVisible()
+  await page.keyboard.type(typed)
+  await page.keyboard.press("Enter")
+  await expect(view.getByRole("toolbar", { name: "Formatting" })).toBeHidden()
+}
+
+/** The message a view's send opened with `opener`, once it shows. */
+const sent = async (
+  page: import("./test").Page,
+  view: FrameLocator,
+  send: string,
+  opener: string
+) => {
+  await view.getByRole("button", { name: send }).click()
+  const line = page.getByText(opener, { exact: true })
+  await expect(line).toBeVisible()
+  return line.locator("xpath=..")
+}
+
+test("the artifact view shows report.pdf as a card that downloads, opens the side panel, goes full screen, and takes a comment named by its page", async ({
   page,
 }) => {
   await page.goto("/en/agent-aster/thread-aster-market")
@@ -175,6 +235,19 @@ test("the artifact view shows report.pdf as a card that downloads, opens the sid
   await page.keyboard.press("Escape")
   await expect(exit).toBeHidden()
   await expect(card).toBeVisible()
+
+  // --- comment ---
+  // A PDF takes a comment on its page.
+  await card.click()
+  await panelFrame
+    .getByText("Synthetic fixture file for AOS UI.")
+    .evaluate(selectPart, "Synthetic fixture file")
+  await comment(panelFrame, "Cite where this came from")
+  await expect(
+    await sent(page, panelFrame, "Send 1 comment", "Comments on report.pdf")
+  ).toContainText(
+    'c1 · page 1 "Synthetic fixture file" — Cite where this came from'
+  )
 })
 
 test("the narrowest desktop window opens an artifact in the side panel beside a usable conversation", async ({
@@ -216,7 +289,7 @@ test("the artifact view shows preview.png alone in its message", async ({
   )
 })
 
-test("the artifact view reads crm-pipeline.xlsx in its worker and shows its sheet as a grid in the side panel", async ({
+test("the artifact view reads crm-pipeline.xlsx in its worker and shows its sheet as a grid in the side panel, whose cell takes an edit named by its sheet and address", async ({
   page,
 }) => {
   await page.goto("/en/agent-aster/thread-aster-market")
@@ -228,16 +301,28 @@ test("the artifact view reads crm-pipeline.xlsx in its worker and shows its shee
     .click()
   // The sheet worker starts from the server's script inside the sandbox and
   // answers with the cells as Excel shows them.
-  const grid = panelView(page, "crm-pipeline.xlsx").getByRole("region", {
-    name: "crm-pipeline.xlsx: Leads",
-  })
+  const view = panelView(page, "crm-pipeline.xlsx")
+  const grid = view.getByRole("region", { name: "crm-pipeline.xlsx: Leads" })
   await expect(
     grid.getByRole("cell", { name: "Northwind Traders" })
   ).toBeVisible()
   await expect(grid.getByRole("cell", { name: "2026-11-14" })).toBeVisible()
+
+  await edit(
+    page,
+    view,
+    grid
+      .getByRole("row", { name: /Northwind Traders/u })
+      .getByRole("cell", { name: "40", exact: true }),
+    "40",
+    "45"
+  )
+  await expect(
+    await sent(page, view, "Send 1 edit", "Edits on crm-pipeline.xlsx")
+  ).toContainText('e1 · Leads!F2 "40" → "45"')
 })
 
-test("the artifact view draws sales-proposal.docx as pages in a frame that runs no script of the document's own and never leaves it", async ({
+test("the artifact view draws sales-proposal.docx as pages in a frame that runs no script of the document's own and never leaves it, whose paragraph takes an edit in place", async ({
   page,
 }) => {
   await page.goto("/en/agent-aster/thread-aster-market")
@@ -247,9 +332,8 @@ test("the artifact view draws sales-proposal.docx as pages in a frame that runs 
   await artifactFrame(page, "sales-proposal.docx")
     .getByRole("button", { name: "View sales-proposal.docx" })
     .click()
-  const word = panelView(page, "sales-proposal.docx").frameLocator(
-    'iframe[title="Word document"]'
-  )
+  const view = panelView(page, "sales-proposal.docx")
+  const word = view.frameLocator('iframe[title="Word document"]')
   await expect(word.getByText("Sales proposal")).toBeVisible()
   // The picture arrives as a data: address, the only one the view allows.
   await expect
@@ -288,6 +372,20 @@ test("the artifact view draws sales-proposal.docx as pages in a frame that runs 
   })
   await refused
   await expect(word.getByText("script ran")).toHaveCount(0)
+
+  // A paragraph is edited in place inside the document's own frame.
+  await edit(
+    page,
+    view,
+    word.locator("p", { hasText: "Payment is due within 30 days." }),
+    "30",
+    "45"
+  )
+  await expect(
+    await sent(page, view, "Send 1 edit", "Edits on sales-proposal.docx")
+  ).toContainText(
+    'e1 · "Payment is due within 30 days." → "Payment is due within 45 days."'
+  )
 })
 
 test("the artifact view runs test.html sandboxed with storage, opening its link in a new tab and refusing its fetch and its navigation", async ({
@@ -336,4 +434,109 @@ test("the artifact view runs test.html sandboxed with storage, opening its link 
     await expect(htmlInner.getByText("scripts are on")).toBeVisible()
   }
   expect(reached).toEqual([])
+})
+
+test("the artifact view comments on a Markdown passage widened to whole words, edits a paragraph, a table cell and a list item in place, and sends them as one message", async ({
+  page,
+}) => {
+  await page.goto("/en/agent-aster/thread-aster-market")
+  await ready(page)
+
+  await send(page, "Show the markdown artifact")
+  await artifactFrame(page, "enterprise-ai-brief.md")
+    .getByRole("button", { name: "View enterprise-ai-brief.md" })
+    .click()
+  const view = panelView(page, "enterprise-ai-brief.md")
+  await expect(view.getByText("Select text to comment or edit")).toBeVisible()
+  const paragraph = view.locator("p", { hasText: "Investment is moving" })
+
+  // A selection inside a word quotes the whole word.
+  await paragraph.evaluate(selectPart, "ilot")
+  await view
+    .getByRole("button", { name: "Comment on the selected text" })
+    .click()
+  await expect(view.getByText("“pilots”")).toBeVisible()
+  await view
+    .getByRole("textbox", { name: "Comment for the Agent" })
+    .fill("Name the two pilots")
+  await view.getByRole("button", { name: "Add comment" }).click()
+
+  await edit(page, view, paragraph, "12%", "9%")
+  await edit(page, view, view.getByRole("cell", { name: "$40" }), "40", "45")
+  await edit(
+    page,
+    view,
+    view.getByRole("listitem").filter({ hasText: "onboarding credit" }),
+    "annual",
+    "yearly"
+  )
+
+  // Code takes a comment, never an edit.
+  await view.locator("pre").evaluate(selectPart, "governedGrowth")
+  await expect(
+    view.getByRole("button", { name: "Comment on the selected text" })
+  ).toBeVisible()
+  await expect(
+    view.getByRole("button", {
+      name: "Edit the passage that holds the selection",
+    })
+  ).toHaveCount(0)
+
+  // A selection across two cells stops at its own cell.
+  await view.getByRole("row", { name: /Basic/u }).evaluate((row) => {
+    const [plan, seats] = row.querySelectorAll("td")
+    const range = document.createRange()
+    range.setStart(plan!.firstChild!, 0)
+    range.setEnd(seats!.firstChild!, 2)
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(range)
+  })
+  await expect(
+    view.getByRole("button", { name: "Comment on the selected text" })
+  ).toBeVisible()
+  await comment(view, "Check the seat count")
+
+  // The message's opening line, and the message it opens.
+  const opener = page.getByText(
+    /^Comments and edits on enterprise-ai-brief\.md$/u
+  )
+  const message = opener.locator("xpath=..")
+  await expect(opener).toHaveCount(0)
+  await view
+    .getByRole("button", { name: "Send 2 comments and 3 edits" })
+    .click()
+  await expect(opener).toBeVisible()
+  await expect(message).toContainText('"pilots" — Name the two pilots')
+  await expect(message).toContainText("12% uplift")
+  await expect(message).toContainText("→")
+  await expect(message).toContainText("9% uplift")
+  await expect(message).toContainText("$45")
+  await expect(message).toContainText("yearly plans")
+  await expect(message).toContainText('"Basic" — Check the seat count')
+  // What was sent no longer waits.
+  await expect(view.getByRole("button", { name: /^Send / })).toHaveCount(0)
+})
+
+test("the artifact view comments on a slide of a deck that runs its own scripts, in its Review tab, through the frame's relay", async ({
+  page,
+}) => {
+  await page.goto("/en/agent-aster/thread-aster-market")
+  await ready(page)
+
+  await send(page, "Show the presentation artifact")
+  await artifactFrame(page, "lumen-q1-plan.html")
+    .getByRole("button", { name: "View lumen-q1-plan.html" })
+    .click()
+  const view = panelView(page, "lumen-q1-plan.html")
+  // The deck's own scripts keep Preview's clicks; the layer is on Review.
+  await view.getByRole("tab", { name: /^Review/u }).click()
+  await expect(view.getByText("Slide 1 of 4")).toBeVisible()
+  const deck = view.frameLocator('iframe[title="HTML preview"]')
+  await deck
+    .locator("p", { hasText: "small-team launch" })
+    .evaluate(selectPart, "small-team launch")
+  await comment(view, "Name the month it starts")
+  await expect(
+    await sent(page, view, "Send 1 comment", "Comments on lumen-q1-plan.html")
+  ).toContainText('c1 · "small-team launch" — Name the month it starts')
 })

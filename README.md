@@ -40,10 +40,13 @@ AOS UI complements the [AOS kit](https://github.com/AlmogBaku/aos), which packag
 - Session-scoped Todos
 - Safe, inspectable rich output including charts, maps, Mermaid, published
   Artifacts, and sandboxed MCP Apps
-- A stateless tools MCP server (`bun run tools-mcp:serve`) that gives any
+- A tools MCP server (`bun run tools-mcp:serve`) that gives any
   harness the `render_chart`, `render_map`, and `render_stats` MCP Apps and
   `present_artifact`, which shows a file in a live card with PDF rendering,
-  image preview, text view, and sandboxed HTML — with pip, download, and refresh
+  image preview, text view, and sandboxed HTML — with pip, download, and refresh;
+  with `AOS_UI_TOOLS_MCP_DATA_DIR` set, it keeps comment threads on Markdown,
+  HTML, code, CSV, spreadsheet, PDF, and Word Artifacts, which whoever can open
+  a file's view reads and writes
 - Agent icons and visibility management, and `New Agent` creation through a
   hidden Hermes creator profile where one is configured
 - Activity history, opt-in browser notifications, optional Web Push, and an
@@ -138,7 +141,7 @@ reverse proxy.
   [configuration](https://github.com/AlmogBaku/harness-gw/blob/main/docs/configuration.md)
   defines them.
 
-This repository also ships the stateless tools MCP server
+This repository also ships the tools MCP server
 (`bun run tools-mcp:serve`, or the `tools-mcp` target, on `127.0.0.1:4110`);
 register `http://127.0.0.1:4110/mcp` with your harness as described in its
 runtime guide.

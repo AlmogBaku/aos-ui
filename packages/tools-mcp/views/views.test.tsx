@@ -34,7 +34,10 @@ import { MapView } from "./map-view"
 import { StatsView } from "./stats-view"
 import { Tabs } from "./ui/tabs"
 import { presentationValue, resultValue, type ViewApp } from "./view"
-import { render_chartSchema } from "../../../shared/presentation/tools"
+import {
+  render_chartSchema,
+  type PresentArtifactResult,
+} from "../../../shared/presentation/tools"
 import {
   ARTIFACT_VIEW_HOST_META,
   DOCX_RENDERER_FILE,
@@ -114,6 +117,14 @@ function fakeApp(readFile: FileReads = async () => ({ contents: [] })) {
             )
           : readFile(uri)
     ),
+    callServerTool: vi.fn<ViewApp["callServerTool"]>(async () => ({
+      content: [],
+      isError: true,
+    })),
+    sendMessage: vi.fn<ViewApp["sendMessage"]>(async () => ({})),
+    waiting: vi.fn<ViewApp["waiting"]>(async ({ items }) => ({
+      items: items ?? [],
+    })),
     downloadFile: vi.fn(async () => ({})),
     openLink: vi.fn(async () => ({})),
     requestDisplayMode: vi.fn(async () => ({ mode: "inline" as const })),
@@ -282,7 +293,7 @@ describe("artifact view", () => {
    * `context` says otherwise.
    */
   function showFile(
-    file: { filename: string; mimeType?: string; fileId?: string },
+    file: PresentArtifactResult,
     body: string,
     context: McpUiHostContext = {}
   ) {
@@ -489,6 +500,48 @@ describe("artifact view", () => {
     expect(
       await screen.findByText("No preview is available for this file.")
     ).toBeVisible()
+  })
+
+  it.each([
+    [
+      "offers its comment layer where its result says the server keeps comments",
+      true,
+    ],
+    [
+      "shows no comment layer and calls no comment tool where it does not",
+      false,
+    ],
+  ])("%s", async (_case, kept) => {
+    const { app } = showFile(
+      {
+        filename: "brief.md",
+        fileId: "2ac3018a4fdefe21",
+        ...(kept ? { comments: true as const } : {}),
+      },
+      "Investment is moving to pilots.",
+      {
+        toolInfo: {
+          id: "call-1",
+          tool: { name: "present_artifact", inputSchema: { type: "object" } },
+        },
+      }
+    )
+    app.callServerTool.mockResolvedValue({
+      content: [],
+      structuredContent: { items: [] },
+    })
+    expect(
+      await screen.findByText("Investment is moving to pilots.")
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Select text to comment or edit") !== null
+      ).toBe(kept)
+    )
+    expect(screen.queryByText("Comments unavailable")).toBeNull()
+    expect(app.callServerTool.mock.calls.map(([{ name }]) => name)).toEqual(
+      kept ? ["comments_list"] : []
+    )
   })
 
   it("reads a declared type before the file name's", async () => {

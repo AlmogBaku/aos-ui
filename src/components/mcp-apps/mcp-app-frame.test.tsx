@@ -84,12 +84,24 @@ const { FakeBridge, bridges } = vi.hoisted(() => {
     setHostContext(context: McpUiHostContext) {
       this.contexts.push(context)
     }
+    readonly requestHandlers = new Map<string, unknown>()
+    setRequestHandler(
+      schema: { shape: { method: { value: string } } },
+      handler: unknown
+    ) {
+      this.requestHandlers.set(schema.shape.method.value, handler)
+    }
   }
   return { FakeBridge, bridges }
 })
 type FakeBridge = InstanceType<typeof FakeBridge>
 
-vi.mock("@assistant-ui/react", () => ({ useAui: () => ({}) }))
+vi.mock("@assistant-ui/react", () => ({
+  useAui: () => ({}),
+  useAuiState: (
+    select: (state: { thread: { isRunning: boolean } }) => unknown
+  ) => select({ thread: { isRunning: false } }),
+}))
 vi.mock("@modelcontextprotocol/ext-apps/app-bridge", () => ({
   AppBridge: FakeBridge,
   PostMessageTransport: class {},

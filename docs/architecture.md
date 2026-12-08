@@ -56,7 +56,7 @@ Browser code never imports native filesystem writers or provider implementations
 
 ## Tools MCP server
 
-`packages/tools-mcp` is a stateless MCP server that AOS UI owns, separate from
+`packages/tools-mcp` is an MCP server that AOS UI owns, separate from
 the gateway. It offers `render_chart`, `render_map`, `render_stats`, and
 `present_artifact`; each tool's description carries its guidance, and there is
 no AOS system prompt. The operator registers the server in each harness as
@@ -64,7 +64,7 @@ no AOS system prompt. The operator registers the server in each harness as
 `/health` with no authentication, so it stays on loopback or a private
 network.
 
-The server never reads the filesystem. `render_chart`, `render_map`, and
+The server never reads Agent files from the filesystem. `render_chart`, `render_map`, and
 `render_stats` are [MCP Apps](#mcp-apps): each validates its data and declares a
 single-file HTML view (`ui://aos-ui/chart`, `map`, or `stats`) built from
 `packages/tools-mcp/views`. The map view draws MapLibre over OpenFreeMap tiles.
@@ -76,6 +76,29 @@ file from the gateway's own file route, server to server. The gateway serves the
 file through the runtime's own file interface, governed by the `mcpApps.files`
 folder rules; the harness therefore remains the authority on what a Session may
 read.
+
+### Comments on Artifacts
+
+People comment on, edit, and reply in threads on Artifacts in the artifact
+view, in each file's own preview in the side panel and full screen. Every
+reviewed file takes comments: Markdown, HTML and slide decks, code, CSV,
+spreadsheets, PDFs, and Word documents. Edits replace a Markdown or HTML
+passage, a CSV or spreadsheet cell's value, or a Word paragraph, which keeps
+bold, italic, and links; code and PDFs take comments alone. Each item names
+where it is, before its quote in the message: `line 14` of code, `page 2` of
+a PDF, `Sheet1!B3` of a spreadsheet, or `B3` of a CSV file, whose header is
+row 1. A PDF or a workbook shows the marks of the page or sheet on screen, and
+choosing another's item turns to it. Waiting items go to the Agent as one
+ordinary message, and the Agent writes every edit into the file itself; on
+its next version an edit reads as applied when its cell or block has the new
+text, not applied when it has the old, and changed otherwise. The server keeps the threads,
+its only state, in one SQLite file under `AOS_UI_TOOLS_MCP_DATA_DIR`, keyed by
+the gateway's file id, so they follow the file across reloads, devices, and
+Sessions. Whoever can open a file's view reads and writes its comments: the
+view calls two app-only tools, `comments_list` and `comments_save`, with the
+file id its own `present_artifact` result gives, and the Agent answers through
+`present_artifact`'s `answers`, which reach only that call's own file. A
+comment comes from a person or from the Agent; people have no names.
 
 ## Rich output and Artifacts
 

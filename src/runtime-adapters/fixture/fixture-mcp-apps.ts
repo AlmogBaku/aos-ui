@@ -8,6 +8,11 @@ import {
   viewerFileResult,
   type McpAppView,
 } from "@harness-gw/sdk/protocol"
+import {
+  commentsListInputSchema,
+  commentsSaveInputSchema,
+  type CommentItem,
+} from "@shared/presentation/comments"
 import { refusalReason } from "@shared/presentation/file-reads"
 import {
   FIXTURE_AOS_UI_MCP_PATH,
@@ -32,6 +37,66 @@ import {
 
 export const FIXTURE_MCP_APP_TOOL = "show_launch_board"
 const REFRESH_TOOL = "refresh_launch_board"
+
+/**
+ * The preview's comment store: each file's items in memory by the file id a
+ * call names, in the order they came, every one a person's. It keeps none of
+ * the real store's rules.
+ */
+function fixtureComments() {
+  const files = new Map<string, CommentItem[]>()
+  const result = (items: CommentItem[]) => ({
+    content: [{ type: "text" as const, text: JSON.stringify({ items }) }],
+    structuredContent: { items },
+  })
+  const refused = (text: string) => ({
+    content: [{ type: "text" as const, text }],
+    isError: true,
+  })
+  const author = { kind: "person" as const }
+  // Each file numbers each kind of item from 1, as the real store does.
+  const numbers = new Map<string, number>()
+  const nextId = (fileId: string, kind: CommentItem["kind"]) => {
+    const n = (numbers.get(`${fileId}:${kind}`) ?? 0) + 1
+    numbers.set(`${fileId}:${kind}`, n)
+    return `${kind[0]}${n}`
+  }
+  return (name: string, args: unknown) => {
+    const listed = commentsListInputSchema.safeParse(args)
+    const asked = commentsSaveInputSchema.safeParse(args)
+    const caller = name === "comments_list" ? listed : asked
+    if (!caller.success) return refused("The call does not parse.")
+    const fileId = caller.data.file
+    const items = files.get(fileId) ?? []
+    files.set(fileId, items)
+    if (name === "comments_list" || !asked.success) return result(items)
+    const saved: CommentItem[] = []
+    for (const op of asked.data.items) {
+      if (op.op === "remove") {
+        const at = items.findIndex((item) => item.id === op.id)
+        if (at >= 0) items.splice(at, 1)
+        continue
+      }
+      if (op.op === "resolve") {
+        const item = items.find((entry) => entry.id === op.id)
+        if (item && item.kind !== "reply") {
+          item.resolved = { by: author, at: new Date().toISOString() }
+          saved.push(item)
+        }
+        continue
+      }
+      const item = {
+        ...op.item,
+        id: nextId(fileId, op.item.kind),
+        author,
+        createdAt: new Date().toISOString(),
+      } as CommentItem
+      items.push(item)
+      saved.push(item)
+    }
+    return result(saved)
+  }
+}
 
 /**
  * Withholds a call's files as the gateway does: every top-level string argument
@@ -341,6 +406,7 @@ async function presentationView(
  */
 export function createFixtureMcpAppAdapter(): McpAppAdapter {
   const server = recordedToolsServer()
+  const comments = fixtureComments()
   let refreshes = 0
   return {
     async open(target: McpAppTarget) {
@@ -364,6 +430,8 @@ export function createFixtureMcpAppAdapter(): McpAppAdapter {
       if ("artifactId" in input)
         throw new Error("A published attachment's view calls no tool")
       const { name } = input
+      if (name === "comments_list" || name === "comments_save")
+        return comments(name, input.arguments)
       if (name !== REFRESH_TOOL)
         return {
           content: [{ type: "text", text: `Unknown tool ${name}` }],

@@ -92,6 +92,8 @@ export type McpAppHost = {
   leavePip: () => void
   /** Hands the side panel's view what its call reported since it moved. */
   updatePip: (target: McpAppTarget, data: McpAppPipData) => void
+  /** How a view's message becomes the person's turn, where the lane has its own. */
+  sendAppMessage?: (text: string) => Promise<boolean>
 }
 
 const McpAppHostContext = createContext<McpAppHost | undefined>(undefined)
@@ -149,6 +151,7 @@ export function McpAppHostProvider({
   origins,
   connectionStatus,
   messages = NO_MESSAGES,
+  sendAppMessage,
   children,
 }: {
   adapter?: McpAppAdapter
@@ -158,6 +161,8 @@ export function McpAppHostProvider({
   connectionStatus?: AppConnectionStatus
   /** The Session's conversation, which says what each file's latest call is. */
   messages?: readonly ArtifactMessage[]
+  /** Sends a view's message as the lane's own; the thread's append otherwise. */
+  sendAppMessage?: (text: string) => Promise<boolean>
   children: ReactNode
 }) {
   const latestCalls = useMemo(() => latestCallsByFile(messages), [messages])
@@ -233,6 +238,7 @@ export function McpAppHostProvider({
             showInPip,
             leavePip,
             updatePip,
+            sendAppMessage,
           }
         : undefined,
     [
@@ -242,6 +248,7 @@ export function McpAppHostProvider({
       latestCalls,
       leavePip,
       origins,
+      sendAppMessage,
       sessionId,
       showInPip,
       shown,

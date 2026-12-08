@@ -15,6 +15,9 @@ COPY --chown=bun:bun packages/tools-mcp ./packages/tools-mcp
 COPY --chown=bun:bun shared/presentation ./shared/presentation
 COPY --chown=bun:bun shared/syntax-language.ts shared/playback-rate.ts shared/mcp-app-sandbox.ts shared/listener-origins.ts shared/tailnet-origin.ts ./shared/
 RUN bun run tools-mcp:build
+# Where AOS_UI_TOOLS_MCP_DATA_DIR keeps comment threads when it is set. The
+# directory belongs to bun, so a fresh named volume mounted here does too.
+RUN mkdir -p /data/comments && chown bun:bun /data/comments
 USER bun
 EXPOSE 4110
 CMD ["bun", "run", "packages/tools-mcp/cli.ts", "--http", "--host", "0.0.0.0", "--port", "4110"]
