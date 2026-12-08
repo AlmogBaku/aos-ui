@@ -523,6 +523,7 @@ describe("an edit in each kind of file", () => {
       "csv",
       "item,price\nlamp,$45",
       { old: "$40", new: "$45", place: { cell: "B2" } },
+      "applied",
       () => undefined,
     ],
     [
@@ -530,6 +531,7 @@ describe("an edit in each kind of file", () => {
       "sheet",
       blob,
       { old: "40", new: "45", place: { sheet: "Leads", cell: "F2" } },
+      "open",
       (result: Mounted) =>
         result.current.setBlocks(blob, [
           { text: "45", ser: "45", sheet: "Leads", cell: "F2" },
@@ -540,6 +542,7 @@ describe("an edit in each kind of file", () => {
       "docx",
       blob,
       { old: payment, new: "Payment is due within <strong>45</strong> days." },
+      "open",
       (result: Mounted) =>
         result.current.receive({
           type: "aos/blocks",
@@ -552,11 +555,12 @@ describe("an edit in each kind of file", () => {
         }),
     ],
   ] as const)(
-    "reads as applied in a version where %s",
-    async (_case, kind, version, edit, report) => {
+    "reads as applied in a version where %s, and as open while its blocks are unread",
+    async (_case, kind, version, edit, unread, report) => {
       const { app } = fakePage({}, [kept({ kind: "edit", id: "e1", ...edit })])
       const { result } = mount(app, { kind, version })
       await waitFor(() => expect(result.current.threads).toHaveLength(1))
+      expect(result.current.threads[0]!.status).toBe(unread)
       act(() => report(result))
       expect(result.current.threads[0]!.status).toBe("applied")
     }

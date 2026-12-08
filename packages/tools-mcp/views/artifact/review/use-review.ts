@@ -420,7 +420,9 @@ export function useReview({
               ? "applied"
               : state === "gone"
                 ? "changed"
-                : "notapplied"
+                : state === "notapplied"
+                  ? "notapplied"
+                  : "open"
             : missing.has(item.id)
               ? "changed"
               : own.at(-1)?.author.kind === "agent"
