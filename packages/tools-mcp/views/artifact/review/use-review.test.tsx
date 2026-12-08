@@ -5,7 +5,7 @@ import { useFakeClock } from "../../../../../test/support/fake-clock"
 import { VIEW_LABELS } from "../../locale"
 import type { ViewApp } from "../../view"
 import { frameEvent } from "./frame"
-import type { SurfaceCommand, SurfaceSelection } from "./surface"
+import type { SurfaceCommand, SurfaceEvent, SurfaceSelection } from "./surface"
 import { AUTO_SEND_MS, useReview, type ReviewKind } from "./use-review"
 
 const FILE_ID = "2ac3018a4fdefe21"
@@ -381,5 +381,29 @@ describe("an edit", () => {
     openEdit(result)
     endEdit(result, surface, selection.block)
     expect(result.current.waiting).toEqual([])
+  })
+
+  it("is laid once, however often the page reports a layout that changes nothing", async () => {
+    const { app } = fakePage()
+    const { result } = mount(app)
+    await waitFor(() => expect(result.current.on).toBe(true))
+    const surface = attachSurface(result)
+    openEdit(result)
+    endEdit(result, surface, reading("9"))
+    const laid = () =>
+      surface.mock.calls.filter(([command]) => command.type === "aos/edits")
+        .length
+    const before = laid()
+    const report: SurfaceEvent = {
+      type: "aos/layout",
+      marks: [],
+      missing: [],
+      unlaid: [],
+      width: 400,
+      height: 300,
+    }
+    act(() => result.current.receive({ ...report }))
+    act(() => result.current.receive({ ...report }))
+    expect(laid()).toBe(before)
   })
 })

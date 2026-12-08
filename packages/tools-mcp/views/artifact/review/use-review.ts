@@ -356,7 +356,13 @@ export function useReview({
     })
   }
 
-  const missing = useMemo(() => new Set(layout?.missing ?? []), [layout])
+  // Keyed by the ids alone: each layout report is a new object, and edits
+  // sent again on each would be laid, painted and reported again, each frame.
+  const missingIds = (layout?.missing ?? []).join("\n")
+  const missing = useMemo(
+    () => new Set(missingIds ? missingIds.split("\n") : []),
+    [missingIds]
+  )
   const inFlight = useMemo(
     () => new Set(send && send.state !== "ended" ? send.ids : []),
     [send]

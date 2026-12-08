@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, onTestFinished } from "vitest"
 
 import {
   EDIT_FORMATS,
@@ -12,6 +12,7 @@ import {
 import { kit } from "./kit"
 import { buildMessage } from "./message"
 import { runsScripts } from "./scripts"
+import { installSurface, type SurfaceEvent } from "./surface"
 
 describe("whole-word selection", () => {
   it.each([
@@ -219,5 +220,64 @@ describe("whether an HTML file runs scripts of its own", () => {
     ["a javascript: link", '<a href="javascript:go()">Go</a>', true],
   ])("with %s: %s", (_, html, runs) => {
     expect(runsScripts(html)).toBe(runs)
+  })
+})
+
+describe("an edit laid over the page", () => {
+  const text = "Most buyers' audit trail keeps a 12% uplift."
+  const shown = text.replace("12", "9")
+  const edit = { id: "e1", block: text, html: kit.runsHtml([[shown]]) }
+
+  /** One Markdown paragraph under the review surface, with the edit laid over it. */
+  function laidPage() {
+    const root = document.createElement("div")
+    root.innerHTML = `<p>${text}</p>`
+    document.body.append(root)
+    const paragraph = root.querySelector("p")!
+    // jsdom lays nothing out, so it scrolls nothing.
+    paragraph.scrollIntoView = () => {}
+    const posted: SurfaceEvent[] = []
+    const surface = installSurface(
+      window,
+      root,
+      kit,
+      (event) => posted.push(event),
+      { formats: EDIT_FORMATS.markdown, limit: 2_000, frame: false },
+      root
+    )
+    onTestFinished(() => {
+      surface.destroy()
+      root.remove()
+    })
+    surface.handle({ type: "aos/review", on: true })
+    surface.handle({ type: "aos/edits", edits: [edit] })
+    return { paragraph, surface, posted }
+  }
+
+  it("is drawn once, though the page writes the quote its HTML escapes bare", () => {
+    const { paragraph, surface } = laidPage()
+    const drawn = paragraph.firstChild
+    surface.handle({ type: "aos/edits", edits: [edit] })
+    expect(paragraph.textContent).toBe(shown)
+    expect(paragraph.firstChild).toBe(drawn)
+  })
+
+  it("stays the block's edit while the person types in it, and is named when the edit ends", async () => {
+    const { paragraph, surface, posted } = laidPage()
+    surface.handle({
+      type: "aos/edit",
+      anchor: { quote: "9%", prefix: "keeps a ", suffix: " uplift." },
+    })
+    ;(paragraph.firstChild as Text).data = text.replace("12", "8")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    paragraph.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    )
+    expect(posted).toContainEqual(
+      expect.objectContaining({ type: "aos/edited", commit: true, laid: "e1" })
+    )
+    expect(posted).not.toContainEqual(
+      expect.objectContaining({ type: "aos/redrawn" })
+    )
   })
 })

@@ -154,7 +154,10 @@ export function installSurface(
   let review = false
   let marks: SurfaceMark[] = []
   let draft: Anchor | undefined
-  let laid = new Map<Element, { id: string; original: string }>()
+  let laid = new Map<
+    Element,
+    { id: string; original: string; html?: string | undefined }
+  >()
   let editing:
     | {
         el: HTMLElement
@@ -481,7 +484,11 @@ export function installSurface(
     if (quiet) return
     cache = undefined
     for (const [element, { id }] of laid)
-      if (records.some((record) => element.contains(record.target))) {
+      if (
+        // The person's own typing is not the page drawing the block again.
+        element !== editing?.el &&
+        records.some((record) => element.contains(record.target))
+      ) {
         laid.delete(element)
         element.removeAttribute("data-aos-edit")
         post({ type: "aos/redrawn", id })
@@ -528,7 +535,13 @@ export function installSurface(
           laid.set(element, { id: edit.id, original: element.innerHTML })
           element.setAttribute("data-aos-edit", edit.id)
         }
-        if (element.innerHTML !== edit.html) element.innerHTML = edit.html
+        // Against what was laid, not `innerHTML`, which writes quotes bare
+        // where `edit.html` escapes them: the same edit never draws again.
+        const entry = laid.get(element)!
+        if (entry.html !== edit.html) {
+          element.innerHTML = edit.html
+          entry.html = edit.html
+        }
       }
     })
     paint()
