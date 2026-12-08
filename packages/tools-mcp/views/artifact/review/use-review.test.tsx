@@ -1,11 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
+import { useFakeClock } from "../../../../../test/support/fake-clock"
 import { VIEW_LABELS } from "../../locale"
 import type { ViewApp } from "../../view"
 import { frameEvent } from "./frame"
-import type { SurfaceSelection } from "./surface"
-import { useReview, type ReviewKind } from "./use-review"
+import type { SurfaceCommand, SurfaceSelection } from "./surface"
+import { AUTO_SEND_MS, useReview, type ReviewKind } from "./use-review"
 
 const FILE_ID = "2ac3018a4fdefe21"
 
@@ -80,6 +81,62 @@ function mount(
 
 const saves = (callServerTool: ReturnType<typeof vi.fn>) =>
   callServerTool.mock.calls.filter(([{ name }]) => name === "comments_save")
+
+type Mounted = ReturnType<typeof mount>["result"]
+
+/** A surface on the selection's block that records what the layer tells it. */
+function attachSurface(result: Mounted) {
+  const surface = vi.fn<(command: SurfaceCommand) => void>()
+  act(() => {
+    result.current.attach(surface)
+    result.current.setMarkdownBlocks(selection.block, [
+      { text: selection.block, ser: selection.block },
+    ])
+  })
+  return surface
+}
+
+/** The person opens an edit on the selection's block. */
+function openEdit(result: Mounted) {
+  act(() => result.current.startEdit(selection))
+  act(() =>
+    result.current.receive({
+      type: "aos/editing",
+      rect: selection.rect,
+      formats: { b: false, i: false, c: false, href: false },
+    })
+  )
+}
+
+/** The edit ends reading `after`, on the edit the layer last laid there, as the surface reports it. */
+function endEdit(
+  result: Mounted,
+  surface: ReturnType<typeof attachSurface>,
+  after: string
+) {
+  const laid = surface.mock.calls
+    .flatMap(([command]) => (command.type === "aos/edits" ? [command] : []))
+    .at(-1)?.edits[0]
+  act(() =>
+    result.current.receive({
+      type: "aos/edited",
+      commit: true,
+      laid: laid?.id,
+      before: laid?.html ?? selection.block,
+      after,
+    })
+  )
+}
+
+const reading = (percent: string) =>
+  selection.block.replace("12%", `${percent}%`)
+const editTo = (percent: string) => ({
+  kind: "edit",
+  old: "12",
+  new: percent,
+  prefix: "renewal keeps a ",
+  suffix: "% uplift for",
+})
 
 describe("the comment layer's trust in the page", () => {
   it("makes no comment or edit from what an HTML file's frame posts, and lets it name no waiting comment as an edit", async () => {
@@ -222,20 +279,107 @@ describe("a send", () => {
     }
   )
 
-  it("opens no edit on a passage over the edit limit", async () => {
+  it("ends an open edit, keeping its change, and sends it with the rest", async () => {
+    const { app, callServerTool, sendMessage } = fakePage()
+    const { result } = mount(app)
+    await waitFor(() => expect(result.current.on).toBe(true))
+    const surface = attachSurface(result)
+    act(() => result.current.openBox(selection))
+    act(() => result.current.addComment("use the 2026 prices"))
+    openEdit(result)
+
+    await act(() => result.current.sendNow())
+    expect(surface).toHaveBeenCalledWith({ type: "aos/end-edit", commit: true })
+    expect(saves(callServerTool)).toEqual([])
+
+    endEdit(result, surface, reading("9"))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+    expect(saves(callServerTool)[0]![0].arguments.items).toEqual([
+      expect.objectContaining({
+        item: expect.objectContaining({ kind: "comment" }),
+      }),
+      { op: "add", item: editTo("9") },
+    ])
+    expect(result.current.waiting).toEqual([])
+  })
+
+  it.each([
+    ["refused to open it", { type: "aos/refused", reason: "block" }],
+    ["was replaced by a new page", { type: "aos/ready", deck: false }],
+  ] as const)(
+    "goes at once where the surface %s, so no edit is open",
+    async (_case, event) => {
+      const { app, sendMessage } = fakePage()
+      const { result } = mount(app)
+      await waitFor(() => expect(result.current.on).toBe(true))
+      attachSurface(result)
+      act(() => result.current.openBox(selection))
+      act(() => result.current.addComment("use the 2026 prices"))
+      act(() => result.current.startEdit(selection))
+      act(() => result.current.receive(event))
+
+      await act(() => result.current.sendNow())
+      expect(sendMessage).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("waits while an edit is open, and goes a full minute after it ends", async () => {
+    const clock = useFakeClock()
+    const { app, sendMessage } = fakePage()
+    const { result } = mount(app)
+    await act(() => clock.advance(0))
+    const surface = attachSurface(result)
+    act(() => result.current.setReviewing(true))
+    act(() => result.current.openBox(selection))
+    act(() => result.current.addComment("use the 2026 prices"))
+    openEdit(result)
+
+    await act(() => clock.advance(2 * AUTO_SEND_MS))
+    expect(sendMessage).not.toHaveBeenCalled()
+
+    endEdit(result, surface, reading("9"))
+    await act(() => clock.advance(AUTO_SEND_MS - 1_000))
+    expect(sendMessage).not.toHaveBeenCalled()
+    await act(() => clock.advance(1_000))
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("an edit", () => {
+  it.each([
+    ["over the edit limit", { block: "x".repeat(2_001) }, { kind: "toolong" }],
+    ["whose block takes none", { editable: false }, undefined],
+  ])("opens on no passage %s", async (_case, picked, notice) => {
     const { app } = fakePage()
     const { result } = mount(app)
     await waitFor(() => expect(result.current.on).toBe(true))
-    const send = vi.fn()
-    act(() => {
-      result.current.attach(send)
-    })
-    act(() =>
-      result.current.startEdit({ ...selection, block: "x".repeat(2_001) })
-    )
-    expect(result.current.notice).toEqual({ kind: "toolong" })
+    const surface = attachSurface(result)
+    act(() => result.current.startEdit({ ...selection, ...picked }))
+    expect(result.current.notice).toEqual(notice)
     expect(
-      send.mock.calls.some(([command]) => command.type === "aos/edit")
+      surface.mock.calls.some(([command]) => command.type === "aos/edit")
     ).toBe(false)
+  })
+
+  it("made again on a block with a waiting edit changes that edit, and one back to the file's text removes it", async () => {
+    const { app } = fakePage()
+    const { result } = mount(app)
+    await waitFor(() => expect(result.current.on).toBe(true))
+    const surface = attachSurface(result)
+
+    openEdit(result)
+    endEdit(result, surface, reading("9"))
+    const [first] = result.current.waiting
+    expect(first?.item).toEqual(editTo("9"))
+
+    openEdit(result)
+    endEdit(result, surface, reading("8"))
+    expect(result.current.waiting).toEqual([
+      expect.objectContaining({ key: first!.key, item: editTo("8") }),
+    ])
+
+    openEdit(result)
+    endEdit(result, surface, selection.block)
+    expect(result.current.waiting).toEqual([])
   })
 })

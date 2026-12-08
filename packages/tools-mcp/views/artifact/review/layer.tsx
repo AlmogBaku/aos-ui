@@ -618,16 +618,18 @@ export function ReviewOverlay({
               <MessageSquarePlus />
               {labels.comment}
             </button>
-            <button
-              type="button"
-              className={GHOST}
-              aria-label={labels.editLabel}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => review.startEdit(selection)}
-            >
-              <Pencil />
-              {labels.edit}
-            </button>
+            {selection.editable ? (
+              <button
+                type="button"
+                className={GHOST}
+                aria-label={labels.editLabel}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => review.startEdit(selection)}
+              >
+                <Pencil />
+                {labels.edit}
+              </button>
+            ) : null}
           </div>
         ) : null}
         {review.editing ? <FormatBar review={review} /> : null}

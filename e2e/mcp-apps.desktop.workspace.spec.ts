@@ -404,6 +404,17 @@ test("the artifact view comments on a Markdown passage widened to whole words, e
     "yearly"
   )
 
+  // Code takes a comment, never an edit.
+  await view.locator("pre").evaluate(selectPart, "governedGrowth")
+  await expect(
+    view.getByRole("button", { name: "Comment on the selected text" })
+  ).toBeVisible()
+  await expect(
+    view.getByRole("button", {
+      name: "Edit the passage that holds the selection",
+    })
+  ).toHaveCount(0)
+
   // A selection across two cells stops at its own cell.
   await view.getByRole("row", { name: /Basic/u }).evaluate((row) => {
     const [plan, seats] = row.querySelectorAll("td")

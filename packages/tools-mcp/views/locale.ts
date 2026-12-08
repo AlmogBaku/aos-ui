@@ -98,8 +98,6 @@ const REVIEW_EN = {
   undo: "Undo",
   dismissNotice: "Dismiss notice",
   toolong: "This passage is too long to edit here. Comment on it instead.",
-  block:
-    "Only one paragraph, heading, list item or table cell can be edited at a time.",
   drawn:
     "The page's own script draws this text, so it takes a comment, not an edit.",
   refused: "Not sent. The send was refused.",
@@ -216,7 +214,6 @@ const REVIEW_HE: ReviewLabels = {
   undo: "החזרה",
   dismissNotice: "סגירת ההודעה",
   toolong: "הקטע הזה ארוך מכדי לערוך אותו כאן. אפשר להעיר עליו במקום.",
-  block: "אפשר לערוך רק פסקה, כותרת, פריט ברשימה או תא בטבלה אחד בכל פעם.",
   drawn:
     "הסקריפט של הדף מצייר את הטקסט הזה, ולכן אפשר להעיר עליו אבל לא לערוך אותו.",
   refused: "לא נשלח. השליחה נדחתה.",

@@ -110,7 +110,7 @@ export type Notice =
   | { kind: "removed"; edit: boolean; undo: () => void }
   | { kind: "restored"; count: number }
   | {
-      kind: "toolong" | "block" | "drawn" | "refused" | "redrawn"
+      kind: "toolong" | "drawn" | "refused" | "redrawn"
     }
 
 export type ReviewBox =
@@ -511,6 +511,7 @@ export function useReview({
   }, [on, reviewing, attached])
 
   const editOpen = useRef(false)
+  const sendOnEditEnd = useRef(false)
   const editable = (picked: SurfaceSelection) =>
     picked.editable &&
     (kind !== "html" ||
@@ -527,10 +528,7 @@ export function useReview({
     command({ type: "aos/unselect" })
   }
   const startEdit = (picked: SurfaceSelection) => {
-    if (!picked.editable) {
-      setNotice({ kind: "block" })
-      return
-    }
+    if (!picked.editable) return
     if (!editable(picked)) {
       setNotice({ kind: "drawn" })
       return
@@ -627,6 +625,9 @@ export function useReview({
   const receive = (event: SurfaceEvent) => {
     switch (event.type) {
       case "aos/ready":
+        // A new page holds no open edit.
+        editOpen.current = false
+        setEditing(undefined)
         setAttached((n) => n + 1)
         return
       case "aos/selection":
@@ -667,7 +668,8 @@ export function useReview({
         finishEdit(event)
         return
       case "aos/refused":
-        setNotice({ kind: event.reason === "long" ? "toolong" : "block" })
+        editOpen.current = false
+        if (event.reason === "long") setNotice({ kind: "toolong" })
         return
       case "aos/redrawn":
         setRedrawn((now) => ({
@@ -804,8 +806,14 @@ export function useReview({
   }
 
   const sendNow = async () => {
-    if (sending || unavailable || !tools || (!waiting.length && !resend.length))
+    if (sending || unavailable || !tools) return
+    // An open edit ends first, keeping its change, and goes with the rest.
+    if (editOpen.current) {
+      sendOnEditEnd.current = true
+      command({ type: "aos/end-edit", commit: true })
       return
+    }
+    if (!waiting.length && !resend.length) return
     setSending(true)
     const taken = waiting
     const keys = new Set(taken.map((entry) => entry.key))
@@ -887,6 +895,11 @@ export function useReview({
   useEffect(() => {
     sendLatest.current = sendNow
   })
+  useEffect(() => {
+    if (!sendOnEditEnd.current || editOpen.current) return
+    sendOnEditEnd.current = false
+    void sendLatest.current()
+  }, [editing])
   // Each change to what waits, and each return from a pause, starts the
   // minute again.
   useEffect(() => {

@@ -42,7 +42,7 @@ export type SurfaceCommand =
 export type SurfaceSelection = {
   anchor: Anchor
   rect: Rect
-  /** Whether its block takes an edit: one block, short enough, not a list. */
+  /** Whether its block takes an edit: one block, short enough, holding no list or table. */
   editable: boolean
   /** Its block's text, as it reads. */
   block: string
