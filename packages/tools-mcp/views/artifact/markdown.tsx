@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -13,11 +12,9 @@ import type { ViewLabels } from "../locale"
 import type { ViewApp } from "../view"
 import { Code, codeLanguage } from "./code"
 import { CopyOver } from "./copy-button"
-import { EDIT_FORMATS, markdownBlocks } from "./review/edits"
-import { EDIT_LIMIT, kit } from "./review/kit"
+import { markdownBlocks } from "./review/edits"
 import { ReviewOverlay } from "./review/layer"
-import { installSurface } from "./review/surface"
-import { useReviewContext } from "./review/use-review"
+import { useSurface } from "./review/reviewed"
 
 function ignore() {}
 
@@ -159,7 +156,9 @@ export function Markdown({
   labels: ViewLabels["artifact"]
   style: CSSProperties
 }) {
-  const review = useReviewContext()
+  const root = useRef<HTMLDivElement>(null)
+  const wrapper = useRef<HTMLDivElement>(null)
+  const review = useSurface(root, wrapper)
   const on = review?.on === true
   const parts = useMemo(
     () => components(openLink, read, labels),
@@ -179,34 +178,10 @@ export function Markdown({
     ),
     [source, parts]
   )
-  const root = useRef<HTMLDivElement>(null)
-  const wrapper = useRef<HTMLDivElement>(null)
-  const latest = useRef(review)
-  useEffect(() => {
-    latest.current = review
-  })
+  const setBlocks = review?.setBlocks
   useLayoutEffect(() => {
-    if (on && root.current)
-      latest.current?.setMarkdownBlocks(source, markdownBlocks(root.current))
-  }, [on, rendered, source])
-  useEffect(() => {
-    if (!on || !root.current || !wrapper.current) return
-    const surface = installSurface(
-      window,
-      root.current,
-      kit,
-      (event) => latest.current?.receive(event),
-      { formats: EDIT_FORMATS.markdown, limit: EDIT_LIMIT, frame: false },
-      wrapper.current
-    )
-    const detach = latest.current?.attach(surface.handle)
-    latest.current?.setReviewing(true)
-    return () => {
-      latest.current?.setReviewing(false)
-      detach?.()
-      surface.destroy()
-    }
-  }, [on])
+    if (on && root.current) setBlocks?.(source, markdownBlocks(root.current))
+  }, [on, rendered, source, setBlocks])
   return (
     <div
       tabIndex={0}

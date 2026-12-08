@@ -1,23 +1,36 @@
-import { COMMENT_LIMITS } from "../../../../../shared/presentation/comments"
-import { kit, type EditState, type Format, type Run } from "./kit"
+import {
+  COMMENT_LIMITS,
+  type CommentPlace,
+} from "../../../../../shared/presentation/comments"
+import { csvCell, parseCsv } from "../csv"
+import { EDIT_FORMATS, kit, type EditState, type Format, type Run } from "./kit"
 
 /**
  * One edit as the store keeps it. A Markdown edit is its old and new source
- * with a few words of source around it; an HTML edit is the block's old text
- * and its new fragment, so the Agent finds the block.
+ * with a few words of source around it; an HTML or Word edit is the block's
+ * old text and its new fragment, so the Agent finds the block; a cell's is
+ * its old and new value, at its place.
  */
 export type FileEdit = {
   old: string
   new: string
   prefix?: string | undefined
   suffix?: string | undefined
+  place?: CommentPlace | undefined
 }
 
-/** The formats an edit keeps in each kind of file. */
-export const EDIT_FORMATS: Record<"markdown" | "html", Format[]> = {
-  markdown: ["b", "i", "c", "href"],
-  html: ["b", "i", "href"],
-}
+/** Each kind of file the layer reviews. */
+export type ReviewKind = keyof typeof EDIT_FORMATS | "code" | "pdf"
+
+/** The formats an edit keeps in a kind of file, and whether it takes edits. */
+export const editFormats = (kind: ReviewKind): Format[] | undefined =>
+  kind in EDIT_FORMATS
+    ? EDIT_FORMATS[kind as keyof typeof EDIT_FORMATS]
+    : undefined
+
+/** Whether a kind of file's edits are cells' values. */
+export const editsCells = (kind: ReviewKind | undefined) =>
+  kind === "csv" || kind === "sheet"
 
 const plain = (text: string) => [[text]] satisfies Run[]
 
@@ -47,13 +60,55 @@ const around = (edit: FileEdit, side: string) =>
 
 /**
  * One block of a version of the file: its text as it reads, and its content
- * as the view writes it back, Markdown or an HTML fragment.
+ * as the view writes it back, Markdown or an HTML fragment; a cell's also
+ * names its place.
  */
-export type FileBlock = { text: string; ser: string }
+export type FileBlock = {
+  text: string
+  ser: string
+  cell?: string | undefined
+  sheet?: string | undefined
+}
+
+/** Text as it reads: on one line, each run of space one. */
+const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim()
 
 /** An element's text as it reads: on one line, each run of space one. */
 export const blockText = (element: Element) =>
-  (element.textContent ?? "").replace(/\s+/gu, " ").trim()
+  oneLine(element.textContent ?? "")
+
+/** One cell as a block: its value as it reads, at its address and sheet. */
+export const cellBlock = (
+  value: string,
+  cell: string,
+  sheet?: string
+): FileBlock => ({ text: oneLine(value), ser: oneLine(value), cell, sheet })
+
+/** Every cell a CSV file's preview shows, by address, its header as row 1. */
+export const csvBlocks = (text: string) =>
+  parseCsv(text).rows.flatMap((row, at) =>
+    row.map((value, column) => cellBlock(value, csvCell(at, column)))
+  )
+
+/**
+ * Whether a version holds a cell's edit: applied when the cell at its place
+ * reads the new value, not applied when it reads the old, gone otherwise.
+ */
+export function cellEditState(
+  blocks: readonly FileBlock[],
+  edit: FileEdit
+): EditState {
+  const value =
+    blocks.find(
+      ({ cell, sheet }) =>
+        cell === edit.place?.cell && sheet === edit.place?.sheet
+    )?.text ?? ""
+  return value === edit.new
+    ? "applied"
+    : value === edit.old
+      ? "notapplied"
+      : "gone"
+}
 
 const LEAF = "p,h1,h2,h3,h4,h5,h6,li,td,th,dt,dd,figcaption,caption"
 

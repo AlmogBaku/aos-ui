@@ -10,13 +10,16 @@ import { AUTO_SEND_MS, useReview, type ReviewKind } from "./use-review"
 
 const FILE_ID = "2ac3018a4fdefe21"
 
-/** A page whose comment store keeps what it is given, and whose message send answers `sent`. */
-function fakePage(sent: { isError?: boolean } = {}) {
+/**
+ * A page whose comment store lists `stored` and keeps what it is given, and
+ * whose message send answers `sent`.
+ */
+function fakePage(sent: { isError?: boolean } = {}, stored: object[] = []) {
   let next = 0
   const callServerTool = vi.fn<ViewApp["callServerTool"]>(
     async ({ name, arguments: args }) => {
       if (name === "comments_list")
-        return { content: [], structuredContent: { items: [] } }
+        return { content: [], structuredContent: { items: stored } }
       const ops = (args as { items: { op: string; item?: object }[] }).items
       const items = ops.flatMap((op) =>
         op.op === "add"
@@ -54,12 +57,24 @@ const selection: SurfaceSelection = {
   block: "The renewal keeps a 12% uplift for the tier.",
 }
 
+/** An item the store already keeps, as the person wrote it. */
+const kept = (item: object) => ({
+  author: { kind: "person" },
+  createdAt: "2026-12-07T09:00:00.000Z",
+  ...item,
+})
+
 function mount(
   app: ViewApp,
   {
     context = { "aos/agentRunning": false },
     kind = "markdown",
-  }: { context?: Record<string, unknown>; kind?: ReviewKind } = {}
+    version = kind === "html" ? `<p>${selection.block}</p>` : selection.block,
+  }: {
+    context?: Record<string, unknown>
+    kind?: ReviewKind
+    version?: string | Blob
+  } = {}
 ) {
   return renderHook(
     (current) =>
@@ -69,7 +84,7 @@ function mount(
         filename: "brief.md",
         fileId: FILE_ID,
         kind,
-        source: kind === "html" ? `<p>${selection.block}</p>` : selection.block,
+        version,
         revision: "r1",
         active: true,
         labels: VIEW_LABELS.en.review,
@@ -89,7 +104,7 @@ function attachSurface(result: Mounted) {
   const surface = vi.fn<(command: SurfaceCommand) => void>()
   act(() => {
     result.current.attach(surface)
-    result.current.setMarkdownBlocks(selection.block, [
+    result.current.setBlocks(selection.block, [
       { text: selection.block, ser: selection.block },
     ])
   })
@@ -279,6 +294,30 @@ describe("a send", () => {
     }
   )
 
+  it("saves a reply on its thread and names the thread it answers", async () => {
+    const thread = kept({
+      kind: "comment",
+      id: "c1",
+      quote: "12% uplift",
+      text: "use the 2026 prices",
+    })
+    const { app, callServerTool, sendMessage } = fakePage({}, [thread])
+    const { result } = mount(app)
+    await waitFor(() => expect(result.current.threads).toHaveLength(1))
+    act(() => result.current.addReply("c1", "and round them"))
+    await act(() => result.current.sendNow())
+    expect(saves(callServerTool)[0]![0].arguments.items).toEqual([
+      {
+        op: "add",
+        item: { kind: "reply", parentId: "c1", text: "and round them" },
+      },
+    ])
+    const text = sendMessage.mock.calls[0]![0].content[0].text as string
+    expect(text.split("\n\n")[1]).toBe(
+      'c1 · reply on "12% uplift" — and round them'
+    )
+  })
+
   it("ends an open edit, keeping its change, and sends it with the rest", async () => {
     const { app, callServerTool, sendMessage } = fakePage()
     const { result } = mount(app)
@@ -347,11 +386,17 @@ describe("a send", () => {
 
 describe("an edit", () => {
   it.each([
-    ["over the edit limit", { block: "x".repeat(2_001) }, { kind: "toolong" }],
-    ["whose block takes none", { editable: false }, undefined],
-  ])("opens on no passage %s", async (_case, picked, notice) => {
+    [
+      "over the edit limit",
+      { block: "x".repeat(2_001) },
+      { kind: "toolong" },
+      "markdown",
+    ],
+    ["whose block takes none", { editable: false }, undefined, "markdown"],
+    ["of a PDF, which takes comments alone", {}, undefined, "pdf"],
+  ] as const)("opens on no passage %s", async (_case, picked, notice, kind) => {
     const { app } = fakePage()
-    const { result } = mount(app)
+    const { result } = mount(app, { kind })
     await waitFor(() => expect(result.current.on).toBe(true))
     const surface = attachSurface(result)
     act(() => result.current.startEdit({ ...selection, ...picked }))
@@ -406,4 +451,175 @@ describe("an edit", () => {
     act(() => result.current.receive({ ...report }))
     expect(laid()).toBe(before)
   })
+})
+
+describe("an edit in each kind of file", () => {
+  const blob = new Blob(["synthetic"])
+  const payment = "Payment is due within 30 days."
+  it.each([
+    [
+      "a CSV file's cell, by its address",
+      "csv",
+      "item,price\nlamp,$40",
+      undefined,
+      { before: "$40", after: "$45 & up", place: { cell: "B2" } },
+      { kind: "edit", old: "$40", new: "$45 & up", place: { cell: "B2" } },
+    ],
+    [
+      "a spreadsheet's cell, on the sheet on screen",
+      "sheet",
+      blob,
+      { sheet: "Leads" },
+      { before: "40", after: "45", place: { cell: "F2" } },
+      {
+        kind: "edit",
+        old: "40",
+        new: "45",
+        place: { sheet: "Leads", cell: "F2" },
+      },
+    ],
+    [
+      "a Word paragraph, with the bold its run sets by its style",
+      "docx",
+      blob,
+      undefined,
+      {
+        before: payment,
+        after:
+          'Payment is due within <span style="font-weight: bold">45</span> days.',
+        place: { block: 1 },
+      },
+      {
+        kind: "edit",
+        old: payment,
+        new: "Payment is due within <strong>45</strong> days.",
+        place: { block: 1 },
+      },
+    ],
+    [
+      "a Markdown block, on the one of its alike it was made on",
+      "markdown",
+      selection.block,
+      undefined,
+      { before: selection.block, after: reading("9"), place: { block: 1 } },
+      { ...editTo("9"), place: { block: 1 } },
+    ],
+  ] as const)("is %s", async (_case, kind, version, showing, edited, item) => {
+    const { app } = fakePage()
+    const { result } = mount(app, { kind, version })
+    await waitFor(() => expect(result.current.on).toBe(true))
+    attachSurface(result)
+    if (showing)
+      act(() => result.current.setShowing({ ...showing, show: vi.fn() }))
+    act(() => result.current.startEdit(selection))
+    act(() =>
+      result.current.receive({ type: "aos/edited", commit: true, ...edited })
+    )
+    expect(result.current.waiting.map((entry) => entry.item)).toEqual([item])
+  })
+
+  it.each([
+    [
+      "a CSV file's cell, as its text reads",
+      "csv",
+      "item,price\nlamp,$45",
+      { old: "$40", new: "$45", place: { cell: "B2" } },
+      () => undefined,
+    ],
+    [
+      "a spreadsheet's cell, as its preview reports the sheets",
+      "sheet",
+      blob,
+      { old: "40", new: "45", place: { sheet: "Leads", cell: "F2" } },
+      (result: Mounted) =>
+        result.current.setBlocks(blob, [
+          { text: "45", ser: "45", sheet: "Leads", cell: "F2" },
+        ]),
+    ],
+    [
+      "a Word paragraph, as its frame reports the paragraphs",
+      "docx",
+      blob,
+      { old: payment, new: "Payment is due within <strong>45</strong> days." },
+      (result: Mounted) =>
+        result.current.receive({
+          type: "aos/blocks",
+          blocks: [
+            {
+              text: "Payment is due within 45 days.",
+              ser: "Payment is due within <strong>45</strong> days.",
+            },
+          ],
+        }),
+    ],
+  ] as const)(
+    "reads as applied in a version where %s",
+    async (_case, kind, version, edit, report) => {
+      const { app } = fakePage({}, [kept({ kind: "edit", id: "e1", ...edit })])
+      const { result } = mount(app, { kind, version })
+      await waitFor(() => expect(result.current.threads).toHaveLength(1))
+      act(() => report(result))
+      expect(result.current.threads[0]!.status).toBe("applied")
+    }
+  )
+})
+
+describe("a file shown a page or a sheet at a time", () => {
+  it.each([
+    ["a PDF", "pdf", { page: 1 }, { page: 2 }],
+    [
+      "a spreadsheet",
+      "sheet",
+      { sheet: "Q1", cell: "B2" },
+      { sheet: "Q2", cell: "B2" },
+    ],
+  ] as const)(
+    "in %s marks only what is on screen, and turns to another's item",
+    async (_case, kind, here, there) => {
+      const comment = (id: string, place: object) =>
+        kept({ kind: "comment", id, quote: "12% uplift", text: "why", place })
+      const { app } = fakePage({}, [comment("c1", here), comment("c2", there)])
+      const { result } = mount(app, { kind, version: new Blob(["synthetic"]) })
+      await waitFor(() => expect(result.current.threads).toHaveLength(2))
+      const surface = attachSurface(result)
+      const show = vi.fn()
+      const showing = (place: { page?: number; sheet?: string }) =>
+        act(() =>
+          result.current.setShowing({
+            page: place.page,
+            sheet: place.sheet,
+            show,
+          })
+        )
+      showing(here)
+      const marked = () =>
+        surface.mock.calls
+          .flatMap(([command]) =>
+            command.type === "aos/marks" ? [command] : []
+          )
+          .at(-1)
+          ?.marks.map(({ id }) => id)
+      const revealed = () =>
+        surface.mock.calls.filter(([command]) => command.type === "aos/reveal")
+      expect(marked()).toEqual(["c1"])
+
+      act(() => result.current.reveal("c2"))
+      expect(show).toHaveBeenCalledWith(there)
+      expect(revealed()).toEqual([])
+
+      showing(there)
+      expect(marked()).toEqual(["c2"])
+      act(() =>
+        result.current.receive({
+          type: "aos/layout",
+          marks: [{ id: "c2", rect: selection.rect }],
+          missing: [],
+          unlaid: [],
+          width: 400,
+          height: 300,
+        })
+      )
+      expect(revealed()).toEqual([[{ type: "aos/reveal", id: "c2" }]])
+    }
+  )
 })

@@ -28,6 +28,9 @@ import type { ViewApp } from "../view"
 import { bytesOf } from "./file"
 import { PdfSidebar } from "./pdf-sidebar"
 import styles from "./pdf-preview.module.css"
+import { ReviewOverlay } from "./review/layer"
+import { useSurface } from "./review/reviewed"
+import { useReviewContext } from "./review/use-review"
 import type { Room } from "./room"
 import { ZoomPane, type Space, type Turn } from "./zoom"
 
@@ -131,7 +134,8 @@ function slideIn(sheet: HTMLElement, forward: boolean) {
  * One page fitted to the width of the space and zoomed, with its text laid
  * over it for selection and screen readers. A page is drawn off screen and
  * shown once whole, so the one before stays until it is; while a zoom
- * settles, the drawn page and its text scale together.
+ * settles, the drawn page and its text scale together. In the side panel and
+ * full screen its text is the review surface, the layer drawn over the page.
  */
 function PdfSheet({
   pdf,
@@ -152,6 +156,7 @@ function PdfSheet({
   const canvas = useRef<HTMLCanvasElement>(null)
   const text = useRef<HTMLDivElement>(null)
   const shown = useRef<number | undefined>(undefined)
+  const review = useSurface(text, sheet)
 
   useEffect(() => {
     let cancelled = false
@@ -238,6 +243,7 @@ function PdfSheet({
     >
       <canvas ref={canvas} aria-hidden="true" />
       <div ref={text} />
+      {review?.on ? <ReviewOverlay review={review} /> : null}
     </div>
   )
 }
@@ -247,7 +253,8 @@ function PdfSheet({
  * controls among the view's and a sidebar of the file's outline and pages
  * that the reader opens, which slides open beside the page or over it. The
  * keys that scroll the page turn it at its edge, and Home and End turn to the
- * first and last.
+ * first and last. It tells the review layer which page shows, and turns to
+ * another's item.
  */
 export function PdfPages({
   pdf,
@@ -263,6 +270,17 @@ export function PdfPages({
   const [sidebar, setSidebar] = useState(false)
   const compact = useContext(Compact)
   const overlay = room.width < SIDEBAR_BESIDE_WIDTH
+  const setShowing = useReviewContext()?.setShowing
+  useEffect(() => {
+    if (!setShowing) return
+    setShowing({
+      page,
+      show: (place) => {
+        if (place.page && place.page <= pages) setPage(place.page)
+      },
+    })
+    return () => setShowing(undefined)
+  }, [page, pages, setShowing])
 
   const turn = (to: Turn) => {
     const next =

@@ -42,7 +42,12 @@ import { CopyButton } from "./artifact/copy-button"
 import { CsvTable } from "./artifact/csv-table"
 import { DocxPreview } from "./artifact/docx-preview"
 import { ReviewStatus, ReviewToolbar } from "./artifact/review/layer"
-import { ReviewProvider, useReview } from "./artifact/review/use-review"
+import { Reviewed } from "./artifact/review/reviewed"
+import {
+  ReviewProvider,
+  useReview,
+  type ReviewKind,
+} from "./artifact/review/use-review"
 import { HtmlPreview } from "./artifact/html-preview"
 import { Markdown } from "./artifact/markdown"
 import { MediaPlayer } from "./artifact/media-player"
@@ -190,13 +195,15 @@ function TextPreview({
       )
     case "code":
       return (
-        <Code
-          code={preview.text}
-          language={preview.language}
-          label={filename}
-          read={app.readServerResource}
-          style={size}
-        />
+        <Reviewed>
+          <Code
+            code={preview.text}
+            language={preview.language}
+            label={filename}
+            read={app.readServerResource}
+            style={size}
+          />
+        </Reviewed>
       )
     case "plain":
       return (
@@ -297,6 +304,23 @@ function Preview({
     case "none":
       return <Status>{labels.noPreview}</Status>
   }
+}
+
+/** How the comment and edit layer reviews a preview, if it does. */
+function reviewKind(preview: FilePreview | undefined): ReviewKind | undefined {
+  switch (preview?.kind) {
+    case "html":
+    case "pdf":
+    case "sheet":
+      return preview.kind
+    case "document":
+      return "docx"
+    case "text":
+      return preview.format === "json" || preview.format === "plain"
+        ? undefined
+        : preview.format
+  }
+  return undefined
 }
 
 /** Each kind's icon on the file's card. */
@@ -525,9 +549,9 @@ export function ArtifactView({
   const box = useRef<HTMLDivElement>(null)
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
   const room = useRoom(root, box, expanded && file.state.status === "ready")
-  // The comment and edit layer, for Markdown and HTML in the side panel and
-  // full screen; its state lives here, so it carries between the two. It is
-  // on the file its result names, only where the result says the server
+  // The comment and edit layer, for every file it reviews in the side panel
+  // and full screen; its state lives here, so it carries between the two. It
+  // is on the file its result names, only where the result says the server
   // keeps comments and only in a tool call's own view: an Artifact's view has
   // no call to reach the comment tools through.
   const review = useReview({
@@ -535,14 +559,13 @@ export function ArtifactView({
     context,
     filename: value.filename,
     fileId: context?.toolInfo && value.comments ? value.fileId : undefined,
-    kind:
-      ready?.kind === "html"
-        ? "html"
-        : ready?.kind === "text" && ready.format === "markdown"
-          ? "markdown"
+    kind: reviewKind(ready),
+    version:
+      ready?.kind === "html" || ready?.kind === "text"
+        ? ready.text
+        : ready && "blob" in ready
+          ? ready.blob
           : undefined,
-    source:
-      ready?.kind === "html" || ready?.kind === "text" ? ready.text : undefined,
     revision,
     active: expanded,
     labels: labels.review,

@@ -1,6 +1,9 @@
 import { describe, expect, it, onTestFinished } from "vitest"
 
 import {
+  cellBlock,
+  cellEditState,
+  csvBlocks,
   htmlBlocks,
   htmlEditState,
   markdownEdit,
@@ -294,6 +297,41 @@ describe("whether a new version holds an edit", () => {
     expect(htmlEditState(htmlBlocks("<p>A 12% uplift.</p>"), change)).toBe(
       "notapplied"
     )
+  })
+
+  it.each([
+    [
+      "applied",
+      "where its cell reads the new value",
+      csvBlocks("item,price\nlamp,$45"),
+      {},
+    ],
+    [
+      "notapplied",
+      "where its cell still reads the old, though another reads the new",
+      csvBlocks("item,price\nlamp,$40\ndesk,$45"),
+      {},
+    ],
+    [
+      "gone",
+      "where its cell reads neither",
+      csvBlocks("item,price\nlamp,$50"),
+      {},
+    ],
+    [
+      "gone",
+      "where only another sheet's cell at its address reads the new",
+      [cellBlock("$45", "B2", "Q2")],
+      { sheet: "Q1" },
+    ],
+  ])("reads a cell's edit as %s %s", (state, _case, blocks, sheet) => {
+    expect(
+      cellEditState(blocks, {
+        old: "$40",
+        new: "$45",
+        place: { ...sheet, cell: "B2" },
+      })
+    ).toBe(state)
   })
 })
 

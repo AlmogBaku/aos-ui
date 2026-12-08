@@ -13,13 +13,17 @@ import {
   COMMENT_LIMITS,
   newCommentItemSchema,
   type CommentItem,
+  type CommentPlace,
   type NewCommentItem,
 } from "../../../../../shared/presentation/comments"
 import type { ViewLabels, ViewLocale } from "../../locale"
 import type { ViewApp } from "../../view"
 import {
-  EDIT_FORMATS,
   blockText,
+  cellEditState,
+  csvBlocks,
+  editFormats,
+  editsCells,
   htmlBlocks,
   htmlEditState,
   htmlFragment,
@@ -28,6 +32,8 @@ import {
   markdownEditState,
   markdownRuns,
   type FileBlock,
+  type FileEdit,
+  type ReviewKind,
 } from "./edits"
 import {
   EDIT_LIMIT,
@@ -45,10 +51,21 @@ import type {
   SurfaceCommand,
   SurfaceEvent,
   SurfaceMark,
+  SurfacePlace,
   SurfaceSelection,
 } from "./surface"
 
-export type ReviewKind = keyof typeof EDIT_FORMATS
+export type { ReviewKind } from "./edits"
+
+/**
+ * The part of a paged file its preview shows, a PDF's page or a workbook's
+ * sheet, and how the preview turns to another item's.
+ */
+export type Showing = {
+  page?: number | undefined
+  sheet?: string | undefined
+  show: (place: CommentPlace) => void
+}
 
 /** Something that waits for the next send: a new comment, edit, or reply. */
 export type Waiting = {
@@ -119,6 +136,7 @@ export type ReviewBox =
       anchor: Anchor
       rect: Rect
       slide?: number | undefined
+      place?: CommentPlace | undefined
       key?: string
     }
   | { kind: "reply"; threadId: string }
@@ -160,16 +178,10 @@ function storedAnchor(anchor: Anchor): Anchor {
 }
 
 /** The passage an edit's highlight finds: its new words, as they read. */
-function editAnchor(
-  kind: ReviewKind,
-  item: {
-    old: string
-    new: string
-    prefix?: string | undefined
-    suffix?: string | undefined
-  }
-): Anchor {
-  if (kind === "html") {
+function editAnchor(kind: ReviewKind, item: FileEdit): Anchor {
+  if (editsCells(kind))
+    return { quote: item.new || item.old, prefix: "", suffix: "" }
+  if (kind === "html" || kind === "docx") {
     const body = new DOMParser().parseFromString(item.new, "text/html").body
     return { quote: blockText(body) || item.old, prefix: "", suffix: "" }
   }
@@ -204,7 +216,7 @@ export function useReview({
   filename,
   fileId,
   kind,
-  source,
+  version,
   revision,
   active,
   labels,
@@ -215,7 +227,11 @@ export function useReview({
   filename: string
   fileId: string | undefined
   kind: ReviewKind | undefined
-  source: string | undefined
+  /**
+   * The file as this version reads: its text, or the bytes of a PDF, a
+   * spreadsheet or a Word document, whose preview reports its blocks.
+   */
+  version: string | Blob | undefined
   revision: string | undefined
   active: boolean
   labels: ViewLabels["review"]
@@ -224,7 +240,11 @@ export function useReview({
   const agentRunning = context?.["aos/agentRunning"] === true
   const sendSteers = context?.["aos/sendSteers"] === true
   const on =
-    active && kind !== undefined && fileId !== undefined && source !== undefined
+    active &&
+    kind !== undefined &&
+    fileId !== undefined &&
+    version !== undefined
+  const formats = kind && editFormats(kind)
 
   const tools = useMemo(
     () => (fileId ? commentTools(app, fileId) : undefined),
@@ -258,39 +278,53 @@ export function useReview({
     () => (redrawnIn.revision === revision ? redrawnIn.ids : new Set<string>()),
     [redrawnIn, revision]
   )
-  const [mdBlocks, setMdBlocks] = useState<{
-    source: string
+  const [reported, setBlocks] = useState<{
+    version: string | Blob | undefined
     blocks: FileBlock[]
   }>()
+  /** Records the blocks the preview drew of `forVersion`. */
+  const recordBlocks = useCallback(
+    (forVersion: string | Blob, next: FileBlock[]) =>
+      setBlocks({ version: forVersion, blocks: next }),
+    []
+  )
+  const [showing, setShowing] = useState<Showing>()
+  /** Whether an item's place is on the page or sheet the preview shows. */
+  const onScreen = useCallback(
+    (place: CommentPlace | undefined) =>
+      (place?.page === undefined || place.page === showing?.page) &&
+      (place?.sheet === undefined || place.sheet === showing?.sheet),
+    [showing]
+  )
 
   const say = (text: string) => {
     setAnnouncement("")
     requestAnimationFrame(() => setAnnouncement(text))
   }
 
-  // The blocks of this version: Markdown's as the view rendered them, and
-  // an HTML file's as its source parses, since scripts may draw others.
+  // The blocks of this version: an HTML file's as its source parses, since
+  // scripts may draw others, and a CSV file's cells; any other's as its
+  // preview reports them.
   const blocks = useMemo(
     () =>
-      kind === "html" && source !== undefined
-        ? htmlBlocks(source)
-        : mdBlocks?.source === source
-          ? mdBlocks?.blocks
-          : undefined,
-    [kind, source, mdBlocks]
+      typeof version === "string" && kind === "html"
+        ? htmlBlocks(version)
+        : typeof version === "string" && kind === "csv"
+          ? csvBlocks(version)
+          : reported?.version === version
+            ? reported?.blocks
+            : undefined,
+    [kind, version, reported]
   )
   const editState = useCallback(
-    (item: {
-      old: string
-      new: string
-      prefix?: string | undefined
-      suffix?: string | undefined
-    }): EditState | undefined =>
+    (item: FileEdit): EditState | undefined =>
       blocks === undefined
         ? undefined
-        : kind === "html"
-          ? htmlEditState(blocks, item)
-          : markdownEditState(blocks, item),
+        : kind === "markdown"
+          ? markdownEditState(blocks, item)
+          : editsCells(kind)
+            ? cellEditState(blocks, item)
+            : htmlEditState(blocks, item),
     [blocks, kind]
   )
 
@@ -427,63 +461,70 @@ export function useReview({
     [threads]
   )
 
-  // What the surface draws.
+  // What the surface draws: the items on the page or sheet on screen. A
+  // comment whose passage is gone stays, so the surface goes on finding none.
   const marks = useMemo<SurfaceMark[]>(() => {
     if (!kind) return []
-    const out: SurfaceMark[] = []
-    for (const thread of threads) {
-      if (thread.status === "resolved" || thread.status === "changed") continue
-      const status: MarkStatus =
-        thread.status === "sent" ? "sent" : thread.status
-      out.push({
-        id: thread.id,
-        status,
-        kind: thread.item.kind,
-        anchor:
-          thread.item.kind === "edit"
-            ? editAnchor(kind, thread.item)
-            : {
-                quote: thread.item.quote,
-                prefix: thread.item.prefix ?? "",
-                suffix: thread.item.suffix ?? "",
-              },
-      })
-    }
-    for (const draft of drafts) {
-      const item = draft.item
-      if (item.kind === "reply") continue
-      out.push({
-        id: draft.key,
-        status: draft.status,
-        kind: item.kind,
-        anchor:
-          item.kind === "edit"
-            ? editAnchor(kind, item)
-            : {
-                quote: item.quote,
-                prefix: item.prefix ?? "",
-                suffix: item.suffix ?? "",
-              },
-      })
-    }
-    return out
-  }, [kind, threads, drafts])
+    const mark = (
+      id: string,
+      status: MarkStatus,
+      item: Exclude<NewCommentItem, { kind: "reply" }>
+    ): SurfaceMark[] =>
+      onScreen(item.place)
+        ? [
+            {
+              id,
+              status,
+              kind: item.kind,
+              cell: item.place?.cell,
+              anchor:
+                item.kind === "edit"
+                  ? editAnchor(kind, item)
+                  : {
+                      quote: item.quote,
+                      prefix: item.prefix ?? "",
+                      suffix: item.suffix ?? "",
+                    },
+            },
+          ]
+        : []
+    return [
+      ...threads.flatMap((thread) =>
+        thread.status === "resolved" ||
+        (thread.status === "changed" && thread.item.kind === "edit")
+          ? []
+          : mark(
+              thread.id,
+              thread.status === "changed" ? "open" : thread.status,
+              thread.item
+            )
+      ),
+      ...drafts.flatMap((draft) =>
+        draft.item.kind === "reply"
+          ? []
+          : mark(draft.key, draft.status, draft.item)
+      ),
+    ]
+  }, [kind, threads, drafts, onScreen])
 
   const edits = useMemo<LaidEdit[]>(() => {
-    if (!kind || !blocks) return []
-    const lay = (
-      id: string,
-      item: {
-        old: string
-        new: string
-        prefix?: string | undefined
-        suffix?: string | undefined
-      }
-    ): LaidEdit[] => {
-      if (kind === "html")
-        return [{ id, block: item.old, html: htmlFragment(item.new) }]
-      const laid = layMarkdownEdit(blocks, item)
-      return laid ? [{ id, ...laid }] : []
+    if (!kind) return []
+    const lay = (id: string, item: FileEdit): LaidEdit[] => {
+      if (!onScreen(item.place)) return []
+      const at = item.place?.block
+      if (editsCells(kind))
+        return [
+          {
+            id,
+            block: item.old,
+            html: kit.escapeHtml(item.new),
+            cell: item.place?.cell,
+          },
+        ]
+      if (kind !== "markdown")
+        return [{ id, block: item.old, html: htmlFragment(item.new), at }]
+      const laid = blocks && layMarkdownEdit(blocks, item)
+      return laid ? [{ id, ...laid, at }] : []
     }
     return [
       ...threads.flatMap((thread) =>
@@ -496,7 +537,7 @@ export function useReview({
         draft.item.kind === "edit" ? lay(draft.key, draft.item) : []
       ),
     ]
-  }, [kind, blocks, threads, drafts])
+  }, [kind, blocks, threads, drafts, onScreen])
 
   // The surface: commands to it, and what it reports.
   const surface = useRef<((command: SurfaceCommand) => void) | undefined>(
@@ -522,6 +563,24 @@ export function useReview({
     picked.editable &&
     (kind !== "html" ||
       (blocks ?? []).some(({ text }) => text === picked.block))
+  /** What the page reports selected, which takes an edit only where its file does. */
+  const own = (picked: SurfaceSelection): SurfaceSelection => ({
+    ...picked,
+    editable: picked.editable && formats !== undefined,
+  })
+  /** An item's place: where the surface found it, on the page or sheet on screen. */
+  const placeAt = (at: SurfacePlace | undefined): CommentPlace | undefined => {
+    const place = Object.fromEntries(
+      Object.entries({
+        page: showing?.page,
+        sheet: at?.cell ? showing?.sheet : undefined,
+        line: at?.line,
+        cell: at?.cell,
+        block: at?.cell ? undefined : at?.block || undefined,
+      }).filter(([, value]) => value !== undefined)
+    )
+    return Object.keys(place).length ? place : undefined
+  }
 
   const openBox = (picked: SurfaceSelection) => {
     setBox({
@@ -529,12 +588,13 @@ export function useReview({
       anchor: storedAnchor(picked.anchor),
       rect: picked.rect,
       slide: picked.slide,
+      place: placeAt(picked.place),
     })
     setSelection(undefined)
     command({ type: "aos/unselect" })
   }
   const startEdit = (picked: SurfaceSelection) => {
-    if (!picked.editable) return
+    if (!own(picked).editable) return
     if (!editable(picked)) {
       setNotice({ kind: "drawn" })
       return
@@ -555,10 +615,9 @@ export function useReview({
     // Only an edit the view opened ends in one; the page cannot report one.
     if (!editOpen.current) return
     editOpen.current = false
-    if (!event.commit || !kind) return
+    if (!event.commit || !kind || !formats) return
     const parse = (html: string) =>
       new DOMParser().parseFromString(html, "text/html").body
-    const formats = EDIT_FORMATS[kind]
     const beforeRuns = kit.readRuns(parse(event.before), formats)
     const afterRuns = kit.readRuns(parse(event.after), formats)
     const afterText = kit.textOf(afterRuns)
@@ -573,21 +632,30 @@ export function useReview({
     const laidEdit = edits.find((entry) => entry.id === event.laid)
     const draft = laidEdit && drafts.find((entry) => entry.key === laidEdit.id)
     const thread = laidEdit && threads.find((entry) => entry.id === laidEdit.id)
+    // A laid edit keeps its own place; a new one is where the surface found it.
+    const laidItem = draft?.item ?? thread?.item
+    const place = laidEdit
+      ? laidItem?.kind === "edit"
+        ? laidItem.place
+        : undefined
+      : placeAt(event.place)
+    const placed = place ? { place } : {}
     let item: NewCommentItem | undefined
-    if (kind === "html") {
-      const old = laidEdit?.block ?? kit.textOf(beforeRuns)
-      const fragment = kit.runsHtml(afterRuns)
-      const same = laidEdit
-        ? afterText === old && !afterRuns.some(([, marks]) => marks)
-        : kit.enc(afterRuns) === kit.enc(beforeRuns)
-      item = same ? undefined : { kind: "edit", old, new: fragment }
-    } else {
+    if (kind === "markdown") {
       const original = laidEdit
         ? blocks?.find(({ text }) => text === laidEdit.block)?.ser
         : kit.runsMarkdown(beforeRuns)
       if (original === undefined) return
       const change = markdownEdit(original, kit.runsMarkdown(afterRuns))
-      item = change && { kind: "edit", ...change }
+      item = change && { kind: "edit", ...change, ...placed }
+    } else {
+      const old = laidEdit?.block ?? kit.textOf(beforeRuns)
+      // A cell's value is its text alone; a block's keeps its formats.
+      const value = editsCells(kind) ? afterText : kit.runsHtml(afterRuns)
+      const same = laidEdit
+        ? afterText === old && !afterRuns.some(([, marks]) => marks)
+        : kit.enc(afterRuns) === kit.enc(beforeRuns)
+      item = same ? undefined : { kind: "edit", old, new: value, ...placed }
     }
     if (
       item?.kind === "edit" &&
@@ -638,7 +706,9 @@ export function useReview({
         return
       case "aos/selection":
         setSelection(
-          event.anchor && event.rect ? (event as SurfaceSelection) : undefined
+          event.anchor && event.rect
+            ? own(event as SurfaceSelection)
+            : undefined
         )
         return
       case "aos/layout":
@@ -650,7 +720,7 @@ export function useReview({
       case "aos/key":
         if (event.key === "comment" && event.selection) openBox(event.selection)
         else if (event.key === "edit" && event.selection)
-          startEdit(event.selection)
+          startEdit(own(event.selection))
         else if (event.key === "escape") {
           setBox(undefined)
           setOpenCard(undefined)
@@ -691,8 +761,31 @@ export function useReview({
       case "aos/deck":
         setDeck(event)
         return
+      case "aos/blocks":
+        setBlocks({ version, blocks: event.blocks })
+        return
     }
   }
+
+  // An item on another page or sheet is shown once its page or sheet is.
+  const [revealing, setRevealing] = useState<string>()
+  const reveal = (id: string) => {
+    setOpenCard(id)
+    const item =
+      threads.find((thread) => thread.id === id)?.item ??
+      drafts.find((draft) => draft.key === id)?.item
+    const place = item?.kind === "reply" ? undefined : item?.place
+    if (place && !onScreen(place)) {
+      setRevealing(id)
+      showing?.show(place)
+    } else command({ type: "aos/reveal", id })
+  }
+  useEffect(() => {
+    if (!revealing || !layout?.marks.some((mark) => mark.id === revealing))
+      return
+    setRevealing(undefined)
+    command({ type: "aos/reveal", id: revealing })
+  }, [layout, revealing])
 
   const attach = (send: (next: SurfaceCommand) => void) => {
     surface.current = send
@@ -726,6 +819,7 @@ export function useReview({
             quote,
             ...(prefix ? { prefix } : {}),
             ...(suffix ? { suffix } : {}),
+            ...(box.place ? { place: box.place } : {}),
             text: clean,
           },
           slide: box.slide,
@@ -787,6 +881,7 @@ export function useReview({
         id: item.id,
         quote: item.quote,
         text: item.text,
+        place: item.place,
       }
     if (item.kind === "edit")
       return {
@@ -796,6 +891,7 @@ export function useReview({
         new: item.new,
         prefix: item.prefix,
         suffix: item.suffix,
+        place: item.place,
       }
     const parent = stored.find((other) => other.id === item.parentId)
     return {
@@ -968,8 +1064,9 @@ export function useReview({
     receive,
     command,
     setReviewing,
-    setMarkdownBlocks: (forSource: string, next: FileBlock[]) =>
-      setMdBlocks({ source: forSource, blocks: next }),
+    setBlocks: recordBlocks,
+    setShowing,
+    reveal,
     openBox,
     startEdit,
     editDraft: (key: string) => {

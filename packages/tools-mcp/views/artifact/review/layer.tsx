@@ -30,6 +30,7 @@ import type { CommentItem } from "../../../../../shared/presentation/comments"
 import { INTL_LOCALE } from "../../locale"
 import { IconButton } from "../../ui/icon-button"
 import { cn } from "../../ui/cn"
+import { editFormats } from "./edits"
 import { kit } from "./kit"
 import type { Rect } from "./surface"
 import type { Draft, Review, Thread } from "./use-review"
@@ -110,7 +111,7 @@ function Diff({
   }
 }) {
   const text = (value: string) =>
-    review.kind === "html"
+    review.kind === "html" || review.kind === "docx"
       ? (new DOMParser().parseFromString(value, "text/html").body.textContent ??
         "")
       : value
@@ -668,10 +669,11 @@ function FormatBar({ review }: { review: Review }) {
   useEffect(() => {
     if (editing.link) field.current?.focus()
   }, [editing.link])
-  const formats =
-    review.kind === "markdown"
-      ? (["b", "i", "c"] as const)
-      : (["b", "i"] as const)
+  // A cell's edit keeps no format at all.
+  const kept = (review.kind && editFormats(review.kind)) ?? []
+  const formats = (["b", "i", "c"] as const).filter((format) =>
+    kept.includes(format)
+  )
   const icons = { b: <Bold />, i: <Italic />, c: <CodeIcon /> }
   const applyLink = () => {
     if (!kit.isHttps(address)) {
@@ -717,18 +719,22 @@ function FormatBar({ review }: { review: Review }) {
             {icons[format]}
           </IconButton>
         ))}
-        <IconButton
-          label={editing.formats.href ? labels.removeLink : labels.href}
-          pressed={editing.formats.href}
-          onClick={() =>
-            editing.formats.href
-              ? review.command({ type: "aos/format", format: "href" })
-              : review.setEditing({ ...editing, link: !editing.link })
-          }
-        >
-          <Link />
-        </IconButton>
-        <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+        {kept.includes("href") ? (
+          <IconButton
+            label={editing.formats.href ? labels.removeLink : labels.href}
+            pressed={editing.formats.href}
+            onClick={() =>
+              editing.formats.href
+                ? review.command({ type: "aos/format", format: "href" })
+                : review.setEditing({ ...editing, link: !editing.link })
+            }
+          >
+            <Link />
+          </IconButton>
+        ) : null}
+        {kept.length ? (
+          <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+        ) : null}
         <span className="ms-auto flex gap-1">
           <button
             type="button"
@@ -845,10 +851,7 @@ export function ReviewToolbar({ review }: { review: Review }) {
                 ].map((entry) => (
                   <Menu.Item
                     key={entry.id}
-                    onClick={() => {
-                      review.command({ type: "aos/reveal", id: entry.id })
-                      review.setOpenCard(entry.id)
-                    }}
+                    onClick={() => review.reveal(entry.id)}
                     className="flex cursor-pointer flex-col gap-1 rounded-sm px-2 py-1.5 outline-none select-none data-highlighted:bg-muted"
                   >
                     <span className="flex items-center gap-1.5 text-xs">
