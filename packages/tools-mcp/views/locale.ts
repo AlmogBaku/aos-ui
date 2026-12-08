@@ -33,6 +33,7 @@ const heItemsAnd = (comments: number, edits: number) =>
 const REVIEW_EN = {
   layer: "Comments and edits",
   hint: "Select text to comment or edit",
+  commentHint: "Select text to comment",
   items: enItems,
   countLabel: (comments: number, edits: number) =>
     `${enItemsAnd(comments, edits)} on the file`,
@@ -155,6 +156,7 @@ export type ReviewLabels = typeof REVIEW_EN
 const REVIEW_HE: ReviewLabels = {
   layer: "הערות ועריכות",
   hint: "סמנו טקסט כדי להעיר או לערוך",
+  commentHint: "סמנו טקסט כדי להעיר",
   items: heItems,
   countLabel: (comments, edits) => `${heItemsAnd(comments, edits)} על הקובץ`,
   comment: "הערה",
