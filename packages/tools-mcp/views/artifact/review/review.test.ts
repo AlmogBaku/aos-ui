@@ -280,4 +280,27 @@ describe("an edit laid over the page", () => {
       expect.objectContaining({ type: "aos/redrawn" })
     )
   })
+
+  it("stays open through a press on its formatting bar, and ends at a press elsewhere", () => {
+    const { paragraph, surface, posted } = laidPage()
+    const bar = document.createElement("div")
+    bar.setAttribute("data-review-bar", "")
+    bar.innerHTML = "<button>Bold</button>"
+    document.body.append(bar)
+    onTestFinished(() => bar.remove())
+    surface.handle({
+      type: "aos/edit",
+      anchor: { quote: "9%", prefix: "keeps a ", suffix: " uplift." },
+    })
+    const press = (target: Element) =>
+      target.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }))
+    const ended = () => posted.filter(({ type }) => type === "aos/edited")
+
+    press(bar.querySelector("button")!)
+    expect(ended()).toEqual([])
+    expect(paragraph.getAttribute("contenteditable")).toBe("true")
+
+    press(document.body)
+    expect(ended()).toEqual([expect.objectContaining({ commit: true })])
+  })
 })

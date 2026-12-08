@@ -1051,7 +1051,13 @@ export function installSurface(
       !!selection &&
       !selection.isCollapsed &&
       root.contains(selection.anchorNode)
-    if (editing && !editing.el.contains(event.target as Node)) endEdit(true)
+    // A press elsewhere ends the edit, but not one on its formatting bar.
+    if (
+      editing &&
+      !editing.el.contains(event.target as Node) &&
+      !(event.target as Element).closest?.("[data-review-bar]")
+    )
+      endEdit(true)
     if (review && event.button === 0 && root.contains(event.target as Node))
       dragging = true
   }
