@@ -2573,7 +2573,10 @@ const MessageEditComposer: FC<{ direction: LocaleDirection }> = ({
   return (
     <ComposerPrimitive.Root className={COMPOSER_ROOT_CLASS}>
       <div data-slot="aui_composer-shell" className={COMPOSER_SHELL_CLASS}>
-        <div className="flex min-w-0 items-center gap-2 ps-3 text-sm text-muted-foreground">
+        <div
+          data-slot="aui_composer-edit-header"
+          className="flex min-w-0 items-center gap-2 ps-3 text-sm text-muted-foreground"
+        >
           <PencilIcon aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="shrink-0 font-medium text-foreground">
             {labels.editingMessage}
