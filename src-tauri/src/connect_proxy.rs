@@ -46,7 +46,7 @@ const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 const PLAIN_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest a tailnet dial may take, the wait for the node to run
 /// included; past it the client gets a 502 and the page tries again.
-const TAILNET_DIAL_TIMEOUT: Duration =
+pub(crate) const TAILNET_DIAL_TIMEOUT: Duration =
     Duration::from_secs(crate::tailscale::RUNNING_WAIT.as_secs() + 15);
 /// The most tailnet dials in flight at once. A dial cannot be called off once
 /// it is in libtailscale, so one that wedges keeps its thread until the
