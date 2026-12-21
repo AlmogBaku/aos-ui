@@ -1040,6 +1040,8 @@ export function useReview({
 
   return {
     on,
+    /** Whether the file on screen takes a selection now. */
+    reviewing,
     locale,
     labels,
     kind,

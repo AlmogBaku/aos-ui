@@ -816,12 +816,15 @@ export function ReviewToolbar({ review }: { review: Review }) {
           {labels.unavailable}
         </span>
       ) : all.length === 0 && resolved.length === 0 ? (
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground *:[svg]:size-3.5">
-          <MessageSquarePlus aria-hidden="true" />
-          {review.kind && editFormats(review.kind)
-            ? labels.hint
-            : labels.commentHint}
-        </span>
+        // Only a tab that takes a selection invites one.
+        review.reviewing ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground *:[svg]:size-3.5">
+            <MessageSquarePlus aria-hidden="true" />
+            {review.kind && editFormats(review.kind)
+              ? labels.hint
+              : labels.commentHint}
+          </span>
+        ) : null
       ) : (
         <Menu.Root>
           <Menu.Trigger

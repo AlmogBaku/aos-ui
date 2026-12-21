@@ -1179,6 +1179,31 @@ describe("artifact view", () => {
     expect(screen.queryByRole("heading", { name: "Launch plan" })).toBeNull()
   })
 
+  it("invites a selection only on the tab of a scripted HTML file that takes one", async () => {
+    const user = userEvent.setup()
+    const { app } = showFile(
+      { filename: "plan.html", fileId: "2ac3018a4fdefe21" },
+      "<script>parent.postMessage('ran', '*')</script><h1>Launch plan</h1>",
+      {
+        toolInfo: {
+          id: "call-1",
+          tool: { name: "present_artifact", inputSchema: { type: "object" } },
+        },
+      }
+    )
+    app.callServerTool.mockResolvedValue({
+      content: [],
+      structuredContent: { items: [] },
+    })
+    const hint = "Select text to comment or edit"
+    const review = await screen.findByRole("tab", { name: "Review" })
+    expect(screen.queryByText(hint)).toBeNull()
+    await user.click(review)
+    expect(await screen.findByText(hint)).toBeVisible()
+    await user.click(screen.getByRole("tab", { name: "Source" }))
+    expect(screen.queryByText(hint)).toBeNull()
+  })
+
   it("starts each preview of an HTML file, before the file's own scripts, from what it saved on the host the tools server named", async () => {
     const user = userEvent.setup()
     const fileId = "31f870e8fd4a5d2e"
