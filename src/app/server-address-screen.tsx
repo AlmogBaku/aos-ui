@@ -147,7 +147,8 @@ export function ServerAddressScreen({
 /**
  * The app's screen when the stored deployment did not answer at launch: the
  * reason, a retry (`connect` to the stored address again), and a way to
- * change the address, which forgets it and asks for a new one.
+ * change the address, which asks for a new one (`NativeAppStart` says when
+ * that forgets the stored one first).
  */
 export function LaunchFailureScreen({
   locale,

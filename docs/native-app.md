@@ -277,7 +277,9 @@ so the proxy binds that same port again whenever its listener fails, waiting
 from 0.1 up to 5 seconds between attempts, and every time the app returns to
 the foreground (`WindowEvent::Resumed`). Connections already open are kept. A
 tailnet dial, the wait for the node to run included, gives up after 30
-seconds and answers `502`, so the page's own retry tries again; at most 32
+seconds and answers `502`, so the page's own retry tries again; the shell's
+own requests through the proxy (the launch read, a connect) wait out that
+dial and their TLS handshake, 40 seconds, before they give up. At most 32
 dials are in flight at once, since a dial libtailscale does not return from
 keeps its thread.
 
@@ -399,6 +401,14 @@ its deny stays until the app restarts: on iOS, entering it again answers
 `restart_required`, as does choosing `tailscale` when the window opened
 without the proxy (the forgotten address was in the `device` or `address`
 mode). Close and reopen the app for either.
+
+**Change address** on the launch failure screen (or **Use a different
+server** when the built-in node needs sign-in again at launch) differs on
+iOS: the failed read granted nothing, so the app goes to onboarding without
+forgetting, and the next connect replaces the stored address, the same one
+included. Only a refusal a restart alone lifts (choosing `tailscale` in a
+window opened without the proxy) forgets it then, so the reopened app asks
+for an address. On the Mac it forgets and restarts, as from Settings.
 
 ## Settings
 

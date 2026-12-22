@@ -30,6 +30,16 @@ const ADDRESS_FILE: &str = "deployment-address.json";
 const TAILSCALE_FILE: &str = "tailscale-preferences.json";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+/// Through the local proxy, the connect includes the proxy's tailnet dial
+/// (which waits for a starting node, then dials over a cold path), so it
+/// waits out that dial before its own TLS handshake: a shorter wait gave up
+/// on a node the proxy was still bringing up.
+const PROXIED_CONNECT_TIMEOUT: Duration = Duration::from_secs(
+    crate::connect_proxy::TAILNET_DIAL_TIMEOUT.as_secs() + CONNECT_TIMEOUT.as_secs(),
+);
+const PROXIED_REQUEST_TIMEOUT: Duration = Duration::from_secs(
+    crate::connect_proxy::TAILNET_DIAL_TIMEOUT.as_secs() + REQUEST_TIMEOUT.as_secs(),
+);
 
 /// The stored origin's runtime config as the page should load it: none
 /// while nothing is stored.
@@ -278,11 +288,15 @@ pub struct NativeFetch {
 
 impl NativeFetch {
     pub fn new(proxy: Option<&str>) -> Result<Self, String> {
+        let (connect, total) = match proxy {
+            Some(_) => (PROXIED_CONNECT_TIMEOUT, PROXIED_REQUEST_TIMEOUT),
+            None => (CONNECT_TIMEOUT, REQUEST_TIMEOUT),
+        };
         let mut builder = reqwest::Client::builder()
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT);
+            .connect_timeout(connect)
+            .timeout(total);
         if let Some(proxy) = proxy {
             builder = builder.proxy(reqwest::Proxy::all(proxy).map_err(|e| e.to_string())?);
         }
@@ -363,13 +377,9 @@ pub fn restore_at_launch<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
         None
     };
     shell.lock().proxied = proxy_url.is_some();
-    if let Some((_, mode)) = restored {
+    if restored.is_some() {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            if mode == Mode::Tailscale {
-                // The launch read below dials through the node.
-                let _ = start_node(&app).await;
-            }
             launch_outcome(&app, &app.state::<Shell>()).await;
         });
     }
@@ -537,12 +547,19 @@ pub async fn tailscale_set_node_name<R: Runtime>(
 
 /// The stored origin's runtime config: read once at launch (which grants the
 /// origin), or the last successful connect's. A failed read is reported and
-/// does not clear the stored origin.
+/// does not clear the stored origin. In the built-in Tailscale mode the node
+/// starts first, under the same lock: whichever comes first, the launch's
+/// own read or the page's first `shell_status`, the read never dials through
+/// a node that is still off.
 async fn launch_outcome<R: Runtime>(app: &AppHandle<R>, shell: &Shell) -> LaunchOutcome {
     let mut launch = shell.launch.lock().await;
     if !launch.read {
         launch.read = true;
         let state = shell.address_state();
+        if state.stored.is_some() && state.mode == Some(Mode::Tailscale) {
+            // A node that could not start leaves the read to fail and say so.
+            let _ = start_node(app).await;
+        }
         launch.outcome = match state.stored {
             None => None,
             Some(origin) => Some(match NativeFetch::new(shell.proxy_url().as_deref()) {

@@ -405,6 +405,14 @@ html[lang="he"] {
   grid-column: 1 / -1;
 }
 
+/* An edit's header is a line of its own above the field. Left to auto
+   placement it took the first column, sized it to the whole message on one
+   line, and left the field no width, so the edited text could not be seen. */
+:root[data-app="ios"] [data-slot="aui_composer-edit-header"] {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+
 :root[data-app="ios"] .aui-composer-attachments {
   padding: 0.5rem 0.5rem 0.125rem;
 }

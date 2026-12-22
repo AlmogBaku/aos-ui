@@ -11,7 +11,11 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { createAppHost, setHostForTesting, startAppHost } from "@/host/host"
-import { fakeShell, shellStatus } from "@/host/fake-shell.test-helpers"
+import {
+  DEPLOYMENT,
+  fakeShell,
+  shellStatus,
+} from "@/host/fake-shell.test-helpers"
 import type {
   ConnectErrorCode,
   ConnectResult,
@@ -404,33 +408,86 @@ function stubSystemAppearance() {
 }
 
 describe("changing an unreachable address at launch", () => {
-  it("goes to onboarding in the same run once the shell forgot the address", async () => {
+  /** The launch failure screen for the stored address, on `os`. */
+  async function changeAtLaunch(
+    os: ShellStatus["os"],
+    shellOptions: Parameters<typeof fakeShell>[0] = {}
+  ) {
     stubSystemAppearance()
-    const forget = vi.fn(async () => "forgotten" as const)
+    const forget = vi.fn(async () =>
+      os === "ios" ? ("forgotten" as const) : ("restarting" as const)
+    )
     const shell = fakeShell({
       status: shellStatus({
+        os,
         runtimeConfig: null,
         launchError: { code: "unreachable", detail: "synthetic" },
       }),
       forget,
+      ...shellOptions,
     })
+    const onReady = vi.fn()
     render(
       <NativeAppStart
         locale="en"
         dictionary={en}
-        onReady={vi.fn()}
+        onReady={onReady}
         startHost={() => startAppHost(shell.bridge)}
       />
     )
     fireEvent.click(
       await screen.findByRole("button", { name: copy.launch.change })
     )
-    expect(
-      await screen.findByRole("radio", {
-        name: onboardingCopy.choices.address,
-      })
-    ).toBeVisible()
+    return { forget, onReady }
+  }
+
+  /** Onboarding's typed address, submitted. */
+  async function connectTo(address: string) {
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("radio", { name: onboardingCopy.choices.address })
+    )
+    await user.click(
+      screen.getByRole("button", { name: onboardingCopy.continue })
+    )
+    await user.type(screen.getByLabelText(copy.address.label), address)
+    await user.click(screen.getByRole("button", { name: copy.address.submit }))
+  }
+
+  it("on the Mac, forgets the address, which restarts the app", async () => {
+    const { forget } = await changeAtLaunch("macos")
+    await waitFor(() => expect(forget).toHaveBeenCalledOnce())
+    expect(screen.getByRole("status")).toHaveTextContent(copy.launch.waiting)
+  })
+
+  it("on iOS, keeps the address, so the same server connects again in this run", async () => {
+    const connect = vi.fn(async () => ({
+      ...CONNECTED,
+      origin: DEPLOYMENT,
+      mode: "address" as const,
+    }))
+    const { forget, onReady } = await changeAtLaunch("ios", { connect })
+
+    await connectTo(DEPLOYMENT)
+
+    await waitFor(() => expect(onReady).toHaveBeenCalledOnce())
+    expect(connect).toHaveBeenCalledWith(DEPLOYMENT, "address")
+    expect(forget).not.toHaveBeenCalled()
+  })
+
+  it("on iOS, forgets the address once only a restart lets a pick connect", async () => {
+    const connect = vi.fn(async () => {
+      throw { code: "restart_required", detail: "synthetic" }
+    })
+    const { forget, onReady } = await changeAtLaunch("ios", { connect })
+
+    await connectTo("https://other.example")
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      copy.errors.restart_required
+    )
     expect(forget).toHaveBeenCalledOnce()
+    expect(onReady).not.toHaveBeenCalled()
   })
 })
 

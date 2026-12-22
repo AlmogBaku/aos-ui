@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router"
 import { useTheme } from "next-themes"
@@ -24,7 +24,7 @@ import type { Dictionary } from "@/lib/i18n/dictionary"
 import type { ApplicationConfiguration } from "@shared/runtime-config"
 
 import { NativeScreen } from "./native-screen"
-import { Onboarding } from "./onboarding"
+import { Onboarding, type OnboardingHost } from "./onboarding"
 import {
   LaunchFailureScreen,
   LaunchWaitingScreen,
@@ -156,8 +156,44 @@ export function NativeAppStart({
     },
     [host, onReady]
   )
+  // Onboarding's picks. Reached on iOS with the address still stored (see
+  // `changeAddress`), a refusal only a restart lifts (a window opened
+  // without the Tailscale proxy) forgets it, so the reopened app asks for an
+  // address instead of trying the stored one again.
+  const onboardingHost = useMemo<OnboardingHost | undefined>(
+    () =>
+      host && {
+        os: host.os,
+        tailscaleAtLaunch: host.tailscaleAtLaunch,
+        tailscale: host.tailscale,
+        openExternal: (url) => host.openExternal(url),
+        connect: (address, mode) =>
+          host.connect(address, mode).catch(async (error: unknown) => {
+            const refusal = asConnectError(error)
+            if (
+              refusal.code === "restart_required" &&
+              host.deploymentOrigin() !== null
+            )
+              await host.forget().catch(() => undefined)
+            throw refusal
+          }),
+      },
+    [host]
+  )
+  // After a failed launch the shell has granted nothing (it grants the
+  // stored origin only once the read answered), so a connect may take any
+  // address, the stored one too. On iOS, where forgetting does not restart,
+  // a forget would deny the stored origin for the rest of the run, and
+  // picking the same server again would ask for a restart: onboarding opens
+  // with the address still stored, and the next connect replaces it. On
+  // macOS the forget restarts the app, which chooses the window's proxy
+  // afresh.
   const changeAddress = () => {
     if (!host) return
+    if (host.os === "ios") {
+      setStage({ stage: "address" })
+      return
+    }
     setStage({ stage: "starting" })
     host.forget().then(
       (result) => {
@@ -173,11 +209,11 @@ export function NativeAppStart({
       <DocumentLocale locale={locale} />
       {stage.stage === "starting" || (stage.stage === "address" && !host) ? (
         <LaunchWaitingScreen locale={locale} dictionary={dictionary} />
-      ) : stage.stage === "address" && host ? (
+      ) : stage.stage === "address" && onboardingHost ? (
         <Onboarding
           locale={locale}
           dictionary={dictionary}
-          host={host}
+          host={onboardingHost}
           onConnected={connected}
         />
       ) : stage.stage === "sign-in-again" && host ? (
