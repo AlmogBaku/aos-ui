@@ -1,7 +1,7 @@
 # Install AOS UI into a harness
 
 You are installing AOS UI's integration into one independently operated agent
-harness: Hermes, OpenClaw, or OpenCode. AOS UI adds no runtime of its own. The
+harness: Hermes, OpenClaw, OpenCode, or Claude Code. AOS UI adds no runtime of its own. The
 harness keeps its Agents, Sessions, credentials, and state; this installation
 only registers the `aos-ui` tools MCP server and installs AOS UI's skills.
 
@@ -12,8 +12,8 @@ Before you change anything, establish with the operator:
 - the tools MCP URL the harness can reach (default
   `http://127.0.0.1:4110/mcp`); on Hermes and OpenCode the harness-gw gateway must
   reach it too, because it reads the chart, map, and stats views itself;
-- on Hermes, whether to install the hidden Agent creator behind AOS's
-  **New Agent** (OpenClaw and OpenCode offer no New Agent);
+- on Hermes or Claude Code, whether to install the hidden Agent creator
+  behind AOS's **New Agent** (OpenClaw and OpenCode offer no New Agent);
 - the operator gateway origin, if Agents should issue guest invitations.
 
 Then:
@@ -23,7 +23,7 @@ Then:
    `Dockerfile`'s `tools-mcp` target builds the same server as an image. Check it with
    `curl --fail --silent <origin>/health`.
 2. Follow `reference/harness-<harness>.md` beside this prompt (`hermes`,
-   `openclaw`, or `opencode`) to register the server, install the skills, and,
+   `openclaw`, `opencode`, or `claude-code`) to register the server, install the skills, and,
    if asked, install the creator.
 3. Verify each step with the harness's own read-only commands, as the reference
    describes.
