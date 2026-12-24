@@ -426,11 +426,13 @@ Additional checks by area:
   own checks there; here, rerun `typecheck` and the affected tests after
   installing the new package.
 - Live harness acceptance requires credentials and approved disposable external
-  targets. No runtime ships an Agent-creation tool. The creator is a Hermes
-  profile marked `ui_meta.aos.role: creator`, which harness-gw passes through
-  unread as the Agent's `_meta.aos` and aos-ui alone reads; it creates Agents
-  with the `hermes` CLI, so a live creation run writes a real profile, its
-  `acp` note and tool list and its absolute `terminal.cwd` included. OpenClaw
-  and OpenCode offer no New Agent. `shared/install/PROMPT.md` installs the
+  targets. On Hermes the creator is a profile marked
+  `ui_meta.aos.role: creator`, which harness-gw passes through unread as the
+  Agent's `_meta.aos` and aos-ui alone reads; it creates Agents with the
+  `hermes` CLI, so a live creation run writes a real profile, its `acp` note
+  and tool list and its absolute `terminal.cwd` included. On Claude Code the
+  creator is a sandbox annotated `harness-gw.dev/role: creator`, and it creates
+  Agents with harness-gw's `create_agent` tool, so a live creation run makes a
+  real sandbox. OpenClaw and OpenCode offer no New Agent. `shared/install/PROMPT.md` installs the
   tools, skills, and creator. Do not treat mocked or skipped journeys as live
   passes; never change existing user Agents/profiles for routine tests.
