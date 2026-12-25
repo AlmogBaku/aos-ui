@@ -28,7 +28,10 @@ import type {
   RuntimeQuestionRequest,
 } from "@/runtime-adapters/contracts"
 import { LazyVisualBoundary } from "./lazy-boundary"
-import { permissionProviderMetadata } from "@/lib/tool-artifact"
+import {
+  permissionProviderMetadata,
+  type AosToolArtifact,
+} from "@/lib/tool-artifact"
 import { QuestionFlow } from "./question-flow/index"
 import { SerializableQuestionFlowSchema } from "./question-flow/schema"
 import { toolPart } from "./tool-part.test-helpers"
@@ -1049,6 +1052,75 @@ describe("provider permission renderer", () => {
       expect(
         screen.getByText("Hermes flagged a recursive delete")
       ).toBeInTheDocument()
+    }
+  )
+
+  it.each([
+    [
+      "a plan as it reads",
+      "ExitPlanMode",
+      { plan: "# Ship it\n\n1. Write the test" },
+      { kind: "switch_mode" },
+      async () => {
+        await screen.findByRole("heading", { name: "Ship it" })
+      },
+    ],
+    [
+      "an edit as its diff",
+      "Edit",
+      { file_path: "/srv/app.ts", new_string: "const value = 2" },
+      {
+        kind: "edit",
+        diffs: [
+          {
+            changes: [{ kind: "modify", path: "/srv/app.ts" }],
+            patch:
+              "diff --git a/srv/app.ts b/srv/app.ts\n--- a/srv/app.ts\n+++ b/srv/app.ts\n@@ -1 +1 @@\n-const value = 1\n+const value = 2\n",
+          },
+        ],
+      },
+      async () => {
+        expect(await screen.findByText("/srv/app.ts")).toBeInTheDocument()
+        expect(screen.queryByText(/new_string/u)).not.toBeInTheDocument()
+      },
+    ],
+    [
+      "an MCP call as its arguments",
+      "mcp__docs__search",
+      { q: "acp" },
+      { kind: "other" },
+      async () => {
+        await screen.findByText(/"q": "acp"/u)
+      },
+    ],
+  ] satisfies [
+    string,
+    string,
+    RichToolPart["args"],
+    AosToolArtifact,
+    () => Promise<void>,
+  ][])(
+    "shows what is approved: %s",
+    async (_case, toolName, args, artifact, shows) => {
+      await renderTool(
+        <RichToolRenderer
+          {...toolPart(
+            {
+              toolName,
+              args,
+              status: { type: "requires-action", reason: "tool-calls" },
+              approval: {
+                id: "approval",
+                prompt: "Go on?",
+                options: [{ id: "yes", kind: "allow-once", label: "Yes" }],
+              },
+            },
+            artifact
+          )}
+        />
+      )
+
+      await shows()
     }
   )
 

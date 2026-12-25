@@ -1,14 +1,17 @@
 "use client"
 
 import { useRef, useState } from "react"
-import { readPermissionAction } from "@/lib/tool-artifact"
+import { TextMessagePartProvider } from "@assistant-ui/react"
+import { readAosToolArtifact, readPermissionAction } from "@/lib/tool-artifact"
 import type { PermissionPayload } from "./payloads/permission"
 
 import { HGW_PERMISSION_KIND_SESSION } from "@harness-gw/sdk/protocol"
 
+import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text"
 import { Button } from "@/components/ui/button"
 
-import { ToolChrome } from "./common"
+import { safeJsonStringify, ToolChrome } from "./common"
+import { LazyToolDiff } from "./lazy-tool-views"
 import { normalizeRichToolState } from "./lifecycle"
 import { useToolUiLocale } from "./locale"
 import type { RichToolPart, RichToolPhase } from "./types"
@@ -90,12 +93,18 @@ export function PermissionTool({
           {operation}
         </code>
       ) : null}
+      <ApprovalDetails part={part} said={[prompt, action]} />
       {state.phase === "pending" && confirmOption ? (
         <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-3">
           <div className="flex flex-col gap-1">
             <p className="text-sm font-semibold">
               {labels.permission.keepPermission}
             </p>
+            {confirmOption.label ? (
+              <p className="text-sm" dir="auto">
+                {confirmOption.label}
+              </p>
+            ) : null}
             <p className="text-sm text-muted-foreground">
               {labels.permission.persistentExplanation}
             </p>
@@ -191,6 +200,53 @@ export function PermissionTool({
         </div>
       ) : null}
     </ToolChrome>
+  )
+}
+
+/**
+ * What the operator approves, read off the call the request guards: a plan as
+ * it reads, an edit as its diff, and any other call as its arguments, unless
+ * the card already said all they hold.
+ */
+function ApprovalDetails({
+  part,
+  said,
+}: {
+  part: RichToolPart
+  said: readonly unknown[]
+}) {
+  const { labels } = useToolUiLocale()
+  const artifact = readAosToolArtifact(part.artifact)
+  const args = part.args as Record<string, unknown>
+  if (artifact?.kind === "switch_mode" && typeof args.plan === "string")
+    return (
+      <div
+        className="max-h-96 overflow-y-auto rounded-md bg-muted/40 p-3"
+        dir="auto"
+      >
+        <TextMessagePartProvider text={args.plan}>
+          <MarkdownText smooth={false} />
+        </TextMessagePartProvider>
+      </div>
+    )
+  const diffs = artifact?.diffs ?? []
+  // A change with no patch names its file alone, so the arguments say the rest.
+  const whole = diffs.length > 0 && diffs.every(({ patch }) => patch)
+  return (
+    <>
+      {diffs.length > 0 ? (
+        <LazyToolDiff diffs={diffs} labels={labels.diff} />
+      ) : null}
+      {whole ||
+      Object.values(args).every((value) => said.includes(value)) ? null : (
+        <pre
+          className="max-h-72 overflow-auto rounded-md bg-muted p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
+          dir="ltr"
+        >
+          {safeJsonStringify(args)}
+        </pre>
+      )}
+    </>
   )
 }
 
