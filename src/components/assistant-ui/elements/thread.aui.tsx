@@ -42,6 +42,7 @@ import {
 import { isAosRichTool, useToolUiLocale } from "@/components/tool-ui"
 import { LazyVisualBoundary } from "@/components/tool-ui/lazy-boundary"
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button"
+import { ComposerSettings } from "@/components/assistant-ui/elements/composer-settings"
 import {
   ModelSelectorContent,
   ModelSelectorRoot,
@@ -274,6 +275,9 @@ export type ThreadLabels = {
   modelEmpty: string
   modelSwitching: string
   modelRetry: string
+  sessionSettings: string
+  settingUpdating: string
+  settingRetry: string
   effortSelector: string
   effortLevels: Record<string, string>
   effortUnset: string
@@ -383,6 +387,9 @@ const DEFAULT_LABELS: ThreadLabels = {
   modelEmpty: "No models found.",
   modelSwitching: "Switching model…",
   modelRetry: "Retry model selection",
+  sessionSettings: "Session settings",
+  settingUpdating: "Updating setting…",
+  settingRetry: "Retry setting change",
   effortSelector: "Thinking",
   effortLevels: DEFAULT_EFFORT_LEVEL_LABELS,
   effortUnset: "Default",
@@ -1919,12 +1926,31 @@ const ComposerFeatureBar: FC<{ direction: LocaleDirection }> = ({
               }
             : {})}
         >
-          <ModelSelectorTrigger aria-label={labels.modelSelector} />
+          <ModelSelectorTrigger
+            aria-label={labels.modelSelector}
+            // Beside settings a narrow rail has no room for the level, which
+            // the popup still shows.
+            className={cn(
+              features.model.settings?.length &&
+                "@max-[40rem]/workspace:[&_[data-slot=model-selector-level]]:hidden"
+            )}
+          />
           <ModelSelectorContent />
         </ModelSelectorRoot>
       ) : (
         <span />
       )}
+      {features.model?.settings?.length ? (
+        <ComposerSettings
+          direction={direction}
+          labels={{
+            switching: labels.settingUpdating,
+            retry: labels.settingRetry,
+          }}
+          settings={features.model.settings}
+          title={labels.sessionSettings}
+        />
+      ) : null}
       {features.context ? (
         <ComposerContext
           className="ms-auto shrink-0"

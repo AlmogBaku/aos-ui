@@ -22,6 +22,7 @@ import type {
 } from "@/runtime-adapters/contracts"
 import type {
   ComposerFeatureViewModel,
+  ComposerSetting,
   LocalCommandResult,
 } from "@/components/assistant-ui/composer-features"
 import { createSurfaceRequests } from "@/components/assistant-ui/surface-requests"
@@ -997,6 +998,79 @@ describe("Thread accessibility", () => {
     expect(update).toHaveBeenLastCalledWith({ selectedId: "opaque-fast" })
   })
 
+  it("offers the Session's settings as the runtime names them, the mode beside the model", async () => {
+    const user = userEvent.setup()
+    const setMode = vi.fn(async () => undefined)
+    const setFast = vi.fn(async () => undefined)
+    const retry = vi.fn()
+    const features = (
+      mode: Pick<ComposerSetting, "selection"> & { currentValue: string }
+    ): ComposerFeatureViewModel => ({
+      model: {
+        options: [{ id: "opaque", label: "Opaque" }],
+        selectedId: "opaque",
+        update: async () => undefined,
+        settings: [
+          {
+            type: "boolean",
+            configId: "fast",
+            name: "Fast mode",
+            currentValue: false,
+            selection: { status: "error", error: "Fast mode refused", retry },
+            update: setFast,
+          },
+          {
+            type: "select",
+            configId: "mode",
+            name: "Mode",
+            category: "mode",
+            options: [
+              { value: "default", name: "Manual" },
+              { value: "plan", name: "Plan", description: "Runs no tools" },
+            ],
+            update: setMode,
+            ...mode,
+          },
+        ],
+      },
+    })
+    const view = render(
+      <LocalThread
+        initialMessages={[]}
+        composerFeatures={features({ currentValue: "default" })}
+      />
+    )
+
+    const mode = screen.getByRole("combobox", { name: "Mode" })
+    expect(mode).toHaveTextContent("Manual")
+    mode.focus()
+    await user.keyboard("{Enter}")
+    expect(await screen.findByText("Runs no tools")).toBeVisible()
+    await user.keyboard("{ArrowDown}{Enter}")
+    expect(setMode).toHaveBeenCalledExactlyOnceWith("plan")
+
+    view.rerender(
+      <LocalThread
+        initialMessages={[]}
+        composerFeatures={features({
+          currentValue: "plan",
+          selection: { status: "pending" },
+        })}
+      />
+    )
+    expect(mode).toHaveTextContent("Plan")
+    expect(mode).toHaveAttribute("aria-busy", "true")
+
+    await user.click(screen.getByRole("button", { name: "Session settings" }))
+    await user.click(await screen.findByRole("switch", { name: "Fast mode" }))
+    expect(setFast).toHaveBeenCalledExactlyOnceWith(true)
+    expect(screen.getByRole("alert")).toHaveTextContent("Fast mode refused")
+    await user.click(
+      screen.getByRole("button", { name: "Retry setting change" })
+    )
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
   it("omits categories the runtime did not provide", async () => {
     render(
       <LocalThread
@@ -1040,9 +1114,13 @@ describe("Thread accessibility", () => {
       />
     )
 
+    // The model alone: a runtime that sends no settings shows none.
+    expect(screen.getAllByRole("combobox")).toEqual([
+      screen.getByRole("combobox", { name: "בחירת מודל" }),
+    ])
     expect(
-      screen.getByRole("combobox", { name: "בחירת מודל" })
-    ).toBeInTheDocument()
+      screen.queryByRole("button", { name: "Session settings" })
+    ).toBeNull()
     expect(
       screen.getByRole("button", { name: "שימוש בהקשר" })
     ).toBeInTheDocument()

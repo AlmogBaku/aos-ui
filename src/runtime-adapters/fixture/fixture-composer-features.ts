@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react"
 import type {
   ComposerFeatureViewModel,
   ComposerModelUpdate,
+  ComposerSetting,
 } from "@/components/assistant-ui/composer-features"
 import type {
   ComposerModelCurrent,
@@ -21,6 +22,64 @@ const FIXTURE_MODEL_OPTIONS = [
   },
   { id: "fixture-fast", label: "Fixture Fast", group: "Fixture" },
 ] as const
+
+type FixtureSetting = ComposerSetting extends infer Setting
+  ? Setting extends ComposerSetting
+    ? Omit<Setting, "update" | "selection">
+    : never
+  : never
+
+/** Settings as Claude Code sends them beside its model. */
+const FIXTURE_SETTINGS: readonly FixtureSetting[] = [
+  {
+    type: "select",
+    configId: "mode",
+    name: "Mode",
+    description: "Session permission mode",
+    category: "mode",
+    currentValue: "default",
+    options: [
+      {
+        value: "default",
+        name: "Manual",
+        description: "Asks before edits and commands",
+      },
+      {
+        value: "acceptEdits",
+        name: "Accept Edits",
+        description: "Auto-accept file edit operations",
+      },
+      {
+        value: "plan",
+        name: "Plan Mode",
+        description: "Planning mode, no actual tool execution",
+      },
+      {
+        value: "bypassPermissions",
+        name: "Bypass Permissions",
+        description: "Bypass all permission checks",
+      },
+    ],
+  },
+  {
+    type: "select",
+    configId: "agent",
+    name: "Agent",
+    description: "Custom agent for the main thread",
+    currentValue: "default",
+    options: [
+      { value: "default", name: "Default" },
+      { value: "reviewer", name: "Reviewer" },
+    ],
+  },
+  {
+    type: "boolean",
+    configId: "fast",
+    name: "Fast mode",
+    description: "Faster output at a higher cost",
+    currentValue: false,
+  },
+]
 
 const DEFAULT_MODEL_ID = FIXTURE_MODEL_OPTIONS[0].id
 const FIXTURE_MAX_TOKENS = new Map<string, number>([
@@ -147,6 +206,23 @@ export function useFixtureComposerFeatures({
     },
     [models, sessionId]
   )
+  const [settingValues, setSettingValues] = useState<
+    ReadonlyMap<string, string | boolean>
+  >(new Map())
+  const settings = useMemo(
+    () =>
+      FIXTURE_SETTINGS.map((setting) => {
+        const key = `${sessionId}/${setting.configId}`
+        const currentValue = settingValues.get(key) ?? setting.currentValue
+        return {
+          ...setting,
+          currentValue,
+          update: async (value) =>
+            setSettingValues((values) => new Map(values).set(key, value)),
+        } as ComposerSetting
+      }),
+    [sessionId, settingValues]
+  )
   const subscribe = useCallback(
     (listener: () => void) => runtime.thread.subscribe(listener),
     [runtime]
@@ -177,6 +253,7 @@ export function useFixtureComposerFeatures({
               selectedId,
               selection: { status: "idle" },
               update,
+              settings,
               ...(follow ? { follow } : {}),
               ...(selectedOption && "efforts" in selectedOption
                 ? { effortId }
@@ -196,6 +273,7 @@ export function useFixtureComposerFeatures({
     messageCount,
     selectedId,
     sessionId,
+    settings,
     update,
   ])
 }

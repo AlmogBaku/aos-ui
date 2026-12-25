@@ -5,6 +5,7 @@ import type {
 } from "@/runtime-adapters/contracts"
 
 import type { ComposerUsage } from "./elements/composer-context"
+import type { ModelSelectorSelectionState } from "./elements/model-selector"
 
 export type ComposerModelOption = {
   readonly id: string
@@ -35,6 +36,29 @@ export type ComposerModelSelectionState =
       readonly target: ComposerModelUpdate
       readonly error: string
     }
+
+/** One of the runtime's own Session settings, named as the runtime names it. */
+export type ComposerSetting = {
+  readonly configId: string
+  readonly name: string
+  readonly description?: string | undefined
+  /** ACP's category, such as `mode` for the permission mode. */
+  readonly category?: string | undefined
+  readonly selection?: ModelSelectorSelectionState | undefined
+  readonly update: (value: string | boolean) => Promise<void>
+} & (
+  | {
+      readonly type: "select"
+      /** The displayed value: the in-flight one while a write is pending. */
+      readonly currentValue: string
+      readonly options: readonly {
+        readonly value: string
+        readonly name: string
+        readonly description?: string | undefined
+      }[]
+    }
+  | { readonly type: "boolean"; readonly currentValue: boolean }
+)
 
 /** The Session's accumulated cost; `currency` is an ISO 4217 code. */
 export type ComposerSessionCost = {
@@ -255,6 +279,8 @@ export type ComposerFeatureViewModel = {
          * pending, its newest reading wins over `selectedId` and `effortId`.
          */
         readonly follow?: ComposerModelFeed | undefined
+        /** The Session's other settings; absent when the runtime sends none. */
+        readonly settings?: readonly ComposerSetting[] | undefined
       }
     | undefined
   readonly context?:

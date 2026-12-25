@@ -61,6 +61,9 @@ export const threadLabels: Record<Locale, ThreadLabels> = {
     modelEmpty: "No models found.",
     modelSwitching: "Switching model…",
     modelRetry: "Retry model selection",
+    sessionSettings: "Session settings",
+    settingUpdating: "Updating setting…",
+    settingRetry: "Retry setting change",
     effortSelector: "Thinking",
     effortLevels: {
       none: "Off",
@@ -168,6 +171,9 @@ export const threadLabels: Record<Locale, ThreadLabels> = {
     modelEmpty: "לא נמצאו מודלים.",
     modelSwitching: "מחליף מודל…",
     modelRetry: "ניסיון חוזר לבחירת מודל",
+    sessionSettings: "הגדרות שיחה",
+    settingUpdating: "מעדכן הגדרה…",
+    settingRetry: "ניסיון חוזר לשינוי ההגדרה",
     effortSelector: "חשיבה",
     effortLevels: {
       none: "כבוי",

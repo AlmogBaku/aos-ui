@@ -228,6 +228,10 @@ export function ModelSelectorRoot({
   )
 }
 
+/** One look for every picker the composer rail carries. */
+export const SELECTOR_TRIGGER_CLASS =
+  "flex h-11 min-w-0 items-center justify-between gap-1.5 rounded-md px-1.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none @min-[64rem]/workspace:h-7"
+
 export type ModelSelectorTriggerProps = ComponentPropsWithoutRef<
   typeof ComboboxTrigger
 >
@@ -248,7 +252,7 @@ export function ModelSelectorTrigger({
       className={cn(
         // Model names carry provider-qualified prefixes, so the trigger keeps
         // its full width and truncates only when the rail actually runs out.
-        "flex h-11 min-w-0 items-center justify-between gap-1.5 rounded-md px-1.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none @min-[64rem]/workspace:h-7",
+        SELECTOR_TRIGGER_CLASS,
         // The wrapper supplies the chevron; keep the design-lock icon weight.
         // Only the resting chevron is dimmed: the spinner below is the whole
         // signal that a switch is in flight, and under `motion-reduce` it is a
@@ -280,7 +284,10 @@ export function ModelSelectorTrigger({
           {/* The level is only reachable inside the popup, so the collapsed
               trigger carries it rather than hiding the Session's state. */}
           {level ? (
-            <span className="shrink-0 font-normal text-muted-foreground">
+            <span
+              className="shrink-0 font-normal text-muted-foreground"
+              data-slot="model-selector-level"
+            >
               · {labels.effortLevels[level] ?? level}
             </span>
           ) : null}
