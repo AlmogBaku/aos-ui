@@ -4,10 +4,13 @@ import type { MicLevelMeterLike } from "./mic-level-meter"
 export const MAX_CAPTURE_BYTES = 5 * 1024 * 1024
 export const MAX_CAPTURE_SECONDS = 15 * 60
 export const CAPTURE_AUDIO_BITS_PER_SECOND = 32_000
-export const VOICE_AUDIO_CONSTRAINTS = {
+const VOICE_AUDIO_CONSTRAINTS = {
   channelCount: { ideal: 1 },
   sampleRate: { ideal: 16_000 },
-  echoCancellation: true,
+  // Nothing plays while recording, so there is no echo to cancel, and asking
+  // for it makes WebKit on iOS build Apple's voice-processing unit anew on
+  // every start.
+  echoCancellation: false,
   noiseSuppression: true,
   autoGainControl: true,
 } satisfies MediaTrackConstraints

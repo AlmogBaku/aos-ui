@@ -1133,9 +1133,10 @@
 }
 
 /* In the native app the workspace's own labels are not text to select, as in
-   any app: only what was said (a message, reasoning, a tool's input and
-   output), what an Agent produced, and fields are. A code block's language
-   label and a diagram's node labels are chrome and a picture. */
+   any app: only the conversation (a message with its reasoning, tools and
+   errors), a tool card or notice wherever it shows, what an Agent produced,
+   and fields are. A button, a code block's language label and a diagram's
+   node labels are chrome and a picture. */
 :global(:root[data-app]) .shell {
   -webkit-user-select: none;
   user-select: none;
@@ -1144,11 +1145,15 @@
 :global(:root[data-app])
   .shell
   :is(
+    :global([data-slot="aui_assistant-message-root"]),
     :global(.aui-md),
     :global(.aui-user-message-content),
     :global(.aui-reasoning-text),
-    :global(.aui-tool-fallback-content),
+    :global([data-slot="tool-call"]),
+    :global([data-slot="tool-error"]),
     :global([data-slot="terminal-block"]),
+    :global([data-slot="system-notice"]),
+    :global([role="alert"]),
     .inspectorOutputs,
     input,
     textarea,
@@ -1158,10 +1163,22 @@
   user-select: text;
 }
 
+:global(:root[data-app]) .shell :is(button, [role="button"]),
 :global(:root[data-app])
   .shell
   :global(.aui-md)
   :is(:global(.aui-code-header-root), svg) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* A finger press on a message means its menu. The rule above makes the text
+   inside selectable by name, so the message's own `select-none` does not reach
+   it, and iOS would start a selection under the menu. */
+:global(:root[data-app])
+  .shell
+  :global([data-press-opens-menu])
+  :not(input, textarea, [contenteditable]) {
   -webkit-user-select: none;
   user-select: none;
 }
