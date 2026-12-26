@@ -559,7 +559,9 @@ assistant's answer.
 - **Inline permissions:** a permission request is answered on the card of the
   tool call it guards (`src/components/tool-ui/permission.tsx`), or on a
   standalone permission card in the current turn when the runtime cannot name
-  that call. The composer stays in place; new messages queue and Edit and Retry
+  that call. The card shows what is approved: a plan as Markdown, an edit as
+  its diff, any other call as its arguments. A choice the runtime named keeps
+  that name. The composer stays in place; new messages queue and Edit and Retry
   wait until the request is answered. "Allow always" asks for confirmation
   first. Once the guarded call settles, its own view replaces the card.
 - **Edit in the composer:** Edit on a user message opens it in the composer's
