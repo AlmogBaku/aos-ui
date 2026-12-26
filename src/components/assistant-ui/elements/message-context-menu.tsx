@@ -124,6 +124,7 @@ export function MessageContextMenu({
   const returnFocusTo = useRef<HTMLElement | null>(null)
   const [selectable, setSelectable] = useState(false)
   const { touchPress, onPointerDown } = useTouchPress()
+  const pressOpensMenu = touchPress && !selectable
   const hasPendingInteraction = usePendingInteractionGate()
   const copy = useMessageCopy()
   const retry = useMessageRetry(messageRewind)
@@ -228,7 +229,10 @@ export function MessageContextMenu({
         // Only so closing the menu has somewhere to return focus to: an
         // unhovered message renders no action bar and no focusable control.
         tabIndex={-1}
-        className={touchPress && !selectable ? "select-none" : undefined}
+        className={pressOpensMenu ? "select-none" : undefined}
+        // The app's stylesheet makes message text selectable by name, which the
+        // class above cannot undo; it reads this instead.
+        data-press-opens-menu={pressOpensMenu || undefined}
         // Base UI suppresses the iOS callout for the whole trigger; the targets
         // vetoed below keep their own link and image menus.
         style={{ WebkitTouchCallout: "default" }}
