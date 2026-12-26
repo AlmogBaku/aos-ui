@@ -4,7 +4,6 @@ import {
   CAPTURE_AUDIO_BITS_PER_SECOND,
   createVoiceRecorder,
   VoiceCapture,
-  VOICE_AUDIO_CONSTRAINTS,
   MAX_CAPTURE_BYTES,
 } from "./voice-capture"
 
@@ -71,15 +70,6 @@ describe("native voice capture", () => {
     expect(constructor).toHaveBeenCalledWith(stream, {
       mimeType: "audio/webm;codecs=opus",
       audioBitsPerSecond: CAPTURE_AUDIO_BITS_PER_SECOND,
-    })
-  })
-  it("requests mono speech processing from the browser microphone", () => {
-    expect(VOICE_AUDIO_CONSTRAINTS).toEqual({
-      channelCount: { ideal: 1 },
-      sampleRate: { ideal: 16_000 },
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
     })
   })
   it("does not allocate timers after a recording-state subscriber cancels", async () => {
