@@ -2462,11 +2462,14 @@ function useMessageEntrance() {
     : undefined
 }
 
+const UserTextPart: FC = () => <MarkdownText keepLineBreaks />
+
 const USER_MESSAGE_PART_COMPONENTS = {
   // The user's own words render through the same Markdown mechanism and the
   // same body type scale as the assistant's, so neither role carries its own
-  // typography or a second text renderer.
-  Text: MarkdownText,
+  // typography or a second text renderer. Only its line breaks differ: a
+  // person who pressed Enter meant a new line.
+  Text: UserTextPart,
   File: UserFilePart,
   Image: UserImagePart,
 }

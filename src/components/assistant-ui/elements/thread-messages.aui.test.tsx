@@ -64,6 +64,26 @@ describe("composer history performance", () => {
   })
 })
 
+describe("message line breaks", () => {
+  it("keeps a single line break the user typed, and reads the assistant's as Markdown", () => {
+    render(
+      <LocalThread
+        initialMessages={[
+          { id: "asked", role: "user", content: "Buy milk\nCall Dana" },
+          {
+            id: "answered",
+            role: "assistant",
+            content: "Milk done\nDana next",
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText(/Buy milk/).querySelectorAll("br")).toHaveLength(1)
+    expect(screen.getByText(/Milk done/).querySelector("br")).toBeNull()
+  })
+})
+
 describe("assistant source parts", () => {
   it("renders assistant-ui URL sources through the safe source element", () => {
     render(
