@@ -234,12 +234,19 @@ function HostedMcpApp({
   )
 }
 
-/** A view's name: the file it shows, else its tool's App. */
+/** `mcp__guest_desktop__open_desktop` reads as `Guest desktop`; any other tool keeps its name. */
+const appName = (toolName: string) => {
+  const server = /^mcp__(.+?)__./.exec(toolName)?.[1]?.replace(/[_-]+/g, " ")
+  return server ? server[0]!.toUpperCase() + server.slice(1) : undefined
+}
+
+/** A view's name: the file it shows, else its MCP server, else its tool's App. */
 const viewTitle = (
   labels: ToolUiLocaleLabels,
   { file, toolName, target }: Pick<McpAppPip, "file" | "toolName" | "target">
 ) =>
   file?.filename ??
+  (toolName ? appName(toolName) : undefined) ??
   labels.mcpApp.frameTitle(
     toolName ?? ("toolCallId" in target ? target.toolCallId : target.artifactId)
   )
