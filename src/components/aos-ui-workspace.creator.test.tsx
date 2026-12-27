@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest"
 import { en } from "@/lib/i18n/dictionaries/en"
 import {
   draftAgentId,
+  FINISHED_DRAFT_WINDOW_MS,
   PENDING_DRAFT_AGENT_ID,
 } from "@/runtime-adapters/draft-agents"
 
@@ -42,6 +43,17 @@ vi.mock("react-router", () => import("./test-utils/window-router"))
 resetWorkspaceBetweenTests()
 
 const fixtureClock = { readNow: () => FIXTURE_NOW }
+
+/** A clock a test moves past the time a finished interview keeps its row. */
+function finishedDraftClock() {
+  let current = FIXTURE_NOW
+  return {
+    readNow: () => current,
+    passFinishedWindow() {
+      current = new Date(FIXTURE_NOW.getTime() + FINISHED_DRAFT_WINDOW_MS)
+    },
+  }
+}
 
 /** The fixture with its creator, over `workspace` when one is given. */
 const creatorFixture =
@@ -331,14 +343,16 @@ describe("AosUiApp fixture composition", () => {
     await waitFor(() => expect(view.nav.selectedAgentId).toBe(draftId))
   })
 
-  it("keeps the operator in a finished interview, retires its row once they leave, and creates its Agent no Session", async () => {
-    const view = renderNavigation(creatorFixture(), fixtureClock)
+  it("keeps the operator in a finished interview, retires its row once it is idle and they leave, and creates its Agent no Session", async () => {
+    const clock = finishedDraftClock()
+    const view = renderNavigation(creatorFixture(), clock)
     const provider = () => view.runtime.workspace as FixtureWorkspace
     await waitFor(() => expect(view.nav.selectedAgentId).toBe("agent-aster"))
     const createSession = vi.spyOn(provider(), "createSession")
     const interview = await openInterview(view, provider)
     const draftId = draftAgentId(interview.sessionId)
 
+    clock.passFinishedWindow()
     await act(async () =>
       provider().completeAgentCreation(interview.sessionId, sora)
     )
@@ -360,19 +374,21 @@ describe("AosUiApp fixture composition", () => {
   })
 
   it("never steals selection from the Agent in the foreground", async () => {
-    const view = renderNavigation(creatorFixture(), fixtureClock)
+    const clock = finishedDraftClock()
+    const view = renderNavigation(creatorFixture(), clock)
     const provider = () => view.runtime.workspace as FixtureWorkspace
     const interview = await openInterview(view, provider)
     await act(() => view.nav.selectAgent("agent-aster"))
     await waitFor(() => expect(view.nav.selectedAgentId).toBe("agent-aster"))
 
+    clock.passFinishedWindow()
     await act(async () =>
       provider().completeAgentCreation(interview.sessionId, sora)
     )
 
     await waitFor(() => expect(agentIds(view.nav)).toContain("agent-sora"))
     expect(view.nav.selectedAgentId).toBe("agent-aster")
-    expect(draftAgents(view.nav)).toEqual([])
+    await waitFor(() => expect(draftAgents(view.nav)).toEqual([]))
   })
 
   it("keeps the operator in an interview while another Agent is hidden", async () => {
@@ -542,7 +558,7 @@ describe("AosUiApp fixture composition", () => {
       draftRow: true,
     },
   ])(
-    "after a reload, gives an interview that made its Agent no row, unless $opens names it",
+    "after a reload, gives an idle interview that made its Agent no row, unless $opens names it",
     async ({ path, draftRow }) => {
       const view = renderNavigation(creatorFixture(), fixtureClock)
       const workspace = view.runtime.workspace as FixtureWorkspace
@@ -555,9 +571,10 @@ describe("AosUiApp fixture composition", () => {
       cleanup()
       window.localStorage.clear()
       window.history.replaceState({}, "", path(interview.sessionId))
+      const idleNow = new Date(FIXTURE_NOW.getTime() + FINISHED_DRAFT_WINDOW_MS)
       const reloaded = renderNavigation(
         creatorFixture(workspace, interview.sessionId),
-        fixtureClock
+        { now: idleNow, readNow: () => idleNow }
       )
 
       await waitFor(() =>
