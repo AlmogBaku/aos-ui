@@ -9,6 +9,7 @@ import {
   unstable_memoizeMarkdownComponents as memoizeMarkdownComponents,
   useIsMarkdownCodeBlock,
 } from "@assistant-ui/react-markdown"
+import remarkBreaks from "remark-breaks"
 import remarkGfm from "remark-gfm"
 import { type FC, memo, type ReactNode, useMemo } from "react"
 import type { TextMessagePartProps } from "@assistant-ui/react"
@@ -25,6 +26,8 @@ import { MermaidCodeHeader, MermaidDiagram } from "./mermaid-diagram"
 type MarkdownTextProps = Partial<TextMessagePartProps> & {
   components?: Parameters<typeof memoizeMarkdownComponents>[0]
   smooth?: boolean
+  /** Shows a single line break as typed, where Markdown reads it as a space. */
+  keepLineBreaks?: boolean
 }
 
 const areComponentMapsShallowEqual = (
@@ -58,9 +61,13 @@ export const MESSAGE_BODY_TYPOGRAPHY =
  */
 const STREAMING_REVEAL = { minCommitMs: 50 } as const
 
+const REMARK_PLUGINS = [remarkGfm]
+const REMARK_PLUGINS_WITH_BREAKS = [remarkGfm, remarkBreaks]
+
 const MarkdownTextImpl: FC<MarkdownTextProps> = ({
   components,
   smooth = true,
+  keepLineBreaks = false,
 }) => {
   const markdownComponents = useMemo(() => {
     if (!components) return defaultComponents
@@ -73,7 +80,9 @@ const MarkdownTextImpl: FC<MarkdownTextProps> = ({
   return (
     <MarkdownTextPrimitive
       smooth={smooth && STREAMING_REVEAL}
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={
+        keepLineBreaks ? REMARK_PLUGINS_WITH_BREAKS : REMARK_PLUGINS
+      }
       className={cn("aui-md", MESSAGE_BODY_TYPOGRAPHY)}
       components={markdownComponents}
       componentsByLanguage={componentsByLanguage}
@@ -86,6 +95,7 @@ export const MarkdownText = memo(
   MarkdownTextImpl,
   (previous, current) =>
     previous.smooth === current.smooth &&
+    previous.keepLineBreaks === current.keepLineBreaks &&
     areComponentMapsShallowEqual(previous.components, current.components)
 )
 
