@@ -9,6 +9,9 @@ import type { AgentSummary, SessionMetadata } from "./contracts"
  */
 export const DRAFT_AGENT_WINDOW_MS = 48 * 60 * 60 * 1000
 
+/** How long an interview that made its Agent stays a draft once it is idle. */
+export const FINISHED_DRAFT_WINDOW_MS = 30 * 60 * 1000
+
 const DRAFT_PREFIX = "draft:"
 
 export const draftAgentId = (sessionId: string) => `${DRAFT_PREFIX}${sessionId}`
@@ -30,6 +33,12 @@ export const draftSessionId = (agentId: string) =>
 export const isDraftAgentId = (agentId: string) =>
   agentId === PENDING_DRAFT_AGENT_ID || draftSessionId(agentId) !== undefined
 
+/** An interview is done once the Agent it made is listed. */
+const madeAgent = (
+  { sessionId }: SessionMetadata,
+  agents: readonly AgentSummary[]
+) => agents.some(({ creatorSessionId }) => creatorSessionId === sessionId)
+
 function isEligible(
   session: SessionMetadata,
   creatorId: string,
@@ -38,18 +47,17 @@ function isEligible(
   now: number
 ) {
   if (session.agentId !== creatorId) return false
-  // An interview is done once the Agent it made is listed, but the operator
-  // being on it, a turn still running, or a question still open keeps its row.
-  if (
+  // The operator being on a done interview, a turn still running, or a
+  // question still open keeps its row past the short window.
+  const finished =
     session.sessionId !== openSessionId &&
     session.status !== "running" &&
     session.status !== "waiting-for-input" &&
-    agents.some(
-      ({ creatorSessionId }) => creatorSessionId === session.sessionId
-    )
+    madeAgent(session, agents)
+  return (
+    now - Date.parse(session.updatedAt) <
+    (finished ? FINISHED_DRAFT_WINDOW_MS : DRAFT_AGENT_WINDOW_MS)
   )
-    return false
-  return now - Date.parse(session.updatedAt) < DRAFT_AGENT_WINDOW_MS
 }
 
 type ProjectDraftAgentsInput = {
@@ -100,9 +108,9 @@ function draftDescription(
 }
 
 /**
- * Presents every creator interview whose Agent is not made yet as its own
- * temporary Agent that owns exactly that one Session, so the workspace never
- * exposes the creator.
+ * Presents every creator interview still in its window as its own temporary
+ * Agent that owns exactly that one Session, so the workspace never exposes the
+ * creator.
  */
 export function projectDraftAgents(input: ProjectDraftAgentsInput): {
   agents: AgentSummary[]
@@ -151,19 +159,25 @@ export function projectDraftAgents(input: ProjectDraftAgentsInput): {
   return { agents: [...agents, ...drafts], sessions: projected }
 }
 
-/** When the oldest still-visible draft ages out, so the rail can re-render. */
+/** When the next draft can age out, so the rail can re-render. */
 export function nextDraftExpiry(
   sessions: readonly SessionMetadata[],
   creatorId: string | undefined,
+  agents: readonly AgentSummary[],
   now: number
 ): number | undefined {
   if (!creatorId) return undefined
   let next: number | undefined
   for (const session of sessions) {
     if (session.agentId !== creatorId) continue
-    const expiry = Date.parse(session.updatedAt) + DRAFT_AGENT_WINDOW_MS
-    if (!Number.isFinite(expiry) || expiry <= now) continue
-    if (next === undefined || expiry < next) next = expiry
+    const windows = madeAgent(session, agents)
+      ? [FINISHED_DRAFT_WINDOW_MS, DRAFT_AGENT_WINDOW_MS]
+      : [DRAFT_AGENT_WINDOW_MS]
+    for (const window of windows) {
+      const expiry = Date.parse(session.updatedAt) + window
+      if (!Number.isFinite(expiry) || expiry <= now) continue
+      if (next === undefined || expiry < next) next = expiry
+    }
   }
   return next
 }

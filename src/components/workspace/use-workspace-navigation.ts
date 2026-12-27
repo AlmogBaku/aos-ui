@@ -547,6 +547,7 @@ export function useWorkspaceNavigation({
       nextDraftExpiry(
         publishedSessions,
         agentCreator?.id,
+        agents,
         eligibilityNow.getTime()
       ) ?? Number.POSITIVE_INFINITY
     )
@@ -563,6 +564,7 @@ export function useWorkspaceNavigation({
     return () => window.clearTimeout(timeout)
   }, [
     agentCreator?.id,
+    agents,
     eligibilityNow,
     initialNowMs,
     publishedSessions,

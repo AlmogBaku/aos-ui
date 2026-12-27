@@ -5,6 +5,7 @@ import {
   DRAFT_AGENT_WINDOW_MS,
   draftAgentId,
   draftSessionId,
+  FINISHED_DRAFT_WINDOW_MS,
   isDraftAgentId,
   nextDraftExpiry,
   PENDING_DRAFT_AGENT_ID,
@@ -159,17 +160,23 @@ describe("projectDraftAgents", () => {
   })
 
   it.each([
-    { status: "idle", open: false, kept: false },
-    { status: "failed", open: false, kept: false },
-    { status: "running", open: false, kept: true },
-    { status: "waiting-for-input", open: false, kept: true },
-    { status: "idle", open: true, kept: true },
+    { status: "idle", open: false, idleFor: 30 * 60_000 - 1, kept: true },
+    { status: "idle", open: false, idleFor: 30 * 60_000, kept: false },
+    { status: "failed", open: false, idleFor: 30 * 60_000, kept: false },
+    { status: "running", open: false, idleFor: 30 * 60_000, kept: true },
+    {
+      status: "waiting-for-input",
+      open: false,
+      idleFor: 30 * 60_000,
+      kept: true,
+    },
+    { status: "idle", open: true, idleFor: 30 * 60_000, kept: true },
   ] as const)(
-    "retires an $status interview whose Agent is listed (operator on it: $open) only once nothing keeps it, and leaves other Sessions untouched",
-    ({ status, open, kept }) => {
+    "keeps ($kept) an $status interview whose Agent is listed after $idleFor ms (operator on it: $open), and leaves other Sessions untouched",
+    ({ status, open, idleFor, kept }) => {
       const sessions = [
-        session("made", creator.id, 0, undefined, status),
-        session("unmade", creator.id, 0),
+        session("made", creator.id, idleFor, undefined, status),
+        session("unmade", creator.id, idleFor),
         session("work", "aster", 0),
       ]
 
@@ -243,14 +250,16 @@ describe("projectDraftAgents", () => {
   it.each([
     { case: "its one row", made: [], drafts: [draftAgentId("interview")] },
     {
-      case: "no row once it made its Agent",
+      case: "no row once its finished interview ages out",
       made: [madeIn("interview")],
       drafts: [],
     },
   ])(
     "gives a pending interview that names its own listed Session $case",
     ({ made, drafts }) => {
-      const sessions = [session("interview", creator.id, 0)]
+      const sessions = [
+        session("interview", creator.id, FINISHED_DRAFT_WINDOW_MS),
+      ]
 
       const projected = project(
         sessions,
@@ -312,17 +321,33 @@ describe("nextDraftExpiry", () => {
       session("work", "aster", 1),
     ]
 
-    expect(nextDraftExpiry(sessions, creator.id, now)).toBe(now + 5_000)
+    expect(nextDraftExpiry(sessions, creator.id, [], now)).toBe(now + 5_000)
+  })
+
+  it("wakes for a finished interview's short window, then for its long one", () => {
+    const expiry = (ageMs: number) =>
+      nextDraftExpiry(
+        [session("made", creator.id, ageMs)],
+        creator.id,
+        [madeIn("made")],
+        now
+      )
+
+    expect(expiry(FINISHED_DRAFT_WINDOW_MS - 5_000)).toBe(now + 5_000)
+    expect(expiry(FINISHED_DRAFT_WINDOW_MS)).toBe(
+      now + DRAFT_AGENT_WINDOW_MS - FINISHED_DRAFT_WINDOW_MS
+    )
   })
 
   it("returns nothing without a creator or without pending drafts", () => {
     expect(
-      nextDraftExpiry([session("fresh", creator.id, 0)], undefined, now)
+      nextDraftExpiry([session("fresh", creator.id, 0)], undefined, [], now)
     ).toBeUndefined()
     expect(
       nextDraftExpiry(
         [session("expired", creator.id, DRAFT_AGENT_WINDOW_MS)],
         creator.id,
+        [],
         now
       )
     ).toBeUndefined()
