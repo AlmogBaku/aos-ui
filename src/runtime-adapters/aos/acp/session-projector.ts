@@ -1979,10 +1979,23 @@ function unplacedApprovals(state: ProjectorState): readonly AcpApproval[] {
   return (state.approvals ?? []).filter(({ id }) => !placed.has(id))
 }
 
+/**
+ * Whether a request was answered and no call of the turn carries it. Its card
+ * would trail everything the turn writes next, as if it still asked.
+ */
+const answeredAlone = (
+  members: readonly ProjectedMessage[],
+  { toolCallId, optionId }: AcpApproval
+) =>
+  optionId !== undefined &&
+  (toolCallId === undefined || !toolCallOwner(members, toolCallId))
+
 export function toThreadMessages(state: ProjectorState): ThreadMessageLike[] {
   const approvals = approvalsByTurn(state)
   return turnsOf(state.messages).map((members) => {
-    const laid = members.flatMap((message) => approvals.get(message.id) ?? [])
+    const laid = members
+      .flatMap((message) => approvals.get(message.id) ?? [])
+      .filter((approval) => !answeredAlone(members, approval))
     return toThreadMessage(turnMessage(members), laid)
   })
 }

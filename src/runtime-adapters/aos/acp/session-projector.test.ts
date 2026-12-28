@@ -2726,6 +2726,21 @@ describe("applyApprovals", () => {
     expect(toolParts(state)[0]?.approval).toBeUndefined()
   })
 
+  it.each([
+    ["leaves once answered", { optionId: "once", approved: true }, false],
+    ["stays once expired", { resolution: "expired" as const }, true],
+  ])("a standalone permission %s", (_case, settled, shown) => {
+    const asked = applyApprovals(waiting, [approval()])
+    expect(JSON.stringify(toThreadMessages(asked))).toContain(
+      "request_permission"
+    )
+
+    const state = applyApprovals(asked, [approval(settled)])
+    expect(
+      JSON.stringify(toThreadMessages(state)).includes("request_permission")
+    ).toBe(shown)
+  })
+
   it("keeps a standalone permission on the turn it was first seen on", () => {
     const state = applyApprovals(waiting, [approval()])
     const later = fold(
