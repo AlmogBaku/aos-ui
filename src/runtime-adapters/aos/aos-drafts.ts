@@ -295,6 +295,20 @@ export class AosDraftRegistry {
   }
 
   /**
+   * Gives a draft whose first message found its Session gone another one, as a
+   * loss before the message would have. Answers whether the message may go to
+   * it unasked: not when the operator had chosen a model or effort, which went
+   * with the lost Session.
+   */
+  replace(localId: string) {
+    const backing = this.#backings.get(localId)
+    if (!backing) return true
+    backing.claimed = false
+    this.#lost(backing)
+    return !backing.configured
+  }
+
+  /**
    * Keeps only the backing Session of the thread on screen. Leaving an unsent
    * draft makes its Session the Agent's spare, unless a model or effort was
    * chosen on it, which ends it, so that pick is lost on return; a sent

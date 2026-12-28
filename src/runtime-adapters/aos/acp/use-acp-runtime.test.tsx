@@ -1313,6 +1313,55 @@ describe("useAcpRuntime", () => {
     ])
   })
 
+  it.each([
+    {
+      case: "sends it to the draft's replacement",
+      replaced: true,
+      prompted: ["lost", "fresh"],
+      settled: true,
+    },
+    {
+      case: "refuses it when the draft offers none to send it to",
+      replaced: false,
+      prompted: ["lost"],
+      settled: false,
+    },
+  ])(
+    "a draft's first turn whose Session is gone: $case",
+    async ({ replaced, prompted, settled }) => {
+      const fake = createFakeConnection()
+      fake.prompt.mockRejectedValueOnce(RequestError.resourceNotFound())
+      let session = "lost"
+      const settleDraftTurn = vi.fn()
+      const { result } = renderHook(() =>
+        useAcpRuntime({
+          connection: fake.connection,
+          sessionId: undefined,
+          agentId: "agent-1",
+          resolveSessionId: async () => session,
+          settleDraftTurn,
+          replaceDraftSession: () => {
+            session = "fresh"
+            return replaced
+          },
+        })
+      )
+      await queue(result.current, "Ship it")
+      await waitFor(() => expect(settleDraftTurn).toHaveBeenCalled())
+      await act(async () => {
+        await fake.settleResume()
+      })
+
+      const calls: unknown[][] = fake.prompt.mock.calls
+      expect(calls.map(([sessionId]) => sessionId)).toEqual(prompted)
+      expect(settleDraftTurn.mock.calls).toEqual([[settled]])
+      if (replaced)
+        expect(visible(result.current)).toEqual([
+          { id: "u1", role: "user", text: "Ship it" },
+        ])
+    }
+  )
+
   it("stages a turn's attachments and links the batch it staged", async () => {
     const fake = createFakeConnection()
     const stageAttachments = vi.fn(async () => ({
