@@ -563,7 +563,8 @@ assistant's answer.
   its diff, any other call as its arguments. A choice the runtime named keeps
   that name. The composer stays in place; new messages queue and Edit and Retry
   wait until the request is answered. "Allow always" asks for confirmation
-  first. Once the guarded call settles, its own view replaces the card.
+  first. Once the guarded call settles, its own view replaces the card; a
+  standalone card leaves as soon as it is answered.
 - **Edit in the composer:** Edit on a user message opens it in the composer's
   place, under an "Editing message" line that names it; the message itself
   stays as it is in the thread. The draft already written waits, hidden, and
