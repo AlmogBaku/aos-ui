@@ -170,6 +170,11 @@ export type UseAcpRuntimeOptions = {
    * draft stays one that names no Session.
    */
   settleDraftTurn?: (accepted: boolean) => void
+  /**
+   * Hears that a local draft's first turn found its Session gone, and answers
+   * whether `resolveSessionId` now resolves another to send the turn to.
+   */
+  replaceDraftSession?: () => boolean
   /** Uploads the composer's bytes; the prompt links the batch this staged. */
   stageAttachments?: (
     sessionId: string,
@@ -251,6 +256,14 @@ const REFUSAL_CODES: Readonly<Record<number, string>> = {
   [HGW_JSONRPC_ERRORS.requestTooLarge]: "HGW_REQUEST_TOO_LARGE",
 }
 
+/** ACP's "resource not found", which refuses a Session its provider lost. */
+const SESSION_GONE_CODE = -32002
+
+/** A refusal because the provider no longer has the Session, by RPC or HTTP. */
+const isSessionGone = (error: unknown) =>
+  isRecord(error) &&
+  (error.code === SESSION_GONE_CODE || error.code === "not_found")
+
 /** How a resume ended: replayed, refused for good, or left behind by a rebinding. */
 type ResumeOutcome = "replayed" | "refused" | "abandoned"
 
@@ -307,6 +320,7 @@ type ControllerCallbacks = Pick<
   | "subscribeSession"
   | "resolveSessionId"
   | "settleDraftTurn"
+  | "replaceDraftSession"
   | "stageAttachments"
   | "messageRewind"
   | "onStateChange"
@@ -894,23 +908,11 @@ function createAcpController({
         if (!accepted) unbind()
         callbacks.settleDraftTurn?.(accepted)
       }
-      // A Session the provider could not create, or bytes it could not stage,
-      // sent nothing either.
-      let sessionId: string
-      let staged: AcpAttachmentStage | undefined
-      try {
-        sessionId = await boundSession()
-        staged = await stage(sessionId, message)
-      } catch (error) {
-        settle(false)
-        throw refuse(error, unsent)
-      }
-      // Every send carries a fresh clientId, so the gateway can recognize the
-      // same turn delivered twice.
-      const clientId = crypto.randomUUID()
       const rewound = rewindFor(message.sourceId)
-      try {
-        const id = await prompt(
+      const deliver = async () => {
+        const sessionId = await boundSession()
+        const staged = await stage(sessionId, message)
+        return prompt(
           sessionId,
           promptBlocks(message, staged),
           {
@@ -918,13 +920,33 @@ function createAcpController({
             ...(staged === undefined
               ? {}
               : { attachmentStageId: staged.stageId }),
-            clientId,
+            // Every send carries a fresh clientId, so the gateway can recognize
+            // the same turn delivered twice.
+            clientId: crypto.randomUUID(),
           },
           rewound?.sourceId
         )
+      }
+      const before = state
+      try {
+        const id = await deliver().catch((error: unknown) => {
+          // The Session made as the draft opened can be gone by its first
+          // message. Nothing was stored in it, so the turn goes to another.
+          if (
+            !drafting ||
+            !isSessionGone(error) ||
+            !callbacks.replaceDraftSession?.()
+          )
+            throw error
+          unbind()
+          commit(before)
+          return deliver()
+        })
         sent = { id, message }
         settle(true)
       } catch (error) {
+        // A Session the provider could not create, or bytes it could not stage,
+        // sent nothing either.
         settle(false)
         // A caller that sends again later is handed the busy refusal unshown.
         if (holdBusy && isBusyRefusal(error)) throw error
@@ -1116,6 +1138,7 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
       subscribeSession: options.subscribeSession,
       resolveSessionId: options.resolveSessionId,
       settleDraftTurn: options.settleDraftTurn,
+      replaceDraftSession: options.replaceDraftSession,
       stageAttachments: options.stageAttachments,
       messageRewind: options.messageRewind,
       onStateChange: options.onStateChange,

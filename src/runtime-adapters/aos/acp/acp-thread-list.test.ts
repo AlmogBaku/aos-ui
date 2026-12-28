@@ -277,6 +277,24 @@ describe("ACP remote thread-list adapter", () => {
     expect(adapter.agentFor("remote-session")).toBe("researcher")
   })
 
+  it("names the thread by the Session that took its first message, once the first one was gone", async () => {
+    const drafts = new AosDraftRegistry()
+    drafts.record("local-draft-1", "researcher")
+    const newSession = vi
+      .fn()
+      .mockResolvedValueOnce({ sessionId: "lost" })
+      .mockResolvedValueOnce({ sessionId: "fresh" })
+    const { adapter } = harness({ newSession }, { drafts })
+
+    const named = adapter.initialize("local-draft-1")
+    await adapter.draftSession("local-draft-1")
+    expect(adapter.replaceDraftSession("local-draft-1")).toBe(true)
+    await expect(adapter.draftSession("local-draft-1")).resolves.toBe("fresh")
+    adapter.settleDraft("local-draft-1", true)
+
+    await expect(named).resolves.toEqual({ remoteId: "fresh" })
+  })
+
   it("resolves a Session it has not listed from a later catalog page", async () => {
     const pages = [
       [sessionInfo({ sessionId: "session-1", agentId: "researcher" })],

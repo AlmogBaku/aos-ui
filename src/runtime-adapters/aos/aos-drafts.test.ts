@@ -244,6 +244,25 @@ describe("AOS draft backing Sessions", () => {
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    { case: "to send the message to", configured: false },
+    { case: "but not the message, once a model was chosen", configured: true },
+  ])(
+    "gives a draft whose first message found its Session gone another, $case",
+    async ({ configured }) => {
+      const { drafts, answer, gone } = backingHost()
+      drafts.record("local-1", "alpha")
+      await answer(0, "lost")
+      if (configured) drafts.markConfigured("lost")
+      await drafts.claim("local-1")
+      gone.get("lost")!()
+
+      expect(drafts.replace("local-1")).toBe(!configured)
+      await answer(1, "fresh")
+      await expect(drafts.claim("local-1")).resolves.toBe("fresh")
+    }
+  )
+
   it("hands a first message the Session still being made, closing nothing", async () => {
     const { drafts, answer, creates, closed } = backingHost()
     drafts.record("local-1", "alpha")

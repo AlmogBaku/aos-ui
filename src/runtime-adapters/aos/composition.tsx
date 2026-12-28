@@ -375,6 +375,10 @@ function ReadyAosRuntimeProvider({
         },
         [localId]
       )
+      const replaceDraftSession = useCallback(
+        () => localId !== undefined && threadList.replaceDraftSession(localId),
+        [localId]
+      )
       const threadRuntime = useRef<AssistantRuntime | undefined>(undefined)
       const onComposerPrefill = useCallback((text: string) => {
         const thread = threadRuntime.current?.thread
@@ -394,6 +398,7 @@ function ReadyAosRuntimeProvider({
         subscribeSession: client.subscribeSession,
         resolveSessionId,
         settleDraftTurn,
+        replaceDraftSession,
         stageAttachments,
         messageRewind: rewindSource,
         onComposerPrefill,
