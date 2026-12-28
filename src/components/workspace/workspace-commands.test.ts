@@ -435,6 +435,17 @@ describe("workspace commands", () => {
     ],
     ["/btw /reset", {}, {}, unmoved(notices.sidePromptIsCommand)],
     ["/branch /reset", {}, {}, unmoved(notices.sidePromptIsCommand)],
+    ["/fork /RESET now", {}, {}, unmoved(notices.sidePromptIsCommand)],
+    // A runtime's own command, such as a skill's, is a prompt like any other.
+    [
+      "/fork /capability-evolve approve this",
+      {},
+      {
+        forkSessionInBackground: [["session-1"]],
+        startTurn: [["side-1", "/capability-evolve approve this"]],
+      },
+      { notice: notices.startedInBackground },
+    ],
     [
       "/fork what now?",
       { startTurn: undefined },
