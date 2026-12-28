@@ -145,13 +145,13 @@ const PRIMARY_ARGUMENT_KEYS: Record<ToolUiActionKind, readonly string[]> = {
   generic: ["path", "query", "question", "command", "name", "title"],
 }
 
-export function toolPrimaryArgument(
-  toolName: string,
-  args: unknown,
-  fallback = toolName,
-  kind: ToolUiActionKind = toolIconKind(toolName)
-) {
-  return safeToolDisplayValue(args, PRIMARY_ARGUMENT_KEYS[kind], fallback)
+const MCP_TOOL = /^mcp__.+?__(?=.)/u
+
+/** `mcp__desktop__browser_open` reads as `browser open`; any other tool keeps its name. */
+export function toolDisplayName(toolName: string) {
+  return MCP_TOOL.test(toolName)
+    ? toolName.replace(MCP_TOOL, "").replace(/_+/gu, " ")
+    : toolName
 }
 
 /** A location as a reader cites it: `path` or `path:line`. */
@@ -173,9 +173,16 @@ export function toolSubject(
 ) {
   const first = readAosToolArtifact(part.artifact)?.locations?.[0]
   if (first && FILE_KINDS.has(kind)) return formatToolLocation(first)
-  const primary = toolPrimaryArgument(part.toolName, part.args, "", kind)
+  // An MCP tool's `name` is often an id, such as an open browser's: the tool says more.
+  const keys = PRIMARY_ARGUMENT_KEYS[kind].filter(
+    (key) => key !== "name" || !MCP_TOOL.test(part.toolName)
+  )
+  const primary = safeToolDisplayValue(part.args, keys, "")
   if (primary) return primary
-  return first ? formatToolLocation(first) : part.toolName
+  if (first) return formatToolLocation(first)
+  // The row already says the verb: "Read browser", not "Read browser read".
+  const name = toolDisplayName(part.toolName)
+  return name.endsWith(` ${kind}`) ? name.slice(0, -kind.length - 1) : name
 }
 
 /**

@@ -29,6 +29,7 @@ import {
   formatToolLocation,
   toolActionKind,
   toolIconForKind,
+  toolDisplayName,
   toolSubject,
   toolSubjectDir,
 } from "./tool-call-presentation"
@@ -197,7 +198,7 @@ export const AosToolFallback: RichToolFallbackComponent = (part) => {
   const action = labels.assistant.toolActions[kind]
   const query =
     kind === "generic" && locations.length === 0
-      ? part.toolName
+      ? toolDisplayName(part.toolName)
       : toolSubject(part, kind)
   const firstLocation = locations[0]
   const namesFirstLocation =
