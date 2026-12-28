@@ -161,11 +161,11 @@ const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
 
 /**
- * Whether text reads as a command once the padding the gateway strips before
- * reading one is gone: whitespace and zero-width characters.
+ * The name of the command text opens with, once the padding the gateway strips
+ * before reading one is gone: whitespace and zero-width characters.
  */
-const isCommand = (text: string) =>
-  text.replace(/^[\s\u200B\u2060\uFEFF]+/u, "").startsWith("/")
+const commandName = (text: string) =>
+  /^[\s\u200B\u2060\uFEFF]*\/(\S+)/u.exec(text)?.[1]?.toLowerCase()
 
 /** The items one of whose keys equals `query`, ignoring case. */
 function named<T>(
@@ -346,14 +346,23 @@ export function buildWorkspaceCommands(
     [!isRunning, notices.waitForRun]
   )
   const answerPending = unmoved(notices.answerPending)
-  // A side prompt goes into a Session nobody watches, so a command typed as
-  // one is refused before anything is made, and any failure answers here.
+  // A workspace command acts on what is on screen, so one typed as a prompt for
+  // another Session is refused before anything is made. The runtime's own
+  // commands, such as a skill's, are prompts there as they are here.
+  const isWorkspaceCommand = (text: string) => {
+    const name = commandName(text)
+    return (
+      name !== undefined && commands.some(({ names }) => names.includes(name))
+    )
+  }
+  // A side prompt goes into a Session nobody watches, so any failure answers
+  // here.
   const startElsewhere = async (
     text: string,
     make: () => Promise<{ readonly sessionId: string }>
   ): Promise<LocalCommandResult | void> => {
     if (!startTurn) return unmoved(notices.cannotStartTurn)
-    if (isCommand(text)) return unmoved(notices.sidePromptIsCommand)
+    if (isWorkspaceCommand(text)) return unmoved(notices.sidePromptIsCommand)
     try {
       const { sessionId } = await make()
       await startTurn(sessionId, text)
@@ -370,7 +379,7 @@ export function buildWorkspaceCommands(
     (kind: Parameters<WorkspaceSurfaceRequests["request"]>[0]) => async () =>
       surface.request(kind)
 
-  return [
+  const commands: readonly WorkspaceCommand[] = [
     // A Session with no conversation is already new: there the command
     // leaves the menu and only seeds its draft with the text after it.
     entry({
@@ -436,7 +445,8 @@ export function buildWorkspaceCommands(
         run: async (prompt) => {
           if (!forkSession || !visibleThreadId) return
           if (prompt && !startTurn) return unmoved(notices.cannotStartTurn)
-          if (isCommand(prompt)) return unmoved(notices.sidePromptIsCommand)
+          if (isWorkspaceCommand(prompt))
+            return unmoved(notices.sidePromptIsCommand)
           // The answer lands after the switch, where the composer drops it,
           // so a failure goes to the workspace's alert.
           try {
@@ -486,7 +496,8 @@ export function buildWorkspaceCommands(
         argument: { required: true, hint: copy.btw.hint },
         run: async (question) => {
           if (!input.askSideQuestion || !visibleThreadId) return
-          if (isCommand(question)) return unmoved(notices.sidePromptIsCommand)
+          if (isWorkspaceCommand(question))
+            return unmoved(notices.sidePromptIsCommand)
           input.askSideQuestion(visibleThreadId, question)
         },
       },
@@ -657,6 +668,7 @@ export function buildWorkspaceCommands(
       blockedBy([input.voiceAvailable, notices.voiceUnavailable])
     ),
   ]
+  return commands
 }
 
 /**

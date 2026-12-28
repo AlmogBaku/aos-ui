@@ -253,7 +253,8 @@ export const en = {
       noSuchMessage: "There is no such message.",
       copied: "Copied the reply.",
       copyFailed: "The reply could not be copied.",
-      sidePromptIsCommand: "A prompt sent elsewhere cannot be a command.",
+      sidePromptIsCommand:
+        "A workspace command cannot be sent to another Session.",
       startedInBackground: "Started in a new Session.",
       forked: "Forked into a new Session.",
       backgroundTurnRefused: "The new Session could not start: {reason}",

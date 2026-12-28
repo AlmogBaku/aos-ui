@@ -251,7 +251,7 @@ export const he = {
       noSuchMessage: "אין הודעה כזו.",
       copied: "התשובה הועתקה.",
       copyFailed: "לא ניתן היה להעתיק את התשובה.",
-      sidePromptIsCommand: "הנחיה שנשלחת לשיחה אחרת לא יכולה להיות פקודה.",
+      sidePromptIsCommand: "אי אפשר לשלוח פקודה של סביבת העבודה לשיחה אחרת.",
       startedInBackground: "ההנחיה נשלחה בשיחה חדשה.",
       forked: "השיחה פוצלה לשיחה חדשה.",
       backgroundTurnRefused: "לא ניתן היה להתחיל את השיחה החדשה: {reason}",
