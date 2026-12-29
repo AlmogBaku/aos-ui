@@ -352,6 +352,8 @@ function createAcpController({
   let repository = ExportedMessageRepository.fromArray([])
   let repositoryOf: ProjectorState | undefined
   const listeners = new Set<() => void>()
+  /** A draft's message was accepted, so the Session made for it stays. */
+  let drafted = false
 
   /**
    * Older history. The cursor is what the latest replay reported, then what
@@ -477,8 +479,11 @@ function createAcpController({
     changed: notify,
     handBack: (draft) => placeDraft?.(draft),
   })
-  /** The latest message sent here, under the id the gateway assigned its turn. */
-  let sent: { readonly id: string; readonly message: AppendMessage } | undefined
+  /**
+   * The messages sent here since the last that opened a turn of its own, under
+   * the ids the gateway assigned them: a runtime may run several as one turn.
+   */
+  let sent: { readonly id: string; readonly message: AppendMessage }[] = []
 
   /**
    * A run that failed before it wrote a reply has no turn to show the failure
@@ -495,19 +500,29 @@ function createAcpController({
     generation: number,
     error: TurnFailure | undefined
   ) => {
-    const latest = state.messages.findLast(({ role }) => role === "user")
-    const failed =
-      sent !== undefined && sent.id === latest?.id ? sent : undefined
-    sent = undefined
+    // The messages the turn answers: the last ones with no reply between them.
+    const last = state.messages.findLastIndex(({ role }) => role === "user")
+    const from = state.messages.findLastIndex(
+      ({ role }, at) => at < last && role !== "user"
+    )
+    const asked = state.messages.slice(from + 1, last + 1)
+    const failed = sent.filter(({ id }) => asked.some((each) => each.id === id))
+    sent = []
     commit(failLatestTurn(state, error))
     replaySession(session, generation).then(
       (outcome) => {
         if (!isBound(session, generation)) return
         const lost =
-          failed !== undefined &&
-          outcome === "replayed" &&
-          !state.messages.some(({ id }) => id === failed.id)
-        const returned = lost && returnUnsent(failed.message)
+          outcome === "replayed"
+            ? failed.filter(
+                ({ id }) => !state.messages.some((each) => each.id === id)
+              )
+            : []
+        // Each goes ahead of what the composer holds, so the last goes first.
+        const returned = lost
+          .toReversed()
+          .map(({ message }) => returnUnsent(message))
+          .includes(true)
         commit(failLatestTurn(state, returned ? { ...error, returned } : error))
       },
       (err: unknown) => runtimeLog().warn({ err }, "session.replay_failed")
@@ -943,14 +958,17 @@ function createAcpController({
       message: AppendMessage,
       { handBack = false, behind = false } = {}
     ) => {
-      if (!behind) sent = undefined
+      if (!behind) sent = []
       const unsent = handBack ? message : undefined
       // A draft's first turn binds the Session it resolves. Refused, the turn
       // stored nothing, so the binding is undone and the draft stays a draft:
       // no Session, row, or URL names a Session the catalog never lists.
       const drafting = bound === undefined
       const settle = (accepted: boolean) => {
-        if (!drafting) return
+        if (!drafting || drafted) return
+        // Another message sent before the Session was made still needs it.
+        if (!accepted && waiting.sending()) return
+        drafted = accepted
         if (!accepted) unbind()
         callbacks.settleDraftTurn?.(accepted)
       }
@@ -965,7 +983,7 @@ function createAcpController({
       const deliver = async () => {
         const sessionId = await boundSession()
         const staged = await stage(sessionId, message)
-        own.leaves()
+        await own.leaves()
         const blocks = promptBlocks(message, staged)
         const meta = {
           ...rewound?.meta,
@@ -996,16 +1014,17 @@ function createAcpController({
           commit(before)
           return deliver()
         })
-        sent = { id, message }
+        sent.push({ id, message })
         own.settle("inserted")
         settle(true)
       } catch (error) {
+        // Taken back, or still held by the runtime: no send failed.
+        const takenBack = own.taken() || isTakenBack(error)
+        const held = takenBack || own.waits()
+        own.settle(takenBack ? "taken-back" : "refused")
         // A Session the provider could not create, or bytes it could not stage,
         // sent nothing either.
         settle(false)
-        // Taken back, or still held by the runtime: no send failed.
-        const held = isTakenBack(error) || own.waits()
-        own.settle(isTakenBack(error) ? "taken-back" : "refused")
         if (held) return
         // The running turn did not fail, so the refusal reads by the composer.
         if (behind && isBusy()) {
@@ -1041,7 +1060,7 @@ function createAcpController({
         )
         return
       }
-      sent = undefined
+      sent = []
       const sessionId = await boundSession()
       // Assistant UI's Retry is fire-and-forget, so no caller can observe a
       // rejection here. The refusal reaches the operator on the turn the prompt
@@ -1060,8 +1079,8 @@ function createAcpController({
     cancel: () => {
       if (bound === undefined) return
       if (state.execution.status === "running") stopAsked = true
-      connection.cancel(bound)
       waiting.stopped()
+      connection.cancel(bound)
     },
     respondToApproval: (
       approvalId: string,

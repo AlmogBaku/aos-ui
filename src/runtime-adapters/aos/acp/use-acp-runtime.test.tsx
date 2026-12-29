@@ -1563,9 +1563,12 @@ describe("useAcpRuntime", () => {
       ])
     })
 
-    it("returns every message a Stop drops to the composer, in the list's order", async () => {
+    it("returns the messages a Stop took back to the composer, in the list's order, and none the runtime ran or keeps", async () => {
       const fake = createFakeConnection()
       const sends = heldPrompts(fake)
+      fake.withdrawWaiting.mockImplementation(async (_, promptId) => ({
+        status: promptId === "p3" ? "inserted" : "withdrawn",
+      }))
       const { result } = await mount(fake, {
         enableMessageQueue: true,
         stageAttachments: stagesChart,
@@ -1578,33 +1581,46 @@ describe("useAcpRuntime", () => {
           attachments: [CHART],
         })
       })
-      await queue(result.current, "Inserted as I stopped")
-      const kept = { id: "p4", text: "Cannot be taken back" }
+      await queue(result.current, "Runs with the next one")
+      const kept = {
+        id: "p4",
+        text: "Runs…",
+        clientId: sends[1]!.clientId,
+      }
       const own = { withdrawable: true } as const
       lists(
         fake,
         { id: "p1", text: "From the phone", ...own },
         { id: "p2", text: "Mine", clientId: sends[0]!.clientId, ...own },
-        { id: "p3", text: "In…", clientId: sends[1]!.clientId, ...own },
+        { id: "p3", text: "Inserted as I stopped", ...own },
         kept
       )
       await act(async () => result.current.thread.cancelRun())
       expect(fake.cancel).toHaveBeenCalledWith(SESSION_ID)
-      const { composer } = result.current.thread
       await act(async () => {
         sends[0]!.reject(RequestError.requestCancelled())
-        sends[1]!.resolve({ messageId: "u3" })
+        lists(fake, kept)
       })
-      // Nothing returns before the runtime says what became of each.
-      expect(composer.getState().text).toBe("")
-      await act(async () => lists(fake, kept))
-      expect(composer.getState()).toMatchObject({
+      expect(result.current.thread.composer.getState()).toMatchObject({
         text: "From the phone\n\nMine",
         attachments: [CHART],
       })
       expect(waitingOf(result.current)).toEqual([
-        { text: "Cannot be taken back", files: 0 },
+        { text: "Runs with the next one", files: 0 },
       ])
+    })
+
+    it("returns one a Stop dropped before the runtime listed it, though it showed as sent", async () => {
+      const fake = createFakeConnection()
+      const sends = heldPrompts(fake)
+      const { result } = await mount(fake, { enableMessageQueue: true })
+      await queue(result.current, "Just sent")
+      running(fake)
+      await act(async () => result.current.thread.cancelRun())
+      await act(async () => {
+        sends[0]!.reject(RequestError.requestCancelled())
+      })
+      expect(result.current.thread.composer.getState().text).toBe("Just sent")
     })
 
     it.each([
@@ -1615,34 +1631,127 @@ describe("useAcpRuntime", () => {
         (runtime: Runtime) => runtime.thread.cancelRun(),
       ],
     ])(
-      "never sends one %s while its attachments upload",
+      "never sends one %s while its attachments upload, whether or not they arrive",
       async (_, returned, takeBack) => {
-        const fake = createFakeConnection()
-        const upload = Promise.withResolvers<{
-          stageId: string
-          attachments: []
-        }>()
-        const { result } = await mount(fake, {
-          enableMessageQueue: true,
-          stageAttachments: () => upload.promise,
-        })
-        running(fake)
-        await act(async () => {
-          result.current.thread.append({
-            role: "user",
-            content: [{ type: "text", text: "Read this" }],
-            attachments: [CHART],
+        for (const arrives of [true, false]) {
+          const fake = createFakeConnection()
+          const upload = Promise.withResolvers<{
+            stageId: string
+            attachments: []
+          }>()
+          const { result } = await mount(fake, {
+            enableMessageQueue: true,
+            stageAttachments: () => upload.promise,
           })
-        })
-        await act(async () => takeBack(result.current))
-        expect(waitingOf(result.current)).toEqual([])
-        await act(async () => {
-          upload.resolve({ stageId: "stage-1", attachments: [] })
-        })
-        expect(fake.prompt).not.toHaveBeenCalled()
-        expect(result.current.thread.composer.getState().text).toBe(returned)
+          running(fake)
+          await act(async () => {
+            result.current.thread.append({
+              role: "user",
+              content: [{ type: "text", text: "Read this" }],
+              attachments: [CHART],
+            })
+          })
+          await act(async () => takeBack(result.current))
+          expect(waitingOf(result.current)).toEqual([])
+          await act(async () => {
+            if (arrives) upload.resolve({ stageId: "stage-1", attachments: [] })
+            else upload.reject(new Error("upload failed"))
+          })
+          expect(fake.prompt).not.toHaveBeenCalled()
+          expect(result.current.thread.composer.getState().text).toBe(returned)
+          expect(controlsOf(result.current).refusal).toBeUndefined()
+        }
       }
     )
+
+    it("sends each after the one before it, whose attachments still upload", async () => {
+      const fake = createFakeConnection()
+      const upload = Promise.withResolvers<{
+        stageId: string
+        attachments: []
+      }>()
+      const { result } = await mount(fake, {
+        enableMessageQueue: true,
+        stageAttachments: () => upload.promise,
+      })
+      running(fake)
+      await act(async () => {
+        result.current.thread.append({
+          role: "user",
+          content: [{ type: "text", text: "The chart" }],
+          attachments: [CHART],
+        })
+      })
+      await queue(result.current, "What does it show?")
+      expect(fake.prompt).not.toHaveBeenCalled()
+      await act(async () => {
+        upload.resolve({ stageId: "stage-1", attachments: [] })
+      })
+      const calls: unknown[][] = fake.prompt.mock.calls
+      expect(calls.map(([, blocks]) => blocks)).toEqual([
+        [{ type: "text", text: "The chart" }],
+        [{ type: "text", text: "What does it show?" }],
+      ])
+    })
+
+    it("returns every message of a turn that failed with none of them stored", async () => {
+      const fake = createFakeConnection()
+      const { result } = await mount(fake, { enableMessageQueue: true })
+      running(fake)
+      const sends = heldPrompts(fake)
+      await queue(result.current, "First", "Second")
+      act(() => fake.emit(textUpdate("agent_message", "a1", "Done")))
+      await ends(fake)
+      await act(async () => {
+        fake.emit(textUpdate("user_message", "u1", "First"))
+        fake.emit(textUpdate("user_message", "u2", "Second"))
+        sends[0]!.resolve({ messageId: "u1" })
+        sends[1]!.resolve({ messageId: "u2" })
+      })
+      const joined = { sequence: 0, turnId: "run-2" }
+      running(fake, joined)
+      await act(async () => {
+        fake.emit(
+          { sessionUpdate: "state_update", state: "idle", stopReason: "error" },
+          joined
+        )
+      })
+      await waitFor(() =>
+        expect(result.current.thread.composer.getState().text).toBe(
+          "First\n\nSecond"
+        )
+      )
+    })
+
+    it("keeps following a new Session when a message behind its first is taken back", async () => {
+      const fake = createFakeConnection()
+      const sends = heldPrompts(fake)
+      const settleDraftTurn = vi.fn()
+      const { result } = renderHook(() =>
+        useAcpRuntime({
+          connection: fake.connection,
+          sessionId: undefined,
+          agentId: "agent-1",
+          resolveSessionId: async () => SESSION_ID,
+          settleDraftTurn,
+        })
+      )
+      await queue(result.current, "First", "Second")
+      await act(async () => {
+        await fake.settleResume()
+        sends[1]!.reject(RequestError.requestCancelled())
+      })
+      await act(async () => {
+        sends[0]!.resolve({ messageId: "u1" })
+        fake.emit(textUpdate("agent_message", "a1", "On it"))
+      })
+      expect(visible(result.current)).toContainEqual({
+        id: "a1",
+        role: "assistant",
+        text: "On it",
+      })
+      expect(settleDraftTurn.mock.calls).toEqual([[true]])
+    })
 
     it("takes a removed one back from the runtime, and returns none of its words", async () => {
       const fake = createFakeConnection()

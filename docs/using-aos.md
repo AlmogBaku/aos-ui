@@ -219,7 +219,7 @@ alerts back. Muting a hidden Agent is kept for when you show it again.
 The inbox is built from the provider's unread and waiting state, so it lists
 the same Sessions after a reload or a gateway restart; a Session leaves it once
 it is read or answered. What a tab saw on top of that, such as a question's text
-and an Agent the creator just made ("_name_ is ready", until opened or marked
+and an Agent the creator just made ("*name* is ready", until opened or marked
 read), lives in that tab's memory only. Browser and operating-system policies
 may delay or suppress delivery; Activity remains the place to check.
 

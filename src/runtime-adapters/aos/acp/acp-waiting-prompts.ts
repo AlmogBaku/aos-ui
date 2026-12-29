@@ -35,10 +35,13 @@ export const joinedText = (messages: readonly AppendMessage[]) =>
 export type SentPrompt = {
   readonly clientId: string
   /**
-   * The request goes out now, its attachments uploaded. Throws, as the
-   * request would, when the message was taken back meanwhile.
+   * The request goes out next, its attachments uploaded and every message
+   * sent before it gone. Throws, as the request would, when the message was
+   * taken back meanwhile.
    */
-  readonly leaves: () => void
+  readonly leaves: () => Promise<void>
+  /** Whether it was taken back before it left. */
+  readonly taken: () => boolean
   /** Whether the runtime lists it now. */
   readonly waits: () => boolean
   /** The request was answered: inserted, or taken back. */
@@ -60,8 +63,6 @@ type Claim = {
   readonly draft: QueueDraft
   readonly settle: (taken: boolean) => void
   readonly taken: Promise<boolean>
-  /** A Stop drops it, so its leaving the list says it was taken back. */
-  stopped: boolean
 }
 
 type Item = ExternalThreadQueueAdapter["items"][number]
@@ -123,6 +124,8 @@ export function createWaitingPrompts({
   let refusal: { readonly text: string } | undefined
   const sent = new Map<string, Sent>()
   const claims = new Map<string, Claim>()
+  /** The latest message's leaving, which the next one waits for. */
+  let departure = Promise.resolve()
 
   // A row keeps the id it was sent under, so it is the same row before and
   // after the runtime lists it.
@@ -138,18 +141,17 @@ export function createWaitingPrompts({
         claims.delete(id)
         resolve(taken)
       },
-      stopped: false,
     }
     claims.set(id, made)
     return made
   }
   /** Returns the claimed words the runtime gives back, in the claims' order. */
   const returnAll = async (
-    claimed: ReturnType<typeof claimAll>,
+    claimed: readonly Claim[],
     place?: (draft: QueueDraft) => boolean
   ) => {
-    const taken = await Promise.all(claimed.map(({ made }) => made.taken))
-    const drafts = claimed.flatMap(({ made }, at) =>
+    const taken = await Promise.all(claimed.map((made) => made.taken))
+    const drafts = claimed.flatMap((made, at) =>
       taken[at] ? [made.draft] : []
     )
     if (drafts.length === 0) return
@@ -166,36 +168,38 @@ export function createWaitingPrompts({
     return true
   }
 
-  /** Claims those messages nothing claims yet, in the order they show. */
-  const claimAll = (wanted: (id: string) => boolean) =>
-    view.items.flatMap(({ id }) => {
-      const row = rowOf(id)
-      const own = sent.get(id)
-      const draft = own
-        ? draftOf([own.message])
-        : row && { text: row.text, attachments: [] }
-      return draft && !claims.has(id) && wanted(id)
-        ? [{ id, made: claim(id, draft) }]
-        : []
-    })
-
-  const withdraw = async (id: string) => {
-    const row = rowOf(id)
+  const withdraw = async (row: HgwWaitingPrompt) => {
     const from = session()
-    if (!row || from === undefined) return false
+    if (from === undefined) return false
     const { status } = await connection.withdrawWaiting(from, row.id)
     return status === "withdrawn"
   }
 
-  const takeAll: NonNullable<QueueControls["takeAll"]> = async (place) => {
-    const claimed = claimAll((id) => view.controls.removable.has(id))
-    for (const { id, made } of claimed) {
-      if (keep(id)) continue
-      // Refused, it stays in the list, or a Stop took it back first.
-      withdraw(id).then(made.settle, () => made.settle(false))
-    }
+  /**
+   * Takes back every message `wanted` names that nothing claims yet, and
+   * returns the words of those that came back, in the order they show.
+   */
+  const take = (
+    wanted: (id: string) => boolean,
+    place?: (draft: QueueDraft) => boolean
+  ) => {
+    const ids = new Set([...view.items.map(({ id }) => id), ...sent.keys()])
+    const claimed = [...ids].flatMap((id) => {
+      if (claims.has(id) || !wanted(id)) return []
+      const row = rowOf(id)
+      const own = sent.get(id)
+      const made = claim(
+        id,
+        own ? draftOf([own.message]) : { text: row!.text, attachments: [] }
+      )
+      // Of one the runtime has yet to list, its own request tells the end. A
+      // refused one stays in the list.
+      if (!keep(id) && row)
+        withdraw(row).then(made.settle, () => made.settle(false))
+      return [made]
+    })
     update()
-    await returnAll(claimed, place)
+    return returnAll(claimed, place)
   }
 
   const look = (): WaitingView => {
@@ -232,7 +236,9 @@ export function createWaitingPrompts({
           if (row && from !== undefined)
             await connection.steerWaiting(from, row.id)
         },
-        ...(removable.size > 0 && { takeAll }),
+        ...(removable.size > 0 && {
+          takeAll: (place) => take((id) => removable.has(id), place),
+        }),
         ...(refusal && { refusal }),
       },
     }
@@ -247,23 +253,18 @@ export function createWaitingPrompts({
     view: () => view,
     /** Whether a message sent now goes behind another. */
     any: () => rows.length > 0 || sent.size > 0,
+    /** Whether a message sent here is still unanswered. */
+    sending: () => sent.size > 0,
     /** The runtime's list, whole; empty as a Session is bound. */
     list: (next: readonly HgwWaitingPrompt[]) => {
-      const left = rows.filter(
-        (row) => !next.some((other) => idOf(other) === idOf(row))
-      )
       rows = next
       for (const row of next) {
+        // The runtime keeps this one, so nobody waits for its words.
+        if (!row.withdrawable) claims.get(idOf(row))?.settle(false)
         const own = sent.get(idOf(row))
         if (!own || own.listed) continue
         own.listed = true
         own.onListed?.()
-      }
-      // A message sent elsewhere has no request here to say it was dropped.
-      for (const row of left) {
-        const id = idOf(row)
-        if (!sent.has(id) && claims.get(id)?.stopped)
-          claims.get(id)?.settle(true)
       }
       update()
     },
@@ -279,18 +280,25 @@ export function createWaitingPrompts({
         phase: "uploading",
         listed: false,
       }
+      const before = departure
+      const departed = Promise.withResolvers<void>()
+      departure = departed.promise
       sent.set(clientId, own)
       refusal = undefined
       update()
       return {
         clientId,
-        leaves: () => {
+        taken: () => own.phase === "taken",
+        leaves: async () => {
+          await before
           if (own.phase === "taken") throw RequestError.requestCancelled()
           own.phase = "sent"
           update()
+          departed.resolve()
         },
         waits: () => rowOf(clientId) !== undefined,
         settle: (outcome) => {
+          departed.resolve()
           sent.delete(clientId)
           claims.get(clientId)?.settle(outcome === "taken-back")
           update()
@@ -304,20 +312,20 @@ export function createWaitingPrompts({
     remove: (id: string) => {
       if (keep(id)) return update()
       // Refused, it stays in the list the runtime keeps.
-      withdraw(id).catch(() => undefined)
+      const row = rowOf(id)
+      if (row) withdraw(row).catch(() => undefined)
     },
     /**
      * A Stop drops every waiting message along with the turn, so the words of
      * each that can come back return to the composer once it has.
      */
     stopped: () => {
-      const claimed = claimAll((id) => rowOf(id)?.withdrawable ?? sent.has(id))
-      for (const made of claims.values()) made.stopped = true
-      for (const { id } of claimed) keep(id)
-      if (claimed.length === 0) return
-      update()
+      const ended = take((id) => {
+        const row = rowOf(id)
+        return row ? row.withdrawable === true : true
+      })
       // A claim only ever settles, so there is no failure to hear of.
-      returnAll(claimed).catch(() => undefined)
+      ended.catch(() => undefined)
     },
   }
 }
