@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react"
 
+import { backoffDelay } from "@harness-gw/sdk"
 import type { McpAppView } from "@harness-gw/sdk/protocol"
 import { ArtifactMissingError } from "@/artifacts/browser-artifact-adapter"
 import { shownFileOf } from "@/artifacts/artifacts"
@@ -26,6 +27,7 @@ import {
   type ToolUiLocaleLabels,
 } from "@/components/tool-ui/locale"
 import type { RichToolPart } from "@/components/tool-ui/types"
+import { McpAppOpenInterruptedError } from "@/runtime-adapters/contracts"
 
 import { AppUnavailable } from "./app-unavailable"
 import type { AppPlacement } from "./host-handlers"
@@ -55,7 +57,37 @@ type ViewState =
       openedSettled: boolean
       openedAt: number
     }
-  | { status: "failed" }
+  | { status: "failed"; mayRecover: boolean }
+
+const OPEN_RETRIES = 3
+const OPEN_BACKOFF = { baseMs: 1_000, capMs: 4_000 }
+
+/**
+ * Opens a view, asking again after an interruption: 1–2 s later, then 2–4 s,
+ * then 4–8 s. The jitter spreads out cards that failed together, and the floor
+ * keeps them off a runtime that is still busy.
+ */
+async function openView(
+  adapter: McpAppHost["adapter"],
+  target: McpAppPip["target"],
+  signal: AbortSignal
+) {
+  for (let retry = 0; ; retry++) {
+    try {
+      return await adapter.open(target, signal)
+    } catch (error) {
+      if (
+        retry === OPEN_RETRIES ||
+        !(error instanceof McpAppOpenInterruptedError)
+      )
+        throw error
+    }
+    const gap =
+      OPEN_BACKOFF.baseMs * 2 ** retry + backoffDelay(retry, OPEN_BACKOFF)
+    await new Promise((resolve) => setTimeout(resolve, gap))
+    signal.throwIfAborted()
+  }
+}
 
 function AppLoading() {
   const { labels } = useToolUiLocale()
@@ -122,10 +154,11 @@ function HostedMcpApp({
     settledNow.current = settled
   }, [settled])
   const [state, setState] = useState<ViewState>({ status: "loading" })
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     const openedSettled = settledNow.current
-    adapter.open(target, controller.signal).then(
+    openView(adapter, target, controller.signal).then(
       (view) =>
         setState({
           status: "ready",
@@ -133,12 +166,16 @@ function HostedMcpApp({
           openedSettled,
           openedAt: Date.now(),
         }),
-      () => {
-        if (!controller.signal.aborted) setState({ status: "failed" })
+      (error: unknown) => {
+        if (!controller.signal.aborted)
+          setState({
+            status: "failed",
+            mayRecover: error instanceof McpAppOpenInterruptedError,
+          })
       }
     )
     return () => controller.abort()
-  }, [adapter, target])
+  }, [adapter, attempt, target])
 
   const opened = state.status === "ready" ? state : undefined
   const awaitingResult = settled && opened?.openedSettled === false
@@ -159,7 +196,10 @@ function HostedMcpApp({
   const result = opened?.view.toolResult ?? settledView?.toolResult
   const cancelled =
     result === undefined ? mcpAppToolCancellation(part) : undefined
-  const unavailable = useCallback(() => setState({ status: "failed" }), [])
+  const unavailable = useCallback(
+    () => setState({ status: "failed", mayRecover: true }),
+    []
+  )
   const toolName = part.toolName === toolCallId ? undefined : part.toolName
   const file = shownFileOf(result)
   const revision = fileRevision(host, file, target)
@@ -195,6 +235,13 @@ function HostedMcpApp({
     wasPipped.current = pipped
   }, [panelEmpty, pipped])
 
+  // The button leaves with its notice, so the card takes the focus it held.
+  const tryAgain = () => {
+    setState({ status: "loading" })
+    setAttempt(attempt + 1)
+    wrapper.current?.focus()
+  }
+
   return (
     <div
       ref={wrapper}
@@ -204,7 +251,7 @@ function HostedMcpApp({
       lang={locale}
     >
       {state.status === "failed" ? (
-        <AppUnavailable />
+        <AppUnavailable onTryAgain={state.mayRecover ? tryAgain : undefined} />
       ) : state.status === "loading" ? (
         <AppLoading />
       ) : (
@@ -308,7 +355,7 @@ function usePipView(adapter: McpAppHost["adapter"], pip: McpAppPip) {
   useEffect(() => {
     if (handed) return
     const controller = new AbortController()
-    adapter.open(target, controller.signal).then(
+    openView(adapter, target, controller.signal).then(
       (view) => setOpened({ status: "ready", view, openedAt: Date.now() }),
       (error: unknown) => {
         if (controller.signal.aborted) return

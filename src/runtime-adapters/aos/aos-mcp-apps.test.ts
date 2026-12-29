@@ -2,10 +2,40 @@ import { describe, expect, it, vi } from "vitest"
 
 import { HgwClientError, McpAppFileReadError } from "@harness-gw/sdk"
 
-import { McpAppResourceReadError } from "../contracts"
+import {
+  McpAppOpenInterruptedError,
+  McpAppResourceReadError,
+} from "../contracts"
 import { AosMcpAppAdapter } from "./aos-mcp-apps"
 
 describe("AOS MCP App adapter", () => {
+  it.each([
+    [new HgwClientError("connection-interrupted"), true],
+    [new HgwClientError("provider-unavailable", "Busy", undefined, 503), true],
+    [new HgwClientError("gateway-failure", "Slow down", undefined, 429), true],
+    [new HgwClientError("gateway-failure", "Gone", undefined, 404), false],
+    [new HgwClientError("gateway-failure", "Refused", undefined, 403), false],
+  ])(
+    "tells an open worth repeating from a refusal: %o",
+    async (error, again) => {
+      const adapter = new AosMcpAppAdapter({
+        openMcpApp: vi.fn().mockRejectedValue(error),
+        callMcpAppTool: vi.fn(),
+        readMcpAppResource: vi.fn(),
+        renewMcpAppFiles: vi.fn(),
+        updateMcpAppModelContext: vi.fn(),
+      })
+      const failure = await adapter
+        .open({
+          agentId: "researcher",
+          sessionId: "session-1",
+          toolCallId: "t1",
+        })
+        .catch((reason: unknown) => reason)
+      expect(failure instanceof McpAppOpenInterruptedError).toBe(again)
+    }
+  )
+
   it("names the reason the gateway gives for refusing a file read, and passes any other failure on as it came", async () => {
     const refused = new McpAppFileReadError(
       "denied",

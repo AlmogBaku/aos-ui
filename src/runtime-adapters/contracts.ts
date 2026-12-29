@@ -347,6 +347,17 @@ export type McpAppTarget = {
 } & ({ toolCallId: string } | { artifactId: string })
 
 /**
+ * A view did not open for now, such as while the runtime is busy or out of
+ * reach, so asking again may open it; every other `open` failure is final.
+ */
+export class McpAppOpenInterruptedError extends Error {
+  constructor() {
+    super("The view did not open for now")
+    this.name = "McpAppOpenInterruptedError"
+  }
+}
+
+/**
  * The runtime refused to renew a view's file addresses, and asking again would
  * be refused again; every other renewal failure remains an ordinary Error.
  */
@@ -373,6 +384,7 @@ export type McpAppAdapter = {
   /**
    * The call's view. The arguments its `files` name are withheld from its
    * `toolInput`, and each is offered at an absolute address instead.
+   * Rejects with `McpAppOpenInterruptedError` when asking again may help.
    */
   open(input: McpAppTarget, signal?: AbortSignal): Promise<McpAppView>
   callTool(
