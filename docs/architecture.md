@@ -87,8 +87,8 @@ passage, a CSV or spreadsheet cell's value, or a Word paragraph, which keeps
 bold, italic, and links; code and PDFs take comments alone. Each item names
 where it is, before its quote in the message: `line 14` of code, `page 2` of
 a PDF, `Sheet1!B3` of a spreadsheet, or `B3` of a CSV file, whose header is
-row 1. A PDF or a workbook shows the marks of the page or sheet on screen, and
-choosing another's item turns to it. Waiting items go to the Agent as one
+row 1. A PDF shows the marks of the pages drawn near the screen, a workbook
+those of the sheet on screen, and choosing another's item goes to it. Waiting items go to the Agent as one
 ordinary message, and the Agent writes every edit into the file itself; on
 its next version an edit reads as applied when its cell or block has the new
 text, not applied when it has the old, and changed otherwise. The server keeps the threads,

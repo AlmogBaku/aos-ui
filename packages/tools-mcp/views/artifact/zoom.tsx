@@ -161,10 +161,10 @@ type GestureEvent = Event & { scale: number; clientX: number; clientY: number }
  * sideways swipe turns it. The arrow, page, and space keys scroll it, and
  * `onTurn` takes those that would scroll past its edge, with Home and End, and
  * answers whether it turned. The keys work from anywhere in the view but a
- * field, the sidebar, or a menu, unless a control used the key. `children` lays the content out at a zoom in the space it fits. Unless
- * `fill` holds, the pane is only as tall as its fitted content. A new `start`
- * scrolls back to the content's top, or to its foot when the reader scrolled
- * up into it.
+ * field, the sidebar, or a menu, unless a control used the key. `children`
+ * lays the content out at a zoom in the space it fits. Unless `fill` holds,
+ * the pane is only as tall as its fitted content, with no backdrop. The content is a child of
+ * the element it scrolls in.
  */
 export function ZoomPane({
   room,
@@ -173,7 +173,6 @@ export function ZoomPane({
   controls,
   aside,
   fill = false,
-  start,
   onTurn,
   children,
 }: {
@@ -183,7 +182,6 @@ export function ZoomPane({
   controls?: ReactNode
   aside?: ReactNode
   fill?: boolean
-  start?: unknown
   onTurn?: (to: Turn) => boolean
   children: (space: Space, zoom: number) => ReactNode
 }) {
@@ -230,14 +228,6 @@ export function ZoomPane({
     box.current!.scrollLeft += rect.left + at.across * rect.width - at.x
     box.current!.scrollTop += rect.top + at.down * rect.height - at.y
   }, [zoom])
-
-  // Scrolling back past a page's top lands at the foot of the one before.
-  const fromBelow = useRef(false)
-  useLayoutEffect(() => {
-    const element = box.current!
-    element.scrollTop = fromBelow.current ? element.scrollHeight : 0
-    fromBelow.current = false
-  }, [start])
 
   const zoomTo = useCallback((next: number, at?: Point) => {
     const element = box.current
@@ -396,10 +386,7 @@ export function ZoomPane({
       const action = keyAction(event, element)
       if (!action) return
       if ("turn" in action) {
-        fromBelow.current =
-          action.turn === "previous" && SCROLL_KEYS[event.key]?.[0] === "y"
         if (turn.current?.(action.turn)) event.preventDefault()
-        else fromBelow.current = false
         return
       }
       event.preventDefault()
@@ -472,7 +459,10 @@ export function ZoomPane({
           aria-label={label}
           tabIndex={0}
           dir="ltr"
-          className="flex min-w-0 flex-1 touch-pan-x touch-pan-y overflow-auto rounded-md outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          className={cn(
+            "flex min-w-0 flex-1 touch-pan-x touch-pan-y overflow-auto rounded-md outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+            fill && "bg-foreground/10"
+          )}
         >
           {children(space, zoom)}
         </div>

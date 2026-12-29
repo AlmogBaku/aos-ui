@@ -68,7 +68,7 @@ capacity.
 
 An Agent shows a file with `present_artifact` from the AOS UI tools MCP server, passing an absolute path. A card appears in the conversation. It renders:
 
-- **PDFs** as wide as the card, with selectable, findable text, keyboard reading (the arrow, Page Up/Down, and Space keys scroll the page and turn it at its edge; Home and End jump to the first and last page), and a sidebar of the outline and pages that the Sidebar control opens
+- **PDFs** as one column of pages that scrolls, as wide as the card, with selectable text, keyboard reading (the up and down arrows, Page Up/Down, and Space scroll; the left and right arrows go to the next or previous page; Home and End jump to the first and last page), and a sidebar of the outline and pages that the Sidebar control opens
 - **Images**, fitted to the card
 - **Audio and video**, with a Play control; the file is read only when Play is pressed
 - **Plain text**

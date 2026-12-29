@@ -7,7 +7,7 @@
  * offsets from the page's top left.
  */
 .page {
-  position: relative;
+  position: absolute;
   --scale-round-x: 1px;
   --scale-round-y: 1px;
 }
