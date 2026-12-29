@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { App, RuntimeErrorBoundary } from "./app"
@@ -86,6 +86,19 @@ describe("App", () => {
       cache: "no-store",
     })
     expect(window.location.pathname).toBe("/agent-aster/thread-market")
+  })
+
+  it("says an address deeper than a Session does not exist, and leads back", async () => {
+    window.history.replaceState({}, "", "/home/anakin/report.md")
+    render(<App />)
+
+    const back = await screen.findByRole("link", {
+      name: "Back to the workspace",
+    })
+    expect(screen.queryByTestId("fixture-app")).not.toBeInTheDocument()
+    fireEvent.click(back)
+    expect(await screen.findByTestId("fixture-app")).toBeVisible()
+    expect(window.location.pathname).toBe("/")
   })
 
   it("loads the provider-neutral guest surface without a runtime configuration", async () => {

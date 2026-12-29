@@ -3,11 +3,16 @@ import {
   TextMessagePartProvider,
   useLocalRuntime,
 } from "@assistant-ui/react"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ThemeProvider } from "next-themes"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import {
+  McpAppHostProvider,
+  useMcpAppHost,
+} from "@/components/mcp-apps/mcp-app-host"
+import { MCP_APP_TOOL_ARTIFACT } from "@/components/mcp-apps/tool-part"
 import { ToolUiLocaleProvider } from "@/components/tool-ui"
 
 import { MarkdownText } from "./markdown-text"
@@ -114,5 +119,83 @@ describe("MarkdownText links", () => {
     expect(screen.getByRole("link", { name: "Top" })).not.toHaveAttribute(
       "target"
     )
+  })
+
+  /** Names the call whose view the side panel shows. */
+  function PanelTarget() {
+    const pip = useMcpAppHost()?.pip
+    return (
+      <output>
+        {pip && "toolCallId" in pip.target && pip.target.toolCallId}
+      </output>
+    )
+  }
+
+  function renderBesidePresentedReport(text: string) {
+    const present = (toolCallId: string) => ({
+      id: `message-${toolCallId}`,
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId,
+          toolName: "present_artifact",
+          args: { path: "/home/cmo/launch plan.md" },
+          artifact: MCP_APP_TOOL_ARTIFACT,
+          result: {
+            content: [],
+            structuredContent: {
+              value: { filename: "launch plan.md", fileId: "plan" },
+            },
+          },
+        },
+      ],
+    })
+    render(
+      <McpAppHostProvider
+        adapter={{
+          open: vi.fn(),
+          callTool: vi.fn(),
+          readResource: vi.fn(),
+          renewFiles: vi.fn(),
+          updateModelContext: vi.fn(),
+        }}
+        agentId="cmo"
+        sessionId="session-1"
+        messages={[present("call-1"), present("call-2")]}
+      >
+        <TestMarkdown text={text} />
+        <PanelTarget />
+      </McpAppHostProvider>
+    )
+  }
+
+  it("opens a linked file the conversation presented at its latest call", async () => {
+    renderBesidePresentedReport("[the plan](/home/cmo/launch%20plan.md)")
+
+    fireEvent.click(await screen.findByRole("button", { name: "the plan" }))
+    expect(screen.getByRole("status")).toHaveTextContent("call-2")
+    expect(screen.queryByRole("link")).toBeNull()
+  })
+
+  it.each([
+    ["/home/cmo/drafts/other.md", "/home/cmo/drafts/other.md"],
+    ["/tmp/notes.md:12", "/tmp/notes.md"],
+    ["drafts/other.md", "drafts/other.md"],
+  ])("shows the path of a file nothing presented: %s", async (href, path) => {
+    renderBesidePresentedReport(`[the draft](${href})`)
+
+    expect(await screen.findByText(path)).toBeVisible()
+    expect(screen.getByText(/the draft/)).toBeVisible()
+    expect(screen.queryByRole("link")).toBeNull()
+    expect(screen.queryByRole("button")).toBeNull()
+  })
+
+  it("keeps a link to a Session a link", async () => {
+    renderBesidePresentedReport("[the Session](/cmo/local-f0d57a)")
+
+    expect(
+      await screen.findByRole("link", { name: "the Session" })
+    ).toHaveAttribute("href", "/cmo/local-f0d57a")
   })
 })

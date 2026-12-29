@@ -21,6 +21,7 @@ import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import { cn } from "@/lib/utils"
 import { useToolUiLocale } from "@/components/tool-ui/locale"
 
+import { FileLink, linkedFilePath } from "./file-link"
 import { MermaidCodeHeader, MermaidDiagram } from "./mermaid-diagram"
 
 type MarkdownTextProps = Partial<TextMessagePartProps> & {
@@ -226,19 +227,29 @@ const defaultComponents = memoizeMarkdownComponents({
       {...props}
     />
   ),
-  a: ({ className, ...props }) => (
-    <a
-      className={cn(
-        "aui-md-a text-primary underline underline-offset-2 hover:text-primary/80",
-        className
-      )}
-      {...props}
-      {...(isExternalHref(props.href) && {
-        target: "_blank",
-        rel: "noopener noreferrer",
-      })}
-    />
-  ),
+  a: ({ className, ...props }) => {
+    const linkClassName = cn(
+      "aui-md-a text-primary underline underline-offset-2 hover:text-primary/80",
+      className
+    )
+    const path = linkedFilePath(props.href)
+    if (path !== undefined)
+      return (
+        <FileLink path={path} className={linkClassName}>
+          {props.children}
+        </FileLink>
+      )
+    return (
+      <a
+        className={linkClassName}
+        {...props}
+        {...(isExternalHref(props.href) && {
+          target: "_blank",
+          rel: "noopener noreferrer",
+        })}
+      />
+    )
+  },
   blockquote: ({ className, ...props }) => (
     <blockquote
       dir="auto"
