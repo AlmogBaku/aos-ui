@@ -71,6 +71,16 @@ as `'\''`.
    hermes -p <id> config set terminal.cwd '<absolute-path>'
    ```
 
+   Hermes ignores the skills a project keeps in `.agents/skills` or
+   `.hermes/skills` until its folder is trusted. When the Agent's folder, or the
+   Git repository it sits in, has any, name them and ask the operator whether
+   the Agent should use them. Say that skills added there later are trusted
+   too. Only after a yes:
+
+   ```bash
+   hermes -p <id> skills trust '<repository-root>'
+   ```
+
 4. Stamp the profile with this Session's id, so AOS retires the draft. Skip
    this step when `$HERMES_SESSION_ID` is empty. No `hermes` command sets it:
    edit `~/.hermes/profiles/<id>/profile.yaml` (not `config.yaml`) with your
