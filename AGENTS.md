@@ -101,6 +101,9 @@ product.
   creation never moves the operator, transfers ownership, or starts the
   created Agent's first Session. The creator writes the Agent with
   its harness's own CLI or files, following `shared/agent-creator/reference/`.
+- The runtime owns the messages sent while it works. aos-ui sends each one at once
+  and shows the list `_hgw/session/waiting` relays; it never stores, orders,
+  joins, or resends them, and offers only what each row says the runtime allows.
 - Provider data is authoritative. Every Session belongs to one Agent; delayed
   events stay scoped to their originating Agent and Session. Todos are
   Session-scoped.

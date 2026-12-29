@@ -148,10 +148,9 @@ function failureOf(cause: unknown): GuestFailure {
 }
 
 /**
- * A view's message in an invitation, which has no queue: the guest's own turn
- * while the Agent is idle; while it works, a steer into the running turn, as
- * the guest's own typed message is, and refused where the Session cannot
- * steer. Answers whether it went.
+ * A view's message in an invitation: the guest's own turn while the Agent is
+ * idle; while it works, a steer into the running turn, refused where the
+ * Session cannot steer. Answers whether it went.
  */
 export async function sendGuestAppMessage(
   text: string,
@@ -513,8 +512,7 @@ function ReadyGuestAosSurface({
     sessionId,
     agentId,
     stageAttachments,
-    // An invitation exposes one conversation, so no turn queues behind a run.
-    enableMessageQueue: false,
+    enableMessageQueue: true,
     // A guest is shown nothing of a child Session and acts for none.
     childSessionControls: false,
     adapters: { attachments, ...mediaAdapters },

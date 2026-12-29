@@ -30,7 +30,6 @@ describe("vocabulary", () => {
       "src/sw/**",
       "src/runtime-adapters/*",
       "src/runtime-adapters/aos/**",
-      "src/runtime-adapters/queue/**",
     ].map((scope) => ({ ...sessionId, scope })),
     {
       retired: /"attached-(?:active-)?session"|"session-not-attached"/u,

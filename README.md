@@ -26,8 +26,9 @@ AOS UI complements the [AOS kit](https://github.com/AlmogBaku/aos), which packag
   and pinned Sessions that always stay open
 - Streaming chat, Stop, active-turn steering, questions, approvals, and
   attachments where the selected runtime supports them
-- A message queue docked to the composer: reorder queued follow-ups, pull them
-  back into the composer to edit, or send the whole queue as one message
+- Messages sent while the Agent works wait in the runtime's own queue, shown on
+  every device: remove them, steer with them, or take them back to edit where the
+  runtime allows it
 - Session rename, pin, archive, and delete with provider-owned read state
 - Model and reasoning-effort selection with a context-window gauge where the
   runtime supports them

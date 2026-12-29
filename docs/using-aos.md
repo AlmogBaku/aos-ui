@@ -27,23 +27,24 @@ With a desktop keyboard, `Enter` submits and `Shift+Enter` inserts a newline.
 On a touch-primary phone or tablet, Return inserts a newline; use the visible
 Send button to submit. `Command/Ctrl+Enter` also submits on every platform.
 When the Session is idle, submission sends immediately and no queue is shown.
-While a run is active, submission adds a follow-up to the queue and
-`Command/Ctrl+Shift+Enter` steers the active turn when the runtime exposes
-text-only steering. Attachments always queue. Waiting for a question or
-approval is not an active model turn, so new messages queue and the Steer
-action is unavailable.
+While a run is active, submission sends the message to the runtime at once, and
+the runtime decides when the Agent reads it: some run it after the turn, some
+at the next step of it. `Command/Ctrl+Shift+Enter` steers the active turn when
+the runtime exposes text-only steering.
 
-Queued messages appear in a tray docked above the composer. When the turn
-ends, the whole queue is sent as one message, its texts joined in queue order.
-Reorder rows by dragging them, or with `Alt+Up` and `Alt+Down` on a focused
-row. A queued row can be steered or removed individually without changing the
-order of the remaining rows.
+Messages the runtime holds appear in a tray docked above the composer, in the
+runtime's order. The list is the runtime's own, so every device with the
+Session open shows it, and the messages run even after you close the tab. It
+also shows messages sent from elsewhere, such as Telegram. Each row offers
+Remove and Steer only where the runtime can do that; see
+[Messages sent during a turn](runtime-capabilities.md#messages-sent-during-a-turn).
+A message the runtime cannot hold comes back to the composer, with the reason.
 
-Queued messages stay with their Session. Stop parks queued follow-ups until the
-next explicit send. Editing the queue (Esc, Up from an empty composer, or
-double-click or Enter on a queued message) takes all of it into the composer as
-one draft; a draft you had written returns once that edit is sent or cleared. Switching away detaches or parks browser work according to
-the runtime adapter; it never transfers a queue to another Agent.
+Stop also cancels the waiting messages, where the runtime can take them back,
+and returns their text to the composer. To edit them while the turn runs on,
+press Esc, press Up in an empty composer, or double-click or press Enter on a
+row: those the runtime gives back come into the composer as one draft. A draft
+you had written returns once that edit is sent or cleared.
 
 ## Follow runtime notices and reconnects
 
@@ -218,7 +219,7 @@ alerts back. Muting a hidden Agent is kept for when you show it again.
 The inbox is built from the provider's unread and waiting state, so it lists
 the same Sessions after a reload or a gateway restart; a Session leaves it once
 it is read or answered. What a tab saw on top of that, such as a question's text
-and an Agent the creator just made ("*name* is ready", until opened or marked
+and an Agent the creator just made ("_name_ is ready", until opened or marked
 read), lives in that tab's memory only. Browser and operating-system policies
 may delay or suppress delivery; Activity remains the place to check.
 

@@ -15,7 +15,6 @@ import type {
   CompleteAttachment,
   DictationAdapter,
   ExternalStoreAdapter,
-  ExternalThreadQueueAdapter,
   FeedbackAdapter,
   RealtimeVoiceAdapter,
   SpeechSynthesisAdapter,
@@ -36,6 +35,7 @@ import {
   HGW_METHODS,
   HgwComposerPrefillNotificationSchema,
   HgwErrorNotificationSchema,
+  HgwWaitingNotificationSchema,
   type HgwHistoryCursor,
   type HgwPromptMetaSchema,
 } from "@harness-gw/sdk/protocol"
@@ -55,6 +55,7 @@ import type {
 import {
   queueControlsExtras,
   type QueueControlsExtras,
+  type QueueDraft,
 } from "@/runtime-adapters/queue-controls"
 import {
   threadHistoryExtras,
@@ -66,7 +67,12 @@ import {
   type ChildSessionExtras,
 } from "@/runtime-adapters/child-sessions"
 
-import { createQueue, isBusyRefusal, joinedText } from "./acp-message-queue"
+import {
+  createWaitingPrompts,
+  draftOf,
+  isTakenBack,
+  joinedText,
+} from "./acp-waiting-prompts"
 
 // Lazy logger for background error reporting.
 let _runtimeLog: Logger | undefined
@@ -196,8 +202,6 @@ export type UseAcpRuntimeOptions = {
 }
 
 export const acpExtras = createRuntimeExtras<AcpRuntimeExtras>("useAcpRuntime")
-const EMPTY_QUEUE_ITEMS: ExternalThreadQueueAdapter["items"] = Object.freeze([])
-const subscribeNoop = () => () => {}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null
@@ -451,6 +455,8 @@ function createAcpController({
 
   /** Where a message the provider never kept goes back to: the composer. */
   let handBack: ((message: AppendMessage) => void) | undefined
+  /** Where the words of waiting messages taken back go. */
+  let placeDraft: ((draft: QueueDraft) => void) | undefined
   /**
    * Where a prompt this tab stopped before any reply reopens: an edit of it,
    * so the corrected prompt replaces the one the provider already kept.
@@ -464,6 +470,13 @@ function createAcpController({
     handBack(message)
     return true
   }
+  /** What the runtime holds behind its running turn, as the gateway lists it. */
+  const waiting = createWaitingPrompts({
+    connection,
+    session: () => bound,
+    changed: notify,
+    handBack: (draft) => placeDraft?.(draft),
+  })
   /** The latest message sent here, under the id the gateway assigned its turn. */
   let sent: { readonly id: string; readonly message: AppendMessage } | undefined
 
@@ -516,6 +529,7 @@ function createAcpController({
     cursorStale = false
     olderLoading = false
     olderFailed = false
+    waiting.list([])
     const generation = bindings
     /** The provider reported the Session gone, so a restored transcript is. */
     let gone = false
@@ -536,13 +550,13 @@ function createAcpController({
             optionId === undefined && resolution !== "cancelled"
         ) ??
         false)
-    let waiting = waitsOn()
+    let asked = waitsOn()
     // The run goes on once nothing holds it, which the gateway restates only
     // after the provider takes the answer.
     const followWait = () => {
-      const was = waiting
-      waiting = waitsOn()
-      if (was && !waiting) commit(resumeWait(state))
+      const was = asked
+      asked = waitsOn()
+      if (was && !asked) commit(resumeWait(state))
     }
     // A child Session's requests are asked under its own id, so each child the
     // Session announces is followed for them as long as the thread binds it.
@@ -629,6 +643,14 @@ function createAcpController({
         HGW_METHODS.notify.composerPrefill,
         observePrefill
       ),
+      subscribeHgwNotification(
+        connection,
+        HGW_METHODS.notify.waiting,
+        HgwWaitingNotificationSchema,
+        (report) => {
+          if (report.sessionId === bound) waiting.list(report.waiting)
+        }
+      ),
       // The provider no longer holds the Session, so nothing runs in it again.
       subscribeHgwNotification(
         connection,
@@ -697,15 +719,34 @@ function createAcpController({
     return new MessageNotSentError(reported)
   }
 
-  /** Prompts the turn and answers the id the gateway assigned it. */
+  /** The id a message shows under until the gateway assigns it one. */
+  const nextLocalId = () => {
+    locals += 1
+    return `${LOCAL_PROMPT_PREFIX}${locals}`
+  }
+
+  /** Takes a message the provider does not hold out of the transcript. */
+  const dropLocal = (localId: string) =>
+    commit(
+      retainMessages(
+        state,
+        state.messages.flatMap(({ id }) => (id === localId ? [] : [id]))
+      )
+    )
+
+  /** Whether a turn owns the Session, at work or awaiting an answer. */
+  const isBusy = () =>
+    state.execution.status === "running" ||
+    state.execution.status === "waiting-for-input"
+
+  /** Shows the turn, prompts it, and answers the id the gateway assigned it. */
   const prompt = async (
     sessionId: string,
     blocks: readonly ContentBlock[],
     meta: PromptMeta,
+    localId: string,
     rewoundFrom?: string
   ) => {
-    locals += 1
-    const localId = `${LOCAL_PROMPT_PREFIX}${locals}`
     const content = [...blocks]
     commit(
       applyUpdate(
@@ -732,10 +773,7 @@ function createAcpController({
       }
       return messageId
     } catch (error) {
-      const kept = state.messages
-        .filter((message) => message.id !== localId)
-        .map((message) => message.id)
-      commit(retainMessages(state, kept))
+      dropLocal(localId)
       throw error
     }
   }
@@ -847,18 +885,22 @@ function createAcpController({
       callbacks = next
     },
     /**
-     * Sends what the provider never kept to `take`, and a prompt this tab
-     * stopped before any reply to `edit`, until the returned call.
+     * Sends what the provider never kept to `take`, waiting messages taken
+     * back to `place`, and a prompt this tab stopped before any reply to
+     * `edit`, until the returned call.
      */
     handBackTo: (
       take: (message: AppendMessage) => void,
+      place: (draft: QueueDraft) => void,
       edit: (messageId: string) => void
     ) => {
       handBack = take
+      placeDraft = place
       reopen = edit
       return () => {
         if (handBack !== take) return
         handBack = undefined
+        placeDraft = undefined
         reopen = undefined
       }
     },
@@ -889,15 +931,19 @@ function createAcpController({
     },
     /** Unsubscribes from the Session, so a remount can resume it again. */
     unbindSession: () => unbind(),
+    waiting,
+    /** Whether a message sent now goes behind work the runtime already has. */
+    isBehind: () => isBusy() || waiting.any(),
     /**
-     * `holdBusy` hands a busy refusal back unshown, for a caller that retries;
-     * `handBack` returns any other refusal's message to the composer.
+     * `handBack` returns a refused message to the composer. A message sent
+     * `behind` a turn shows among the waiting, and in the conversation only
+     * once the runtime inserts it.
      */
     send: async (
       message: AppendMessage,
-      { holdBusy = false, handBack = false } = {}
+      { handBack = false, behind = false } = {}
     ) => {
-      sent = undefined
+      if (!behind) sent = undefined
       const unsent = handBack ? message : undefined
       // A draft's first turn binds the Session it resolves. Refused, the turn
       // stored nothing, so the binding is undone and the draft stays a draft:
@@ -909,23 +955,31 @@ function createAcpController({
         callbacks.settleDraftTurn?.(accepted)
       }
       const rewound = rewindFor(message.sourceId)
+      const localId = nextLocalId()
+      // A turn started elsewhere may own the Session unseen, so a message shown
+      // as sent moves to the waiting once the runtime lists it there.
+      const own = waiting.send(message, {
+        behind,
+        onListed: () => dropLocal(localId),
+      })
       const deliver = async () => {
         const sessionId = await boundSession()
         const staged = await stage(sessionId, message)
-        return prompt(
-          sessionId,
-          promptBlocks(message, staged),
-          {
-            ...rewound?.meta,
-            ...(staged === undefined
-              ? {}
-              : { attachmentStageId: staged.stageId }),
-            // Every send carries a fresh clientId, so the gateway can recognize
-            // the same turn delivered twice.
-            clientId: crypto.randomUUID(),
-          },
-          rewound?.sourceId
-        )
+        own.leaves()
+        const blocks = promptBlocks(message, staged)
+        const meta = {
+          ...rewound?.meta,
+          ...(staged === undefined
+            ? {}
+            : { attachmentStageId: staged.stageId }),
+          // Every send carries a fresh clientId, so the gateway can recognize
+          // the same turn delivered twice.
+          clientId: own.clientId,
+        }
+        if (!behind)
+          return prompt(sessionId, blocks, meta, localId, rewound?.sourceId)
+        const { messageId } = await connection.prompt(sessionId, blocks, meta)
+        return messageId
       }
       const before = state
       try {
@@ -943,13 +997,22 @@ function createAcpController({
           return deliver()
         })
         sent = { id, message }
+        own.settle("inserted")
         settle(true)
       } catch (error) {
         // A Session the provider could not create, or bytes it could not stage,
         // sent nothing either.
         settle(false)
-        // A caller that sends again later is handed the busy refusal unshown.
-        if (holdBusy && isBusyRefusal(error)) throw error
+        // Taken back, or still held by the runtime: no send failed.
+        const held = isTakenBack(error) || own.waits()
+        own.settle(isTakenBack(error) ? "taken-back" : "refused")
+        if (held) return
+        // The running turn did not fail, so the refusal reads by the composer.
+        if (behind && isBusy()) {
+          returnUnsent(message)
+          waiting.refuse(refusalText(error, callbacks.describeRunError))
+          return
+        }
         throw refuse(error, unsent)
       }
     },
@@ -988,6 +1051,7 @@ function createAcpController({
         sessionId,
         blocks,
         { ...rewound?.meta, clientId },
+        nextLocalId(),
         rewound?.sourceId
       ).catch((error: unknown) => {
         refuse(error)
@@ -997,6 +1061,7 @@ function createAcpController({
       if (bound === undefined) return
       if (state.execution.status === "running") stopAsked = true
       connection.cancel(bound)
+      waiting.stopped()
     },
     respondToApproval: (
       approvalId: string,
@@ -1151,36 +1216,24 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
   }, [controller, sessionId])
   useEffect(() => () => controller.unbindSession(), [controller])
 
-  const binding = useMemo(
-    () => (enableMessageQueue ? createQueue(controller) : undefined),
-    [controller, enableMessageQueue]
-  )
-  const queue = binding?.queue
-
   const version = useSyncExternalStore(
     controller.subscribe,
     controller.getVersion
   )
-  const queueItems = useSyncExternalStore(
-    queue?.subscribe ?? subscribeNoop,
-    () => queue?.adapter.items ?? EMPTY_QUEUE_ITEMS,
-    () => EMPTY_QUEUE_ITEMS
-  )
-  const steerItems = useSyncExternalStore(
-    queue?.subscribe ?? subscribeNoop,
-    () => queue?.adapter.steerItems ?? EMPTY_QUEUE_ITEMS,
-    () => EMPTY_QUEUE_ITEMS
-  )
-
-  useEffect(() => binding?.watch(), [binding])
-
   const adapters = options.adapters
   const store = useMemo<ExternalStoreAdapter<ThreadMessage>>(() => {
     void version
-    void queueItems
-    void steerItems
     const state = controller.getState()
     const history = controller.getHistory()
+    const { waiting } = controller
+    const { items, controls } = waiting.view()
+    // Every message goes to the runtime at once, which decides when it runs.
+    const enqueue = (message: AppendMessage) => {
+      controller
+        .send(message, { handBack: true, behind: controller.isBehind() })
+        // The refusal is already shown, and the message handed back.
+        .catch(() => undefined)
+    }
     const extras: AcpRuntimeExtras & QueueControlsExtras & ChildSessionExtras =
       {
         execution: state.execution,
@@ -1190,7 +1243,7 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
           : { configOptions: state.configOptions }),
         ...(state.commands === undefined ? {} : { commands: state.commands }),
         ...(history === undefined ? {} : { history }),
-        ...(binding && { queueControls: binding.controls }),
+        ...(enableMessageQueue && { queueControls: controls }),
         ...(childSessionControls
           ? { childSessions: controller.childControls }
           : {}),
@@ -1211,20 +1264,13 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
       // keeps the turn's images, which the provider re-attaches itself. The edit
       // composer closes as it sends, so a refused edit goes back to the composer.
       onEdit: (message) => {
-        queue?.clear()
         return controller.send(
           { ...message, attachments: [] },
           { handBack: true }
         )
       },
-      onReload: (parentId) => {
-        queue?.clear()
-        return controller.reload(parentId)
-      },
-      onCancel: async () => {
-        queue?.notifyCancelled()
-        controller.cancel()
-      },
+      onReload: (parentId) => controller.reload(parentId),
+      onCancel: async () => controller.cancel(),
       // A permission answers with one of its own options, never a bare verdict.
       onRespondToToolApproval: ({ approvalId, optionId, approved }) => {
         if (optionId === undefined)
@@ -1236,17 +1282,25 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
       // prompt reopens as an edit of itself instead (`reopenStopped`).
       onImport: (messages) => controller.importMessages(messages),
       ...(adapters && { adapters }),
-      ...(queue && { queue: queue.adapter }),
+      ...(enableMessageQueue && {
+        queue: {
+          items,
+          steerItems: [],
+          enqueue,
+          steer: enqueue,
+          // The runtime alone orders what it holds, and none edits it in place.
+          move: () => {},
+          edit: () => {},
+          remove: waiting.remove,
+        },
+      }),
     }
   }, [
     adapters,
-    binding,
     childSessionControls,
     controller,
+    enableMessageQueue,
     isDisabled,
-    queue,
-    queueItems,
-    steerItems,
     version,
   ])
 
@@ -1255,6 +1309,7 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
     () =>
       controller.handBackTo(
         (message) => restoreUnsent(runtime.thread, message),
+        (draft) => returnToComposer(runtime.thread.composer, draft),
         (messageId) => reopenStopped(runtime.thread, messageId)
       ),
     [controller, runtime]
@@ -1271,7 +1326,7 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
 function restoreUnsent(thread: ThreadRuntime, message: AppendMessage) {
   const { sourceId } = message
   if (sourceId === null || !editable(thread, sourceId))
-    return returnToComposer(thread.composer, message)
+    return returnToComposer(thread.composer, draftOf([message]))
   const edit = thread.getMessageById(sourceId).composer
   edit.beginEdit()
   edit.setText(joinedText([message]))
@@ -1302,19 +1357,14 @@ function editable(thread: ThreadRuntime, messageId: string) {
 }
 
 /**
- * Puts a message the provider never kept back in the composer: its text ahead
- * of whatever was written since, as editing the queue joins them, and the
- * attachments it carried.
+ * Puts words the provider does not keep back in the composer: the text ahead
+ * of whatever was written since, and the attachments with it.
  */
-function returnToComposer(
-  composer: ThreadComposerRuntime,
-  message: AppendMessage
-) {
+function returnToComposer(composer: ThreadComposerRuntime, draft: QueueDraft) {
   const { text, attachments } = composer.getState()
-  composer.setText([joinedText([message]), text].filter(Boolean).join("\n\n"))
+  composer.setText([draft.text, text].filter(Boolean).join("\n\n"))
   const held = new Set(attachments.map(({ id }) => id))
-  for (const { id, type, name, contentType, content } of message.attachments ??
-    [])
+  for (const { id, type, name, contentType, content } of draft.attachments)
     if (!held.has(id))
       composer
         .addAttachment({ id, type, name, contentType, content })
