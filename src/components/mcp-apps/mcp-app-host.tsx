@@ -15,7 +15,9 @@ import {
 import type { McpAppView } from "@harness-gw/sdk/protocol"
 import {
   latestCallsByFile,
+  presentedFilesByPath,
   type ArtifactMessage,
+  type PresentedFile,
   type ShownFile,
 } from "@/artifacts/artifacts"
 import type { McpAppAdapter, McpAppTarget } from "@/runtime-adapters/contracts"
@@ -86,6 +88,8 @@ export type McpAppHost = {
    * an earlier call re-reads the file once a later call shows it again.
    */
   latestCalls: ReadonlyMap<string, string>
+  /** The files the conversation presented, by path, which a link to one opens. */
+  presentedFiles: ReadonlyMap<string, PresentedFile>
   /** Shows a view in the side panel, returning any other to its message. */
   showInPip: (pip: SidePanelPip) => void
   /** Returns the side panel's view to its message. */
@@ -166,6 +170,10 @@ export function McpAppHostProvider({
   children: ReactNode
 }) {
   const latestCalls = useMemo(() => latestCallsByFile(messages), [messages])
+  const presentedFiles = useMemo(
+    () => presentedFilesByPath(messages),
+    [messages]
+  )
   const [pip, setPip] = useState<SidePanelPip>()
   const opener = useRef<HTMLElement>(undefined)
   const shown =
@@ -235,6 +243,7 @@ export function McpAppHostProvider({
             connectionStatus,
             pip: shown,
             latestCalls,
+            presentedFiles,
             showInPip,
             leavePip,
             updatePip,
@@ -248,6 +257,7 @@ export function McpAppHostProvider({
       latestCalls,
       leavePip,
       origins,
+      presentedFiles,
       sendAppMessage,
       sessionId,
       showInPip,

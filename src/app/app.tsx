@@ -17,6 +17,7 @@ import {
 
 import { DocumentLocale } from "@/components/document-locale"
 import { appWindowLabel, isAppPage, SETTINGS_WINDOW_LABEL } from "@/host/detect"
+import { PageNotFound } from "@/components/page-not-found"
 import { RuntimeUnavailable } from "@/components/runtime-unavailable"
 import { ThemeProvider } from "@/components/theme-provider"
 import { defaultLocale, type Locale } from "@/lib/i18n/config"
@@ -30,6 +31,7 @@ import type { Dictionary } from "@/lib/i18n/dictionary"
 import { stripLocaleFromPathname } from "@/lib/i18n/routing"
 import { openArrivalInApp } from "@/lib/app-handoff"
 import { captureInviteToken } from "@/lib/invite-fragment"
+import { parseWorkspacePathname } from "@/lib/workspace-routing"
 import { HarnessRuntimeProvider } from "@/runtime-adapters/registry"
 import { createRuntimeClock } from "@shared/runtime-modes"
 import type {
@@ -219,10 +221,11 @@ function WorkspaceRoute({
   nowIso: string
 }) {
   const location = useLocation()
-  const segments = location.pathname.split("/").filter(Boolean)
-  if (segments.length > 2) {
-    return <RuntimeUnavailable locale={locale} reason="invalid-public-config" />
-  }
+  if (
+    config.status === "ready" &&
+    parseWorkspacePathname(location.pathname) === null
+  )
+    return <PageNotFound locale={locale} />
   return (
     <RuntimeApp
       config={config}

@@ -182,6 +182,8 @@ export type SessionOutput =
       kind: "app"
       toolCallId: string
       toolName?: string
+      /** Where the call said the file is, when this client holds that. */
+      path?: string
       file: ShownFile
     }
 
@@ -236,6 +238,9 @@ export function extractSessionOutputs(
           ...(typeof part.toolName === "string"
             ? { toolName: part.toolName }
             : {}),
+          ...(isRecord(part.args) && typeof part.args.path === "string"
+            ? { path: part.args.path }
+            : {}),
           file,
         },
         file.fileId === undefined ? undefined : `file:${file.fileId}`
@@ -257,4 +262,18 @@ export function latestCallsByFile(
     if (output.kind === "app" && output.file.fileId !== undefined)
       latest.set(output.file.fileId, output.toolCallId)
   return latest
+}
+
+/** A file a tool call's view shows, with the call that opens it. */
+export type PresentedFile = Extract<SessionOutput, { kind: "app" }>
+
+/** The call that last showed each file, by the path the call named. */
+export function presentedFilesByPath(
+  messages: readonly ArtifactMessage[]
+): ReadonlyMap<string, PresentedFile> {
+  const files = new Map<string, PresentedFile>()
+  for (const output of extractSessionOutputs(messages))
+    if (output.kind === "app" && output.path !== undefined)
+      files.set(output.path, output)
+  return files
 }
