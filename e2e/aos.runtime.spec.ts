@@ -1067,13 +1067,16 @@ async function serveAcp(page: Page, overrides: Partial<AcpScript> = {}) {
   await page.route("**/runtime-config.json", (route) =>
     route.fulfill({ json: { mode: "aos" } })
   )
-  // The runtime read and the push status probe are the only REST routes this
-  // journey needs; the real gateway answers the probe even without push set up.
+  // The runtime read and the push and Tailscale status probes are the only REST
+  // routes this journey needs; the real gateway answers both probes even
+  // without either set up.
   await page.route("**/api/v1/**", (route) => {
     const { pathname } = new URL(route.request().url())
     if (pathname.endsWith("/runtime")) return route.fulfill({ json: runtime })
     if (pathname.endsWith("/push"))
       return route.fulfill({ json: { status: "not-configured" } })
+    if (pathname.endsWith("/tailscale"))
+      return route.fulfill({ json: { state: "off" } })
     return route.fulfill({
       status: 404,
       json: { error: { code: "not_found" } },
@@ -1156,6 +1159,10 @@ test("Gateway restores history, offers commands, streams one turn, stops, and re
   await expect
     .poll(() => recorded(page, "session/cancel"))
     .toEqual([{ method: "session/cancel", params: { sessionId: SESSION_ID } }])
+  // Stopped before any reply, the message is open for editing again.
+  const editing = page.getByRole("textbox", { name: "Editing message" })
+  await expect(editing).toHaveValue(PENDING_PROMPT)
+  await editing.press("Escape")
   await expect(input).toBeVisible()
   await expect(page.getByRole("button", { name: "Send message" })).toBeVisible()
 
@@ -1460,8 +1467,7 @@ test("Gateway answers a permission request on the tool call it guards, and one t
 
   await choices.getByRole("button", { name: "Allow once" }).click()
   await expect.poll(replies).toEqual([allowed])
-  // The card was the call's own: once the call settles, its outcome replaces
-  // the card, where a request on no call would have left a card behind.
+  // The card was the call's own: once the call settles, its outcome replaces it.
   await expect(card).toHaveCount(0)
   await expandByKeyboard(page.getByRole("button", { name: "Worked" }))
   await expect(
@@ -1478,8 +1484,7 @@ test("Gateway answers a permission request on the tool call it guards, and one t
 
   await choices.getByRole("button", { name: "Allow once" }).click()
   await expect.poll(replies).toEqual([allowed, allowed])
-  await expect(page.getByText("Answered: Allow once")).toBeVisible()
-  await expect(choices).toHaveCount(0)
+  await expect(card).toHaveCount(0)
 })
 
 test("Gateway search adds a Session the provider matched by content to the title filter", async ({
