@@ -2,6 +2,7 @@ import { ArtifactMissingError } from "@/artifacts/browser-artifact-adapter"
 
 import {
   McpAppFilesRefusedError,
+  McpAppOpenInterruptedError,
   McpAppResourceReadError,
   type McpAppAdapter,
   type McpAppTarget,
@@ -54,10 +55,12 @@ export class AosMcpAppAdapter implements McpAppAdapter {
       .openMcpApp(target.sessionId, subjectOf(target), signal)
       .catch((error: unknown) => {
         // A pruned Artifact is a permanent, presentable state, as its bytes are.
-        throw error instanceof HgwClientError &&
+        if (
+          error instanceof HgwClientError &&
           error.kind === "artifact-missing"
-          ? new ArtifactMissingError()
-          : error
+        )
+          throw new ArtifactMissingError()
+        throw refusal(error) ? error : new McpAppOpenInterruptedError()
       })
 
   callTool: McpAppAdapter["callTool"] = async (input) => {

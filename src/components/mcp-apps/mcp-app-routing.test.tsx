@@ -2,6 +2,7 @@ import { Menu } from "@base-ui/react/menu"
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -17,7 +18,11 @@ import {
   type RichToolPart,
 } from "@/components/tool-ui"
 import { MenuPopup } from "@/components/ui/menu-popup"
-import type { McpAppAdapter, McpAppTarget } from "@/runtime-adapters/contracts"
+import {
+  McpAppOpenInterruptedError,
+  type McpAppAdapter,
+  type McpAppTarget,
+} from "@/runtime-adapters/contracts"
 
 import { useFakeClock } from "../../../test/support/fake-clock"
 import { McpAppPipPanel } from "./mcp-app-card"
@@ -291,20 +296,79 @@ describe("MCP App routing", () => {
     expect(lastFrame()?.input).toEqual(input)
   })
 
-  it("says the App is unavailable and keeps the call when the view fails", async () => {
-    const apps = adapter(async () => {
-      throw new Error("gone")
+  describe("when the view does not open", () => {
+    const part = toolPart({
+      toolName: "show_board",
+      artifact: MCP_APP_TOOL_ARTIFACT,
     })
-    renderHosted(
-      toolPart({ toolName: "show_board", artifact: MCP_APP_TOOL_ARTIFACT }),
-      apps
-    )
-    expect(
-      await screen.findByRole("status", {
-        name: /The app could not be shown\./,
+    const interrupted = async () => {
+      throw new McpAppOpenInterruptedError()
+    }
+    const tryAgain = () => screen.queryByRole("button", { name: "Try again" })
+    /** Past every automatic retry. */
+    const RETRIES_OVER = 60_000
+
+    it("recovers by itself from an interruption, loading meanwhile", async () => {
+      const clock = useFakeClock()
+      const apps = adapter()
+      apps.open.mockImplementationOnce(interrupted)
+      renderHosted(part, apps)
+      await act(() => clock.advance(500))
+      expect(apps.open).toHaveBeenCalledTimes(1)
+      expect(screen.getByText("Loading the app…")).toBeVisible()
+
+      await act(() => clock.advance(RETRIES_OVER))
+      expect(screen.getByLabelText(...FRAME)).toBeInTheDocument()
+      expect(apps.open).toHaveBeenCalledTimes(2)
+    })
+
+    it("says a refused view is unavailable, keeps the call, and does not ask again", async () => {
+      const clock = useFakeClock()
+      const apps = adapter(async () => {
+        throw new Error("gone")
       })
-    ).toBeVisible()
-    expect(screen.getByRole("button", { name: /show_board/ })).toBeVisible()
+      renderHosted(part, apps)
+      await act(() => clock.advance(RETRIES_OVER))
+      expect(apps.open).toHaveBeenCalledTimes(1)
+      expect(
+        screen.getByRole("status", { name: /The app could not be shown\./ })
+      ).toBeVisible()
+      expect(screen.getByRole("button", { name: /show_board/ })).toBeVisible()
+      expect(tryAgain()).toBeNull()
+    })
+
+    it("stops asking once the card is gone", async () => {
+      const clock = useFakeClock()
+      const apps = adapter(interrupted)
+      const { unmount } = renderHosted(part, apps)
+      await act(() => clock.advance(0))
+      unmount()
+      await clock.advance(RETRIES_OVER)
+      expect(apps.open).toHaveBeenCalledTimes(1)
+    })
+
+    it("starts over on Try again, after its retries run out or its sandbox fails", async () => {
+      const clock = useFakeClock()
+      const apps = adapter()
+      for (let tries = 0; tries < 4; tries++)
+        apps.open.mockImplementationOnce(interrupted)
+      renderHosted(part, apps)
+      await act(() => clock.advance(RETRIES_OVER))
+      expect(apps.open).toHaveBeenCalledTimes(4)
+
+      fireEvent.click(tryAgain()!)
+      expect(screen.getByText("Loading the app…")).toBeVisible()
+      expect(document.body).not.toHaveFocus()
+      await act(() => clock.advance(0))
+      expect(screen.getByLabelText(...FRAME)).toBeInTheDocument()
+
+      act(() => lastFrame()?.onUnavailable?.())
+      await act(() => clock.advance(RETRIES_OVER))
+      expect(apps.open).toHaveBeenCalledTimes(5)
+      fireEvent.click(tryAgain()!)
+      await act(() => clock.advance(0))
+      expect(screen.getByLabelText(...FRAME)).toBeInTheDocument()
+    })
   })
 
   it.each([

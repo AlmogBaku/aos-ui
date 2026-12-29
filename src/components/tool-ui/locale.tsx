@@ -207,6 +207,7 @@ export type ToolUiLocaleLabels = {
   mcpApp: {
     loading: string
     unavailable: string
+    tryAgain: string
     /** Why no view shows on a page AOS_UI_PUBLIC_ORIGIN does not list. */
     notAtPublicOrigin: (pageOrigin: string) => string
     frameTitle: (toolName: string) => string
@@ -405,6 +406,7 @@ export const enToolUiLabels: ToolUiLocaleLabels = {
   mcpApp: {
     loading: "Loading the app…",
     unavailable: "The app could not be shown.",
+    tryAgain: "Try again",
     notAtPublicOrigin: (pageOrigin) =>
       `Apps show only at an address AOS_UI_PUBLIC_ORIGIN lists, and this page is at ${pageOrigin}.`,
     frameTitle: (toolName) => `${toolName} app`,
@@ -637,6 +639,7 @@ export const heToolUiLabels: ToolUiLocaleLabels = {
   mcpApp: {
     loading: "היישומון נטען…",
     unavailable: "לא ניתן להציג את היישומון.",
+    tryAgain: "ניסיון נוסף",
     notAtPublicOrigin: (pageOrigin) =>
       `יישומונים מוצגים רק בכתובת שמופיעה ב־AOS_UI_PUBLIC_ORIGIN, והדף הזה נמצא ב־${pageOrigin}.`,
     frameTitle: (toolName) => `יישומון ${toolName}`,
