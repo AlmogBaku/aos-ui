@@ -433,6 +433,14 @@ describe("where a passage is", () => {
       { line: 2 },
     ],
     [
+      "on its page of a PDF",
+      `<div data-page="1"><span>Total due</span></div><div data-page="2"><span>Total due</span></div>`,
+      { pages: true },
+      "Total",
+      "Total",
+      { page: 1 },
+    ],
+    [
       "nowhere, in a letter that only names a column",
       cells("<th data-review-skip>B</th>"),
       {},
@@ -451,6 +459,37 @@ describe("where a passage is", () => {
     const selection = keyed?.type === "aos/key" ? keyed.selection : undefined
     expect(selection?.anchor.quote).toBe(quote)
     expect(selection?.place).toEqual(place)
+  })
+})
+
+describe("pages that read alike", () => {
+  it("each keep their own comment, and one whose page is not drawn marks no other", () => {
+    const { surface, posted } = surfaceOver(
+      `<div data-page="4"><p>Total due</p></div><div data-page="5"><p>Total due</p></div>`,
+      { pages: true }
+    )
+    const mark = (page: number) => ({
+      id: `c${page}`,
+      status: "open" as const,
+      kind: "comment" as const,
+      page,
+      anchor: { quote: "Total due", prefix: "", suffix: "" },
+    })
+    Object.defineProperty(Range.prototype, "getClientRects", {
+      configurable: true,
+      value(this: Range) {
+        const page = this.startContainer.parentElement!.closest("[data-page]")!
+        return [
+          new DOMRect(0, Number(page.getAttribute("data-page")) * 100, 10, 10),
+        ]
+      },
+    })
+    surface.handle({ type: "aos/marks", marks: [mark(5), mark(9)] })
+    const laid = posted.findLast((event) => event.type === "aos/layout")
+    expect(laid).toMatchObject({
+      marks: [{ id: "c5", rect: { y: 500 } }],
+      missing: ["c9"],
+    })
   })
 })
 

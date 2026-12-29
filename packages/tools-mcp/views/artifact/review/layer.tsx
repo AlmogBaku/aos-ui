@@ -445,14 +445,17 @@ function below(
  * open card, the comment box, what a selection offers, and the formatting
  * bar of an open edit. The markers sit in a margin at the inline end; for a
  * `framed` file that margin is outside its frame, whose own boxes the layer
- * places over the frame alone.
+ * places over the frame alone. `pageTop` is where a page of a file starts in
+ * the layer, which an open card whose passage is not drawn there shows at.
  */
 export function ReviewOverlay({
   review,
   framed = false,
+  pageTop,
 }: {
   review: Review
   framed?: boolean
+  pageTop?: (page: number) => number
 }) {
   const labels = review.labels
   const layout = review.layout
@@ -504,6 +507,9 @@ export function ReviewOverlay({
   const openRect = open
     ? layout?.marks.find((mark) => mark.id === open)?.rect
     : undefined
+  const openItem = open ? entry(open)?.item : undefined
+  const openPage =
+    openItem && openItem.kind !== "reply" ? openItem.place?.page : undefined
   const box = review.box?.kind === "comment" ? review.box : undefined
   const boxRect = box ? (layout?.draft ?? box.rect) : undefined
   const selection = review.box || review.editing ? undefined : review.selection
@@ -552,7 +558,11 @@ export function ReviewOverlay({
             SURFACE,
             "absolute inset-x-2 max-h-96 overflow-auto sm:inset-x-auto sm:end-10 sm:w-80"
           )}
-          style={openRect ? below(openRect, room) : { top: 8 }}
+          style={
+            openRect
+              ? below(openRect, room)
+              : { top: 8 + (openPage ? (pageTop?.(openPage) ?? 0) : 0) }
+          }
         >
           {cards.get(open)}
         </div>

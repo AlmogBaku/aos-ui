@@ -43,6 +43,7 @@ export function useSurface(
         limit: EDIT_LIMIT,
         frame: false,
         lines: kind === "code",
+        pages: kind === "pdf",
       },
       container.current,
       region?.current ?? undefined

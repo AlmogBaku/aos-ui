@@ -58,11 +58,11 @@ import type {
 export type { ReviewKind } from "./edits"
 
 /**
- * The part of a paged file its preview shows, a PDF's page or a workbook's
- * sheet, and how the preview turns to another item's.
+ * The part of a paged file its preview shows, the PDF pages whose text is
+ * drawn or a workbook's sheet, and how the preview goes to another item's.
  */
 export type Showing = {
-  page?: number | undefined
+  pages?: readonly number[] | undefined
   sheet?: string | undefined
   show: (place: CommentPlace) => void
 }
@@ -295,10 +295,11 @@ export function useReview({
     []
   )
   const [showing, setShowing] = useState<Showing>()
-  /** Whether an item's place is on the page or sheet the preview shows. */
+  /** Whether an item's place is on a page or the sheet the preview shows. */
   const onScreen = useCallback(
     (place: CommentPlace | undefined) =>
-      (place?.page === undefined || place.page === showing?.page) &&
+      (place?.page === undefined ||
+        showing?.pages?.includes(place.page) === true) &&
       (place?.sheet === undefined || place.sheet === showing?.sheet),
     [showing]
   )
@@ -470,7 +471,7 @@ export function useReview({
     [threads]
   )
 
-  // What the surface draws: the items on the page or sheet on screen. A
+  // What the surface draws: the items on the pages or sheet on screen. A
   // comment whose passage is gone stays, so the surface goes on finding none.
   const marks = useMemo<SurfaceMark[]>(() => {
     if (!kind) return []
@@ -485,6 +486,7 @@ export function useReview({
               id,
               status,
               kind: item.kind,
+              page: item.place?.page,
               cell: item.place?.cell,
               anchor:
                 item.kind === "edit"
@@ -559,9 +561,10 @@ export function useReview({
     command({ type: "aos/edits", edits })
   }, [edits, attached])
   const draftAnchor = box?.kind === "comment" ? box.anchor : undefined
+  const draftPage = box?.kind === "comment" ? box.place?.page : undefined
   useEffect(() => {
-    command({ type: "aos/marks", marks, draft: draftAnchor })
-  }, [marks, draftAnchor, attached])
+    command({ type: "aos/marks", marks, draft: draftAnchor, draftPage })
+  }, [marks, draftAnchor, draftPage, attached])
   useEffect(() => {
     command({ type: "aos/review", on: on && reviewing })
   }, [on, reviewing, attached])
@@ -577,11 +580,11 @@ export function useReview({
     ...picked,
     editable: picked.editable && formats !== undefined,
   })
-  /** An item's place: where the surface found it, on the page or sheet on screen. */
+  /** An item's place: where the surface found it, on the sheet on screen. */
   const placeAt = (at: SurfacePlace | undefined): CommentPlace | undefined => {
     const place = Object.fromEntries(
       Object.entries({
-        page: showing?.page,
+        page: at?.page,
         sheet: at?.cell ? showing?.sheet : undefined,
         line: at?.line,
         cell: at?.cell,
@@ -788,7 +791,10 @@ export function useReview({
     if (place && !onScreen(place)) {
       revealing.current = id
       showing?.show(place)
-    } else command({ type: "aos/reveal", id })
+    } else if (place?.page && !layout?.marks.some((mark) => mark.id === id))
+      // Its passage is gone from its page, so the page alone is shown.
+      showing?.show(place)
+    else command({ type: "aos/reveal", id })
   }
   useEffect(() => {
     const id = revealing.current

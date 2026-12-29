@@ -17,6 +17,7 @@ export type SurfaceMark = {
   anchor: Anchor
   status: MarkStatus
   kind: "comment" | "edit"
+  page?: number | undefined
   cell?: string | undefined
 }
 
@@ -34,10 +35,11 @@ export type LaidEdit = {
 }
 
 /**
- * Where a passage is: its line of code, its table cell, and which of the
+ * Where a passage is: its page, its line of code, its table cell, and which of the
  * blocks that read as its block does is its own, counted from 0.
  */
 export type SurfacePlace = {
+  page?: number | undefined
   line?: number | undefined
   cell?: string | undefined
   block?: number | undefined
@@ -49,7 +51,12 @@ export type Rect = { x: number; y: number; w: number; h: number }
 /** What the view asks of the surface. */
 export type SurfaceCommand =
   | { type: "aos/review"; on: boolean }
-  | { type: "aos/marks"; marks: SurfaceMark[]; draft?: Anchor | undefined }
+  | {
+      type: "aos/marks"
+      marks: SurfaceMark[]
+      draft?: Anchor | undefined
+      draftPage?: number | undefined
+    }
   | { type: "aos/edits"; edits: LaidEdit[] }
   | { type: "aos/edit"; anchor: Anchor }
   | { type: "aos/end-edit"; commit: boolean }
@@ -68,7 +75,7 @@ export type SurfaceSelection = {
   /** Its block's text, as it reads. */
   block: string
   slide?: number | undefined
-  /** Its line of code, or its cell. */
+  /** Its page, its line of code, or its cell. */
   place?: SurfacePlace | undefined
 }
 
@@ -130,6 +137,8 @@ export type SurfaceOptions = {
   frame: boolean
   /** Whether a selection names its line, counted in the text from the root's start. */
   lines?: boolean
+  /** Whether the root holds a file's pages, each named by its `data-page`. */
+  pages?: boolean
   /** The highlight styles a frame draws with; the view has its own. */
   css?: string
 }
@@ -185,6 +194,7 @@ export function installSurface(
   let review = false
   let marks: SurfaceMark[] = []
   let draft: Anchor | undefined
+  let draftPage: number | undefined
   let laid = new Map<
     Element,
     { id: string; original: string; text: string; html?: string | undefined }
@@ -426,14 +436,14 @@ export function installSurface(
     if (review) {
       const { text } = index()
       for (const mark of marks) {
-        const at = findMark(text, mark)
+        const at = findIn(text, mark.anchor, mark)
         const range = at && rangeOf(at[0], at[1])
         if (!range) continue
         ranges.set(mark.id, range)
         const name = `aos-${mark.kind === "edit" ? "edit-" : ""}${mark.status}`
         groups.set(name, [...(groups.get(name) ?? []), range])
       }
-      const at = draft && kit.findAnchor(text, draft)
+      const at = draft && findIn(text, draft, { page: draftPage })
       draftRange = at ? rangeOf(at[0], at[1]) : undefined
       if (draftRange) groups.set("aos-draft", [draftRange])
     }
@@ -506,22 +516,36 @@ export function installSurface(
   /** A block's text as the file has it, under any edit laid over it. */
   const fileText = (element: Element) =>
     laid.get(element)?.text ?? plain(element)
-  const cellOf = (node: Node) => {
-    const cell = (
+  /** The element around `node` that `name`, such as `data-cell`, names. */
+  const namedAround = (node: Node, name: string) => {
+    const part = (
       node.nodeType === 1 ? (node as Element) : node.parentElement
-    )?.closest("[data-cell]")
-    return cell && root.contains(cell)
-      ? (cell.getAttribute("data-cell") ?? undefined)
-      : undefined
+    )?.closest(`[${name}]`)
+    return part && root.contains(part) ? part : undefined
   }
-  /** Where a mark's quote is: in its cell's text alone, when it names one. */
-  function findMark(text: string, mark: SurfaceMark) {
-    if (mark.cell === undefined) return kit.findAnchor(text, mark.anchor)
-    const cell = [...root.querySelectorAll("[data-cell]")].find(
-      (element) => element.getAttribute("data-cell") === mark.cell
+  const cellOf = (node: Node) =>
+    namedAround(node, "data-cell")?.getAttribute("data-cell") ?? undefined
+  /**
+   * Where a quote is: in its cell's or its page's text alone, when its place
+   * names one.
+   */
+  function findIn(
+    text: string,
+    anchor: Anchor,
+    place: { cell?: string | undefined; page?: number | undefined }
+  ) {
+    const [name, value] =
+      place.cell !== undefined
+        ? ["data-cell", place.cell]
+        : options.pages && place.page !== undefined
+          ? ["data-page", String(place.page)]
+          : []
+    if (!name) return kit.findAnchor(text, anchor)
+    const part = [...root.querySelectorAll(`[${name}]`)].find(
+      (element) => element.getAttribute(name) === value
     )
-    const span = cell && blockSpan(cell)
-    const at = span && kit.findAnchor(text.slice(...span), mark.anchor)
+    const span = part && blockSpan(part)
+    const at = span && kit.findAnchor(text.slice(...span), anchor)
     return span && at
       ? ([at[0] + span[0], at[1] + span[0]] as const)
       : undefined
@@ -638,13 +662,17 @@ export function installSurface(
       line = before.toString().split("\n").length
     }
     const cell = cellOf(node)
+    // A passage's context stays on its page, whichever pages are drawn beside it.
+    const sheet = options.pages ? namedAround(node, "data-page") : undefined
+    const page = sheet && Number(sheet.getAttribute("data-page"))
+    const [from, to] = (sheet && blockSpan(sheet)) ?? [0, text.length]
     return {
-      anchor: kit.anchorAt(text, start, end),
+      anchor: kit.anchorAt(text.slice(from, to), start - from, end - from),
       rect: box,
       editable: block !== undefined && plain(block).length <= options.limit,
       block: plain(block ?? blockOf(node)),
       slide: slideOf(node),
-      ...(line || cell ? { place: { line, cell } } : {}),
+      ...(line || cell || page ? { place: { page, line, cell } } : {}),
     }
   }
   function readSelection() {
@@ -734,7 +762,7 @@ export function installSurface(
     let from: number
     let to: number
     if (current) {
-      const at = kit.findAnchor(text, current.anchor)!
+      const at = findIn(text, current.anchor, { page: current.place?.page })!
       const first = words.findIndex(([, b]) => b > at[0])
       let last = 0
       words.forEach(([a], i) => {
@@ -1241,6 +1269,7 @@ export function installSurface(
         case "aos/marks":
           marks = command.marks
           draft = command.draft
+          draftPage = command.draftPage
           paint()
           return
         case "aos/edits":

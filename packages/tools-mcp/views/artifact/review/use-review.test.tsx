@@ -603,7 +603,7 @@ describe("a file shown a page or a sheet at a time", () => {
       const showing = (place: { page?: number; sheet?: string }) =>
         act(() =>
           result.current.setShowing({
-            page: place.page,
+            pages: place.page ? [place.page] : undefined,
             sheet: place.sheet,
             show,
           })

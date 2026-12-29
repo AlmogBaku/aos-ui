@@ -25,7 +25,7 @@ import { DOCX_FAILED, docxPolicy } from "./artifact/docx-frame"
 import { AGENT_STORAGE, agentStorage } from "./artifact/html-preview"
 import { PREVIEW_LIMITS, knownType, textFormat } from "./artifact/file"
 import { keyAction } from "./artifact/zoom"
-import { PdfPages } from "./artifact/pdf-preview"
+import { PdfPages, columnOf, drawnPages } from "./artifact/pdf-preview"
 import type { SheetLimits } from "./artifact/sheet-workbook"
 import { ArtifactView } from "./artifact-view"
 import { ChartView } from "./chart-view"
@@ -1520,6 +1520,56 @@ describe("PDF sidebar", () => {
       }
     }
   )
+
+  it("counts the page scrolled to, and pages on from there", async () => {
+    // Five square pages, 76px each with 12px around them, in a 100px box.
+    const width = vi
+      .spyOn(Element.prototype, "clientWidth", "get")
+      .mockReturnValue(100)
+    const height = vi
+      .spyOn(Element.prototype, "clientHeight", "get")
+      .mockReturnValue(100)
+    onTestFinished(() => {
+      width.mockRestore()
+      height.mockRestore()
+    })
+    render(
+      <PdfPages
+        pdf={
+          {
+            ...pdf([]),
+            getPage: async () => ({
+              getViewport: () => ({ width: 100, height: 100 }),
+            }),
+          } as unknown as PDFDocumentProxy
+        }
+        labels={VIEW_LABELS.en.artifact}
+        room={{ width: 800, height: 600 }}
+      />
+    )
+    const region = screen.getByRole("region", { name: "PDF preview" })
+    // The pages have their sizes only once the file gives them.
+    await waitFor(() => {
+      region.scrollTop = 180
+      fireEvent.scroll(region)
+      expect(screen.getByText("Page 3 of 5")).toBeVisible()
+    })
+
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }))
+    expect(screen.getByText("Page 4 of 5")).toBeVisible()
+    expect(region.scrollTop).toBe(264)
+  })
+
+  it("draws only the pages within a screen of the one read", () => {
+    const column = columnOf(
+      Array.from({ length: 100 }, () => ({ width: 100, height: 100 })),
+      100,
+      0
+    )
+    expect(drawnPages(column, 0, 100)).toEqual([1, 3])
+    expect(drawnPages(column, 5_050, 100)).toEqual([50, 53])
+    expect(drawnPages(column, 9_900, 100)).toEqual([99, 100])
+  })
 
   it("offers no Outline tab for a file without an outline", async () => {
     showPages([])

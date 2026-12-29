@@ -8,11 +8,17 @@ import {
   type PDFPageProxy,
 } from "pdfjs-dist"
 import {
+  memo,
+  useCallback,
   useContext,
   useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type Ref,
 } from "react"
 
 import {
@@ -30,7 +36,6 @@ import { PdfSidebar } from "./pdf-sidebar"
 import styles from "./pdf-preview.module.css"
 import { ReviewOverlay } from "./review/layer"
 import { useSurface } from "./review/reviewed"
-import { useReviewContext } from "./review/use-review"
 import type { Room } from "./room"
 import { ZoomPane, type Space, type Turn } from "./zoom"
 
@@ -110,59 +115,116 @@ const SETTLE_MS = 150
 /** A narrower room lays the sidebar over the page instead of beside it. */
 const SIDEBAR_BESIDE_WIDTH = 480
 
-/** How far a turned page slides in, in CSS pixels, and for how long. */
-const TURN = { distance: 24, duration: 200 }
+/** The space around each page at fit, in CSS pixels; it zooms with them. */
+const PAGE_GAP = 12
+
+/** A page's own size, unzoomed, in PDF units. */
+type PageSize = { width: number; height: number }
+
+/** US Letter, for a file whose first page does not open. */
+const DEFAULT_SIZE: PageSize = { width: 612, height: 792 }
 
 /**
- * Slides a page just turned in from the side its turn came from, unless the
- * reader asks for less motion.
+ * Where a page falls down the column, in CSS pixels from its top, with the
+ * space above it as its own.
  */
-function slideIn(sheet: HTMLElement, forward: boolean) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return
-  const rtl = document.documentElement.dir === "rtl"
-  const from = (forward !== rtl ? 1 : -1) * TURN.distance
-  sheet.animate(
-    [
-      { opacity: 0, transform: `translateX(${from}px)` },
-      { opacity: 1, transform: "none" },
-    ],
-    { duration: TURN.duration, easing: "ease-out" }
-  )
+export type PagePlace = { top: number; height: number }
+
+/** Each page as wide as `width`, one under another, `gap` above each. */
+export function columnOf(
+  sizes: readonly PageSize[],
+  width: number,
+  gap: number
+): PagePlace[] {
+  let top = 0
+  return sizes.map((size) => {
+    const place = { top, height: gap + (width * size.height) / size.width }
+    top += place.height
+    return place
+  })
+}
+
+/** The number of the page at `y` down the column. */
+export function pageAt(column: readonly PagePlace[], y: number) {
+  const below = column.findIndex(({ top }) => top > y)
+  return Math.max(below < 0 ? column.length : below, 1)
 }
 
 /**
- * One page fitted to the width of the space and zoomed, with its text laid
- * over it for selection and screen readers. A page is drawn off screen and
- * shown once whole, so the one before stays until it is; while a zoom
- * settles, the drawn page and its text scale together. In the side panel and
- * full screen its text is the review surface, the layer drawn over the page.
+ * The first and last page to draw with `top` scrolled to: those on screen or
+ * within a screen of it, so a page is ready as it scrolls in and a long file
+ * holds only a few.
  */
-function PdfSheet({
+export function drawnPages(
+  column: readonly PagePlace[],
+  top: number,
+  height: number
+): [first: number, last: number] {
+  return [pageAt(column, top - height), pageAt(column, top + 2 * height)]
+}
+
+/**
+ * Every page's size. The first page's stands in for the rest until they are
+ * read, so a long file shows at once.
+ */
+function usePageSizes(pdf: PDFDocumentProxy) {
+  const [sizes, setSizes] = useState<PageSize[]>([])
+  useEffect(() => {
+    let cancelled = false
+    const sizeOf = (page: number, otherwise: PageSize) =>
+      pdf.getPage(page).then(
+        (pdfPage): PageSize => {
+          const { width, height } = pdfPage.getViewport({ scale: 1 })
+          return { width, height }
+        },
+        () => otherwise
+      )
+    void sizeOf(1, DEFAULT_SIZE).then(async (first) => {
+      if (cancelled) return
+      const pages = Array.from({ length: pdf.numPages }, (_, i) => i + 1)
+      setSizes(pages.map(() => first))
+      const all = await Promise.all(pages.map((page) => sizeOf(page, first)))
+      if (!cancelled) setSizes(all)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [pdf])
+  return sizes
+}
+
+/**
+ * One page at its place in the column, with its text laid over it for
+ * selection and screen readers. A page is drawn off screen and shown once
+ * whole; while a zoom settles, the drawn page and its text scale together.
+ * `onText` hears when its text is there and when it goes.
+ */
+const PdfSheet = memo(function PdfSheet({
   pdf,
   page,
-  space,
-  zoom,
+  top,
+  left,
+  width,
+  height,
+  onText,
 }: {
   pdf: PDFDocumentProxy
   page: number
-  space: Space
-  zoom: number
+  top: number
+  left: number
+  width: number
+  height: number
+  onText: (page: number, there: boolean) => void
 }) {
-  const [loaded, setLoaded] = useState<{
-    pdf: PDFDocumentProxy
-    page: PDFPageProxy
-  }>()
-  const sheet = useRef<HTMLDivElement>(null)
+  const [pdfPage, setPdfPage] = useState<PDFPageProxy>()
   const canvas = useRef<HTMLCanvasElement>(null)
   const text = useRef<HTMLDivElement>(null)
-  const shown = useRef<number | undefined>(undefined)
-  const review = useSurface(text, sheet)
 
   useEffect(() => {
     let cancelled = false
     void pdf.getPage(page).then(
-      (pdfPage) => {
-        if (!cancelled) setLoaded({ pdf, page: pdfPage })
+      (loaded) => {
+        if (!cancelled) setPdfPage(loaded)
       },
       () => undefined
     )
@@ -171,9 +233,18 @@ function PdfSheet({
     }
   }, [pdf, page])
 
-  const pdfPage = loaded?.pdf === pdf ? loaded.page : undefined
-  const unscaled = pdfPage?.getViewport({ scale: 1 })
-  const scale = unscaled ? (space.width / unscaled.width) * zoom : 0
+  // Out of reach, the page lets go of its pixels at once, as iOS Safari keeps
+  // a dropped canvas's for a while, and of its marks before the next paint.
+  useLayoutEffect(() => {
+    const target = canvas.current!
+    return () => {
+      target.width = 0
+      target.height = 0
+      onText(page, false)
+    }
+  }, [page, onText])
+
+  const scale = pdfPage ? width / pdfPage.getViewport({ scale: 1 }).width : 0
   const [drawn, setDrawn] = useState(scale)
   useEffect(() => {
     const settle = setTimeout(() => setDrawn(scale), SETTLE_MS)
@@ -202,59 +273,221 @@ function PdfSheet({
       container: layer,
       viewport,
     })
-    // A page turned or zoomed mid-draw cancels the draw, which rejects.
-    Promise.all([drawing.promise, textLayer.render()]).then(
-      () => {
-        const target = canvas.current!
-        target.width = offscreen.width
-        target.height = offscreen.height
-        target.getContext("2d")!.drawImage(offscreen, 0, 0)
-        text.current!.replaceChildren(layer)
-        const number = pdfPage.pageNumber
-        if (shown.current !== undefined && shown.current !== number)
-          slideIn(sheet.current!, number > shown.current)
-        shown.current = number
-      },
-      () => undefined
-    )
+    let cancelled = false
+    // A page scrolled away or zoomed mid-draw cancels the draw, which rejects.
+    Promise.all([drawing.promise, textLayer.render()])
+      .then(
+        () => {
+          if (cancelled) return
+          const target = canvas.current!
+          target.width = offscreen.width
+          target.height = offscreen.height
+          target.getContext("2d")!.drawImage(offscreen, 0, 0)
+          text.current!.replaceChildren(layer)
+          onText(page, true)
+        },
+        () => undefined
+      )
+      .finally(() => {
+        offscreen.width = 0
+        offscreen.height = 0
+      })
     return () => {
+      cancelled = true
       drawing.cancel()
       textLayer.cancel()
     }
-  }, [pdfPage, drawn])
+  }, [pdfPage, page, drawn, onText])
 
   return (
-    // pdf.js places text by physical offsets, in either direction.
     <div
-      ref={sheet}
-      dir="ltr"
-      className={`${styles.page} mx-auto shrink-0 bg-white ring-1 ring-border`}
+      data-page={page}
+      className={`${styles.page} bg-white shadow-md ring-1 ring-border`}
       style={
-        unscaled
-          ? ({
-              width: Math.floor(unscaled.width * scale),
-              height: Math.floor(unscaled.height * scale),
-              // pdf.js sizes the text layer and each run of text by this
-              // factor, so the text keeps to the page as it scales.
-              "--total-scale-factor": scale * unscaled.userUnit,
-            } as CSSProperties)
-          : undefined
+        {
+          top,
+          left,
+          width,
+          height,
+          // pdf.js sizes the text layer and each run of text by this
+          // factor, so the text keeps to the page as it scales.
+          "--total-scale-factor": scale * (pdfPage?.userUnit ?? 1),
+        } as CSSProperties
       }
     >
       <canvas ref={canvas} aria-hidden="true" />
       <div ref={text} />
-      {review?.on ? <ReviewOverlay review={review} /> : null}
+    </div>
+  )
+})
+
+/** Goes to a page of the column. */
+type GoTo = (page: number) => void
+
+/**
+ * Every page in one column, each as wide as the space and zoomed, of which
+ * only those near the screen are drawn. It reports the page in the middle of
+ * the screen as the reader scrolls, or the one `goTo` last went to until they
+ * do, and keeps the reader's place as the column's size changes. In the side
+ * panel and full screen the pages' text is one review surface, the layer
+ * drawn over the column.
+ */
+function PdfColumn({
+  pdf,
+  space,
+  zoom,
+  ref,
+  onPage,
+}: {
+  pdf: PDFDocumentProxy
+  space: Space
+  zoom: number
+  ref: Ref<GoTo>
+  onPage: (page: number) => void
+}) {
+  const sizes = usePageSizes(pdf)
+  const gap = PAGE_GAP * zoom
+  const width = Math.max(space.width * zoom - 2 * gap, 0)
+  const column = useMemo(() => columnOf(sizes, width, gap), [sizes, width, gap])
+  const end = column.at(-1)
+  const [[first, last], setDrawn] = useState<[number, number]>([1, 1])
+  const container = useRef<HTMLDivElement>(null)
+  // ZoomPane's element the column scrolls in.
+  const scroller = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    scroller.current = container.current!.parentElement
+  }, [])
+  // The page at the top of the screen, and how much of it is above.
+  const reading = useRef({ page: 1, above: 0 })
+  // Where `goTo` left the column, until the reader scrolls from there.
+  const wentTo = useRef<number | undefined>(undefined)
+
+  const draw = useCallback(() => {
+    const box = scroller.current
+    if (!box || !column.length) return
+    const next = drawnPages(column, box.scrollTop, box.clientHeight)
+    setDrawn((now) => (now[0] === next[0] && now[1] === next[1] ? now : next))
+  }, [column])
+
+  // Puts the page being read back where it was on screen.
+  const settle = useCallback(() => {
+    const box = scroller.current
+    const place = column[reading.current.page - 1]
+    if (!box || !place) return
+    box.scrollTop = place.top + reading.current.above * place.height
+    if (wentTo.current !== undefined) wentTo.current = box.scrollTop
+    draw()
+  }, [column, draw])
+  // ZoomPane then moves a zoomed column to keep the zoom's own point in place.
+  useLayoutEffect(settle, [settle])
+
+  const goTo = useCallback(
+    (page: number) => {
+      reading.current = { page, above: 0 }
+      wentTo.current = 0
+      settle()
+    },
+    [settle]
+  )
+  useImperativeHandle(ref, () => goTo, [goTo])
+
+  useEffect(() => {
+    const box = scroller.current
+    if (!box || !column.length) return
+    const scrolled = () => {
+      draw()
+      const { scrollTop, clientHeight } = box
+      if (
+        wentTo.current !== undefined &&
+        Math.abs(scrollTop - wentTo.current) <= 1
+      )
+        return
+      wentTo.current = undefined
+      const page = pageAt(column, scrollTop)
+      const { top, height } = column[page - 1]!
+      reading.current = { page, above: (scrollTop - top) / height }
+      onPage(pageAt(column, scrollTop + clientHeight / 2))
+    }
+    box.addEventListener("scroll", scrolled, { passive: true })
+    const resized = new ResizeObserver(draw)
+    resized.observe(box)
+    return () => {
+      box.removeEventListener("scroll", scrolled)
+      resized.disconnect()
+    }
+  }, [column, draw, onPage])
+
+  // The pages whose text is there to mark.
+  const [texts, setTexts] = useState<readonly number[]>([])
+  const onText = useCallback(
+    (page: number, there: boolean) =>
+      setTexts((now) =>
+        now.includes(page) === there
+          ? now
+          : there
+            ? [...now, page]
+            : now.filter((other) => other !== page)
+      ),
+    []
+  )
+  const root = useRef<HTMLDivElement>(null)
+  const review = useSurface(root, container)
+  const setShowing = review?.setShowing
+  useEffect(() => {
+    if (!setShowing) return
+    setShowing({
+      pages: texts,
+      show: ({ page }) => {
+        if (!page || page > pdf.numPages) return
+        onPage(page)
+        goTo(page)
+      },
+    })
+    return () => setShowing(undefined)
+  }, [texts, pdf, goTo, onPage, setShowing])
+
+  return (
+    // pdf.js places text by physical offsets, in either direction. The column
+    // keeps its own place, so the browser must not adjust it too.
+    <div
+      ref={container}
+      dir="ltr"
+      className="relative mx-auto shrink-0 [overflow-anchor:none]"
+      style={{
+        width: space.width * zoom,
+        height: end ? end.top + end.height + gap : 0,
+      }}
+    >
+      <div ref={root}>
+        {column.slice(first - 1, last).map(({ top, height }, index) => (
+          <PdfSheet
+            key={first + index}
+            pdf={pdf}
+            page={first + index}
+            top={top + gap}
+            left={gap}
+            width={width}
+            height={height - gap}
+            onText={onText}
+          />
+        ))}
+      </div>
+      {review?.on ? (
+        <ReviewOverlay
+          review={review}
+          pageTop={(page) => (column[page - 1]?.top ?? 0) + gap}
+        />
+      ) : null}
     </div>
   )
 }
 
 /**
- * One page at a time, as wide as the room and zoomable, with paging and zoom
- * controls among the view's and a sidebar of the file's outline and pages
- * that the reader opens, which slides open beside the page or over it. The
- * keys that scroll the page turn it at its edge, and Home and End turn to the
- * first and last. It tells the review layer which page shows, and turns to
- * another's item.
+ * A file's pages in one column that scrolls, as wide as the room and
+ * zoomable, with paging and zoom controls among the view's and a sidebar of
+ * the file's outline and pages that the reader opens, which slides open
+ * beside the pages or over them. Home and End go to the first and last page,
+ * and the arrow keys across go to the next and previous.
  */
 export function PdfPages({
   pdf,
@@ -270,17 +503,11 @@ export function PdfPages({
   const [sidebar, setSidebar] = useState(false)
   const compact = useContext(Compact)
   const overlay = room.width < SIDEBAR_BESIDE_WIDTH
-  const setShowing = useReviewContext()?.setShowing
-  useEffect(() => {
-    if (!setShowing) return
-    setShowing({
-      page,
-      show: (place) => {
-        if (place.page && place.page <= pages) setPage(place.page)
-      },
-    })
-    return () => setShowing(undefined)
-  }, [page, pages, setShowing])
+  const goTo = useRef<GoTo>(null)
+  const show = (next: number) => {
+    setPage(next)
+    goTo.current?.(next)
+  }
 
   const turn = (to: Turn) => {
     const next =
@@ -289,8 +516,8 @@ export function PdfPages({
         : to === "last"
           ? pages
           : page + (to === "next" ? 1 : -1)
-    if (next === page || next < 1 || next > pages) return false
-    setPage(next)
+    if (next < 1 || next > pages) return false
+    show(next)
     return true
   }
 
@@ -300,7 +527,6 @@ export function PdfPages({
       label={labels.pdfTitle}
       labels={labels}
       fill
-      start={page}
       onTurn={turn}
       controls={
         <>
@@ -316,7 +542,7 @@ export function PdfPages({
               <IconButton
                 label={labels.previousPage}
                 disabled={page === 1}
-                onClick={() => setPage(page - 1)}
+                onClick={() => show(page - 1)}
               >
                 <ChevronLeft className="rtl:-scale-x-100" />
               </IconButton>
@@ -339,7 +565,7 @@ export function PdfPages({
               <IconButton
                 label={labels.nextPage}
                 disabled={page === pages}
-                onClick={() => setPage(page + 1)}
+                onClick={() => show(page + 1)}
               >
                 <ChevronRight className="rtl:-scale-x-100" />
               </IconButton>
@@ -348,8 +574,8 @@ export function PdfPages({
         </>
       }
       aside={
-        // The sidebar's column opens and closes by its width, so the page
-        // beside it narrows and widens in step.
+        // The sidebar's column opens and closes by its width, so the pages
+        // beside it narrow and widen in step.
         <div
           className={cn(
             "flex shrink-0 overflow-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none",
@@ -363,8 +589,8 @@ export function PdfPages({
               page={page}
               labels={labels}
               onPage={(next) => {
-                setPage(next)
-                // Over the page, the sidebar steps aside once it has turned it.
+                show(next)
+                // Over the pages, the sidebar steps aside once it has led to one.
                 if (overlay) setSidebar(false)
               }}
             />
@@ -373,7 +599,13 @@ export function PdfPages({
       }
     >
       {(space, zoom) => (
-        <PdfSheet pdf={pdf} page={page} space={space} zoom={zoom} />
+        <PdfColumn
+          pdf={pdf}
+          space={space}
+          zoom={zoom}
+          ref={goTo}
+          onPage={setPage}
+        />
       )}
     </ZoomPane>
   )
