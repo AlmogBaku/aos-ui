@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it } from "vitest"
 
@@ -20,7 +20,10 @@ const asked: ShellMacQuestion = {
   locked: false,
 }
 
-afterEach(() => setHostForTesting(undefined))
+afterEach(() => {
+  cleanup()
+  setHostForTesting(undefined)
+})
 
 function iphone(macQuestions: ShellMacQuestion[]) {
   const shell = fakeShell({ macQuestions })
