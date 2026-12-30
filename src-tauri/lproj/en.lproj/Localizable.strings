@@ -71,3 +71,9 @@
 
 /* What Face ID is asked for (approvals.rs). */
 "phone.reason" = "Let {agent} use {mac}";
+
+/* An agent asks to use a paired Mac (harness-gw docs/protocol.md, "A Mac's
+   question"): the agent, then the Mac. */
+"push.mac.title.none" = "An agent wants to use your Mac";
+"push.mac.title.agent" = "\U2068%1$@\U2069 wants to use \U2068%2$@\U2069";
+"push.mac.body" = "Open AOS to answer.";

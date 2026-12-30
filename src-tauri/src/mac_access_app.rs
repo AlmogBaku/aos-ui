@@ -5,9 +5,11 @@
 //! Tailscale address, never on every interface.
 
 use std::{
+    future::Future,
     net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    pin::Pin,
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
 
@@ -20,7 +22,7 @@ use crate::{
     mac_agents::{self, Agent, AgentStatus, MacAgents},
     mac_helper::{self, MacPermission, MacPermissions},
     mac_phones::{MacPhones, Phone, PhoneStatus},
-    shell::{write_private, Shell},
+    shell::{alert_phones, write_private, Shell},
     tailscale::{
         default_node_name, device_host_name, device_name, is_tailscale_address, local_addresses,
         valid_node_name,
@@ -35,6 +37,9 @@ const PORT: u16 = if cfg!(debug_assertions) { 4181 } else { 4180 };
 const TICK: Duration = Duration::from_secs(10);
 /// The switch, the time limit, the agents and the phones, in the app config directory.
 const FILE: &str = "mac-access.json";
+/// How long a question waits at the Mac before the iPhones are alerted, so they
+/// stay quiet while the person is there.
+const ALERT_AFTER: Duration = Duration::from_secs(10);
 /// Held from reading the file to writing it: a command and an agent that
 /// connects can change it at once.
 static STORE: Mutex<()> = Mutex::new(());
@@ -85,9 +90,27 @@ pub struct MacInvite {
     code: String,
 }
 
+/// Alerts the person's iPhones that the named agent asks.
+type Alert = Box<dyn Fn(String) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// `ask`, and once it has waited [`ALERT_AFTER`], `alert` beside it.
+async fn alerting(ask: impl Future<Output = bool>, alert: impl Future<Output = ()>) -> bool {
+    let late = async {
+        tokio::time::sleep(ALERT_AFTER).await;
+        alert.await;
+        std::future::pending().await
+    };
+    tokio::select! {
+        yes = ask => yes,
+        never = late => never,
+    }
+}
+
 pub struct MacAccessApp {
     agents: Arc<MacAgents>,
     phones: Arc<MacPhones>,
+    /// Set at launch: it needs the running app.
+    alert: Arc<OnceLock<Alert>>,
     running: Mutex<Vec<JoinHandle<()>>>,
     /// The guide over System Settings; dropping it takes it away.
     guide: Mutex<Option<Child>>,
@@ -95,18 +118,31 @@ pub struct MacAccessApp {
 
 impl Default for MacAccessApp {
     fn default() -> Self {
-        let agents = MacAgents::new(Box::new(|name| {
-            let agent = name.to_owned();
+        let alert: Arc<OnceLock<Alert>> = Arc::default();
+        let alerts = alert.clone();
+        let agents = MacAgents::new(Box::new(move |name| {
+            let (agent, alerts) = (name.to_owned(), alerts.clone());
             MacAccess::new(
                 name,
                 find_driver,
                 Box::new(|| Box::pin(async { mac_helper::permissions().await.all() })),
-                Box::new(move |hours| Box::pin(mac_helper::ask(agent.clone(), hours))),
+                Box::new(move |hours| {
+                    let (agent, alerts) = (agent.clone(), alerts.clone());
+                    Box::pin(alerting(
+                        mac_helper::ask(agent.clone(), hours),
+                        async move {
+                            if let Some(alert) = alerts.get() {
+                                alert(agent).await;
+                            }
+                        },
+                    ))
+                }),
             )
         }));
         Self {
             phones: MacPhones::new(agents.clone(), mac_helper::screen_locked),
             agents,
+            alert,
             running: Mutex::default(),
             guide: Mutex::default(),
         }
@@ -411,6 +447,18 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         stored.phones,
         Box::new(move |phones| change(&file, |now| now.phones = phones.to_vec()).map(|_| ())),
     );
+    let handle = app.clone();
+    let _ = state.alert.set(Box::new(move |agent| {
+        let app = handle.clone();
+        Box::pin(async move {
+            // No iPhone could answer, or none could say yes.
+            if app.state::<MacAccessApp>().phones.list().is_empty() || mac_helper::screen_locked() {
+                return;
+            }
+            let mac = device_name().unwrap_or_else(device_host_name);
+            alert_phones(&app.state::<Shell>(), &agent, &mac).await;
+        })
+    }));
     if stored.enabled {
         run(app);
     }
@@ -492,6 +540,19 @@ mod tests {
         assert!(workspace.agents.is_empty() && workspace.phones.is_empty());
         assert_eq!(told("settings", status()).agents.len(), 1);
         assert!(from_settings(MAIN_WINDOW).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_iphones_are_alerted_only_when_nobody_answers_at_the_mac() {
+        for (seconds, alerted) in [(9, false), (30, true)] {
+            let told = std::cell::Cell::new(false);
+            let ask = async {
+                tokio::time::sleep(Duration::from_secs(seconds)).await;
+                true
+            };
+            assert!(alerting(ask, async { told.set(true) }).await);
+            assert_eq!(told.get(), alerted, "{seconds}s");
+        }
     }
 
     #[test]

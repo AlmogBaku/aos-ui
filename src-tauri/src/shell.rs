@@ -324,6 +324,27 @@ fn describe(error: &reqwest::Error) -> String {
     detail
 }
 
+/// Has the gateway alert the operator's iPhones that `agent` asks to use this
+/// Mac, `mac` (harness-gw docs/protocol.md, "A Mac's question"). It is only an
+/// alert, so a gateway that has no such route, or no APNs, changes nothing.
+#[cfg(target_os = "macos")]
+pub async fn alert_phones(shell: &Shell, agent: &str, mac: &str) {
+    let Some(origin) = shell.address_state().stored else {
+        return;
+    };
+    let Ok(fetch) = NativeFetch::new(shell.proxy_url().as_deref()) else {
+        return;
+    };
+    let body = serde_json::json!({ "agentName": agent, "macName": mac });
+    let _ = fetch
+        .client
+        .post(format!("{origin}/api/v1/push/mac-question"))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body.to_string())
+        .send()
+        .await;
+}
+
 impl Fetch for NativeFetch {
     async fn get(&self, url: &Url, limit: usize) -> Result<Response, FetchFailure> {
         let mut response = self
