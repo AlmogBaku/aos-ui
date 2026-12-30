@@ -86,9 +86,16 @@ fn claim_end(ended: &AtomicBool) -> bool {
 pub struct Sockets {
     open: tokio::sync::Mutex<HashMap<u32, Arc<OpenSocket>>>,
     next: AtomicU32,
+    /// Whether the workspace window has connected to a server in this run.
+    main_opened: AtomicBool,
 }
 
 impl Sockets {
+    #[cfg(target_os = "macos")]
+    pub fn main_opened(&self) -> bool {
+        self.main_opened.load(Ordering::Relaxed)
+    }
+
     /// Ends every socket without a close handshake (address forgotten).
     pub async fn drop_all(&self) {
         for (_, socket) in self.open.lock().await.drain() {
@@ -153,6 +160,9 @@ pub async fn socket_open<R: Runtime>(
     on_event: Channel<SocketEvent>,
 ) -> Result<u32, String> {
     let target = shell.address_state().socket_url(&url)?;
+    if webview.label() == crate::MAIN_WINDOW {
+        shell.sockets.main_opened.store(true, Ordering::Relaxed);
+    }
     let request = target
         .as_str()
         .into_client_request()

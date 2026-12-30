@@ -22,7 +22,7 @@ import type {
   TailnetServer,
   TailscaleStatus,
 } from "@/host"
-import type { ShellStatus } from "@/host/shell-contract"
+import { SHELL_COMMANDS, type ShellStatus } from "@/host/shell-contract"
 import { en } from "@/lib/i18n/dictionaries/en"
 
 import { useFakeClock } from "../../test/support/fake-clock"
@@ -406,6 +406,95 @@ function stubSystemAppearance() {
     vi.unstubAllGlobals()
   })
 }
+
+describe("letting agents use this Mac, at the end of onboarding", () => {
+  const words = copy.macAccess
+
+  async function connectFirst(os: ShellStatus["os"]) {
+    stubSystemAppearance()
+    const shell = fakeShell({
+      status: shellStatus({ os, storedOrigin: null, mode: null }),
+      connect: async () => CONNECTED,
+      macAccess: { permissions: { control: false, screen: false } },
+    })
+    const onReady = vi.fn()
+    render(
+      <NativeAppStart
+        locale="en"
+        dictionary={en}
+        onReady={onReady}
+        startHost={() => startAppHost(shell.bridge)}
+      />
+    )
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("radio", { name: onboardingCopy.choices.address })
+    )
+    await user.click(
+      screen.getByRole("button", { name: onboardingCopy.continue })
+    )
+    await user.type(screen.getByLabelText(copy.address.label), CONNECTED.origin)
+    await user.click(screen.getByRole("button", { name: copy.address.submit }))
+    return { user, onReady, shell }
+  }
+
+  it("gets both permissions, one after the other, then opens the workspace", async () => {
+    const { user, onReady } = await connectFirst("macos")
+    await user.click(
+      await screen.findByRole("button", { name: words.onboarding.start })
+    )
+    const button = (description: string) =>
+      screen.findByRole("button", { name: words.permit, description })
+    expect(await button(words.screen)).toBeDisabled()
+    await user.click(await button(words.control))
+    await waitFor(
+      async () => expect(await button(words.screen)).toBeEnabled(),
+      { timeout: 3000 }
+    )
+    await user.click(await button(words.screen))
+    const open = await screen.findByRole(
+      "button",
+      { name: words.onboarding.open },
+      { timeout: 3000 }
+    )
+    expect(onReady).not.toHaveBeenCalled()
+    await user.click(open)
+    await waitFor(() => expect(onReady).toHaveBeenCalledOnce())
+  })
+
+  it("leaves it off when passed over", async () => {
+    const { user, onReady, shell } = await connectFirst("macos")
+    await user.click(
+      await screen.findByRole("button", { name: words.onboarding.skip })
+    )
+    await waitFor(() => expect(onReady).toHaveBeenCalledOnce())
+    expect(shell.calls.map(({ command }) => command)).not.toContain(
+      SHELL_COMMANDS.macAccessSet
+    )
+  })
+
+  it("opens the workspace though the window never runs the opening animation", async () => {
+    const prototype = HTMLElement.prototype
+    prototype.animate = () =>
+      ({ finished: new Promise(() => undefined) }) as unknown as Animation
+    onTestFinished(() => {
+      Reflect.deleteProperty(prototype, "animate")
+    })
+    const { user, onReady } = await connectFirst("macos")
+    await user.click(
+      await screen.findByRole("button", { name: words.onboarding.skip })
+    )
+    expect(onReady).not.toHaveBeenCalled()
+    await waitFor(() => expect(onReady).toHaveBeenCalledOnce(), {
+      timeout: 2000,
+    })
+  })
+
+  it("is not offered on iOS", async () => {
+    const { onReady } = await connectFirst("ios")
+    await waitFor(() => expect(onReady).toHaveBeenCalledOnce())
+  })
+})
 
 describe("changing an unreachable address at launch", () => {
   /** The launch failure screen for the stored address, on `os`. */

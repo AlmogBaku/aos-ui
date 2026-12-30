@@ -1,10 +1,14 @@
-use std::{env, path::PathBuf, process::Command};
+use std::{env, fs, path::PathBuf, process::Command};
 
 /// The vendored libtailscale (`libtailscale/`): upstream
 /// github.com/tailscale/libtailscale at this commit, its Go and C sources and
 /// `go.mod`/`go.sum` only. Its Go modules come from the Go module cache or
 /// proxy, checked against `go.sum`.
 const LIBTAILSCALE_COMMIT: &str = "da5e102031f151a30e3534766ac23a903cc6f79d";
+
+/// github.com/trycua/cua, MIT. The hash is the release archive's own.
+const CUA_DRIVER_VERSION: &str = "0.88.2";
+const CUA_DRIVER_SHA256: &str = "50b4fda80fc4195ecb3ed1b58d29d737edee61519d67956c51f75bf1da91c7ff";
 
 /// The oldest OS releases the app runs on: the webview proxy
 /// (`WKWebsiteDataStore.proxyConfigurations`) needs macOS 14 and iOS 17.
@@ -14,6 +18,7 @@ const IOS_MIN: &str = "17.0";
 
 fn main() {
     build_libtailscale();
+    fetch_cua_driver();
 
     // The APNs environment the page registers its device token under
     // (`shell.rs`, `APNS_ENVIRONMENT`); it has to match the build's
@@ -43,6 +48,12 @@ fn main() {
             "update_check",
             "update_install",
             "update_set_automatic",
+            "mac_access_status",
+            "mac_access_set",
+            "mac_access_set_hours",
+            "mac_access_permit",
+            "mac_access_invite",
+            "mac_access_disconnect",
             "tailscale_start",
             "tailscale_status",
             "tailscale_device_servers",
@@ -56,6 +67,63 @@ fn main() {
         ]),
     ))
     .expect("tauri-build failed");
+}
+
+/// Puts `cua-driver`, which works in the Mac's apps for an agent
+/// (`src/mac_access.rs`), where `tauri.macos.conf.json` bundles it from, with
+/// its licence. It is the upstream release, checked against its hash.
+fn fetch_cua_driver() {
+    let folder = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
+        .join("cua-driver");
+    println!("cargo:rerun-if-changed={}", folder.display());
+    if env::var("TARGET").as_deref() != Ok("aarch64-apple-darwin") {
+        return;
+    }
+    let driver = folder.join("cua-driver-aarch64-apple-darwin");
+    let version = folder.join("version");
+    if driver.is_file() && fs::read_to_string(&version).is_ok_and(|v| v == CUA_DRIVER_SHA256) {
+        return;
+    }
+    fs::create_dir_all(&folder).expect("cua-driver: create its folder");
+    let name = format!("cua-driver-rs-{CUA_DRIVER_VERSION}-darwin-arm64-cli");
+    let archive = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("cua-driver.tar.gz");
+    run(Command::new("curl")
+        .args(["-fsSL", "--proto", "=https", "--retry", "3", "-o"])
+        .arg(&archive)
+        .arg(format!("https://github.com/trycua/cua/releases/download/cua-driver-rs-v{CUA_DRIVER_VERSION}/{name}.tar.gz")));
+    let sum = Command::new("shasum")
+        .args(["-a", "256"])
+        .arg(&archive)
+        .output()
+        .expect("cua-driver: run shasum");
+    assert!(
+        sum.stdout.starts_with(CUA_DRIVER_SHA256.as_bytes()),
+        "cua-driver {CUA_DRIVER_VERSION}: the download does not match its hash"
+    );
+    let unpacked = archive.with_file_name("cua-driver");
+    fs::create_dir_all(&unpacked).expect("cua-driver: create a folder");
+    run(Command::new("tar")
+        .args(["-xzf"])
+        .arg(&archive)
+        .args(["--strip-components", "1", "-C"])
+        .arg(&unpacked));
+    fs::copy(
+        unpacked.join("CuaDriver.app/Contents/MacOS/cua-driver"),
+        &driver,
+    )
+    .expect("cua-driver: copy the program");
+    let licence = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+        .map(|file| fs::read_to_string(unpacked.join(file)).expect("cua-driver: read its licence"));
+    fs::write(folder.join("LICENSE.txt"), licence.join("\n"))
+        .expect("cua-driver: write its licence");
+    fs::write(version, CUA_DRIVER_SHA256).expect("cua-driver: note its version");
+}
+
+fn run(command: &mut Command) {
+    let status = command
+        .status()
+        .unwrap_or_else(|e| panic!("cua-driver: {command:?}: {e}"));
+    assert!(status.success(), "cua-driver: {command:?} failed");
 }
 
 /// Builds libtailscale as a Go C archive for the Rust target and links it

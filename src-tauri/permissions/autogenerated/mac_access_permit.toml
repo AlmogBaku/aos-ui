@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mac-access-permit"
+description = "Enables the mac_access_permit command without any pre-configured scope."
+commands.allow = ["mac_access_permit"]
+
+[[permission]]
+identifier = "deny-mac-access-permit"
+description = "Denies the mac_access_permit command without any pre-configured scope."
+commands.deny = ["mac_access_permit"]

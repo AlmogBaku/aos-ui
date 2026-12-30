@@ -18,6 +18,10 @@ import {
   type ForgetResult,
   type ShellStatus,
   type ShellUpdateStatus,
+  type MacAccessHours,
+  type MacPermission,
+  type ShellMacAccess,
+  type ShellMacInvite,
   type ShellUpdateEvent,
   type SettingsTab,
   type TailscaleNodeName,
@@ -105,6 +109,8 @@ export type AppHost = {
    * Store updates apps.
    */
   readonly updates: AppUpdates | undefined
+  /** Agents using this Mac, on macOS only; the settings window only. */
+  readonly macAccess: AppMacAccess | undefined
   /** The settings window, on macOS only; undefined on iOS. */
   readonly settingsWindow: AppSettingsWindow | undefined
   /**
@@ -217,6 +223,23 @@ export type AppUpdates = {
   install(onEvent: (event: ShellUpdateEvent) => void): Promise<void>
   /** Turns automatic updates on or off; the settings window only. */
   setAutomatic(automatic: boolean): Promise<ShellUpdateStatus>
+}
+
+export type AppMacAccess = {
+  status(): Promise<ShellMacAccess>
+  /** Turns it on or off; off ends a running permission. */
+  set(enabled: boolean): Promise<ShellMacAccess>
+  /** Has macOS ask for a permission, or opens its page in System Settings. */
+  permit(permission: MacPermission, settings: boolean): Promise<void>
+  /** Sets how long one yes can last. */
+  setHours(hours: MacAccessHours): Promise<ShellMacAccess>
+  /** What this agent connects with; brings the workspace window forward. */
+  invite(agent: { id: string; name: string }): Promise<ShellMacInvite>
+  /**
+   * Cancels an agent's key and ends what it is doing; with `chat` it brings
+   * the workspace window forward.
+   */
+  disconnect(id: string, chat: boolean): Promise<ShellMacAccess>
 }
 
 /** The macOS settings window, which iOS does not have. */
@@ -435,6 +458,36 @@ export function createAppHost(
               bridge.invoke<ShellUpdateStatus>(
                 SHELL_COMMANDS.updateSetAutomatic,
                 { automatic }
+              ),
+          }
+        : undefined,
+    macAccess:
+      status.os === "macos"
+        ? {
+            status: () =>
+              bridge.invoke<ShellMacAccess>(SHELL_COMMANDS.macAccessStatus),
+            set: (enabled) =>
+              bridge.invoke<ShellMacAccess>(SHELL_COMMANDS.macAccessSet, {
+                enabled,
+              }),
+            setHours: (hours) =>
+              bridge.invoke<ShellMacAccess>(SHELL_COMMANDS.macAccessSetHours, {
+                hours,
+              }),
+            permit: (permission, settings) =>
+              bridge.invoke<void>(SHELL_COMMANDS.macAccessPermit, {
+                permission,
+                settings,
+              }),
+            invite: ({ id, name }) =>
+              bridge.invoke<ShellMacInvite>(SHELL_COMMANDS.macAccessInvite, {
+                id,
+                name,
+              }),
+            disconnect: (id, chat) =>
+              bridge.invoke<ShellMacAccess>(
+                SHELL_COMMANDS.macAccessDisconnect,
+                { id, chat }
               ),
           }
         : undefined,

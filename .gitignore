@@ -49,6 +49,7 @@ pnpm-debug.log*
 
 # native app (src-tauri): build output, generated Apple projects, signing
 /src-tauri/target/
+/src-tauri/cua-driver/
 /src-tauri/gen/
 /src-tauri/tauri.identity.json
 *.p8

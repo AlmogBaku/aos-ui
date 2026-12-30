@@ -512,6 +512,74 @@ export type Dictionary = {
     }
     /** The names put above each turn when several are copied. */
     copiedTurns: { user: string; assistant: string }
+    /** Settings › General on a Mac: agents using this Mac. */
+    macAccess: {
+      heading: string
+      allow: string
+      /** What turning it on means. */
+      footnote: string
+      agents: {
+        /** The row that connects another agent. */
+        add: string
+        addHint: string
+        choose: string
+        connect: string
+        cancel: string
+        /** Sends an agent that has not connected the same message again. */
+        fix: string
+        disconnect: string
+        /** Asked in the agent's row before Disconnect. */
+        disconnectConfirm: string
+        connecting: string
+        /** `{machine}`, and in `used` also `{time}`. */
+        using: string
+        used: string
+        unused: string
+        /** It has its key and never reached this Mac with it. */
+        disconnected: string
+        failed: string
+      }
+      terminal: string
+      terminalHint: string
+      copy: string
+      copied: string
+      control: string
+      controlHint: string
+      screen: string
+      screenHint: string
+      permit: string
+      permitted: string
+      limit: string
+      hours: Record<1 | 2 | 4 | 8, string>
+      asked: string
+      onboarding: {
+        title: string
+        body: string
+        start: string
+        skip: string
+        setupTitle: string
+        setupBody: string
+        /** Once the first of the two is allowed. */
+        setupNext: string
+        later: string
+        doneTitle: string
+        doneBody: string
+        open: string
+        /** The words inside the small Mac beside the steps. */
+        picture: {
+          notes: string
+          /** What the agent types, in lines. */
+          note: string
+          work: string
+          /** What the person types meanwhile. */
+          draft: string
+          working: string
+          stop: string
+        }
+      }
+      noTailscale: string
+      failed: string
+    }
     settings: {
       /** The settings window: its title, and what it says with no address stored. */
       title: string

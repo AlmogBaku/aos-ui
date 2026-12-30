@@ -257,6 +257,62 @@ export type ShellUpdateEvent =
   | { kind: "progress"; chunkLength: number }
   | { kind: "finished" }
 
+/**
+ * `mac_access_status()` and `mac_access_set({ enabled })` on macOS: whether
+ * agents may ask to use this Mac, and which connected. `url` is null
+ * while this Mac is not on Tailscale. Turning it off ends what they are
+ * doing and keeps them. No command allows a request: only the shell's own dialog and a
+ * terminal on this Mac do.
+ *
+ * `mac_access_invite({ id, name })` makes what one agent connects with, and
+ * `mac_access_disconnect({ id, chat })` cancels its key; `chat` shows the
+ * workspace window, where the agent is asked to remove this Mac.
+ *
+ * `mac_access_permit({ permission, settings })` has macOS ask the person for
+ * one permission, or with `settings` opens its page in System Settings.
+ */
+export type MacPermission = "control" | "screen"
+
+/** What `mac_access_set_hours` takes. */
+export const MAC_ACCESS_HOURS = [1, 2, 4, 8] as const
+export type MacAccessHours = (typeof MAC_ACCESS_HOURS)[number]
+
+/** An agent that connected to this Mac, or is about to. */
+export type ShellMacAgent = {
+  id: string
+  name: string
+  /**
+   * `connecting` while its code waits, `disconnected` until it reaches the Mac
+   * with its key, `using` while it may use the Mac.
+   */
+  state: "connecting" | "disconnected" | "connected" | "using"
+  /** The machine its key works from; null before it connected. */
+  machine: string | null
+  /** When it last used this Mac, in Unix seconds; null when it has not. */
+  usedAt: number | null
+}
+
+/** What one agent needs to connect. The code works once, for ten minutes. */
+export type ShellMacInvite = {
+  /** Where the code is swapped for the agent's key. */
+  connect: string
+  code: string
+}
+
+export type ShellMacAccess = {
+  enabled: boolean
+  /** This Mac's name among an agent's MCP servers, and its address there. */
+  name: string
+  url: string | null
+  agents: ShellMacAgent[]
+  /** What macOS lets AOS do now: use other apps, and see their windows. */
+  permissions: Record<MacPermission, boolean>
+  /** How long one yes can last. */
+  hours: MacAccessHours
+  /** The command that answers a request from a terminal. */
+  terminal: string
+}
+
 /** Command names, as registered in the shell's app manifest. */
 export const SHELL_COMMANDS = {
   status: "shell_status",
@@ -285,6 +341,18 @@ export const SHELL_COMMANDS = {
   updateInstall: "update_install",
   /** `update_set_automatic({ automatic })`, macOS settings window only. */
   updateSetAutomatic: "update_set_automatic",
+  /** `mac_access_status()`, macOS: Settings and onboarding. */
+  macAccessStatus: "mac_access_status",
+  /** `mac_access_set({ enabled })`, macOS: Settings and onboarding. */
+  macAccessSet: "mac_access_set",
+  /** `mac_access_set_hours({ hours })`, macOS settings window only. */
+  macAccessSetHours: "mac_access_set_hours",
+  /** `mac_access_permit({ permission, settings })`, macOS: Settings and onboarding. */
+  macAccessPermit: "mac_access_permit",
+  /** `mac_access_invite({ id, name })`, macOS settings window only. */
+  macAccessInvite: "mac_access_invite",
+  /** `mac_access_disconnect({ id, chat })`, macOS settings window only. */
+  macAccessDisconnect: "mac_access_disconnect",
   /** `tailscale_start()`: starts the built-in node; answers its status. */
   tailscaleStart: "tailscale_start",
   /** `tailscale_status()`: the built-in node's state and its tailnet's servers. */
@@ -332,6 +400,7 @@ export const SETTINGS_TABS = [
   "general",
   "server",
   "agents",
+  "computer",
   "notifications",
 ] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]

@@ -10,6 +10,7 @@ import {
   asConnectError,
   currentHost,
   onLocaleAnnounced,
+  applyAppTheme,
   onThemeAnnounced,
   startAppHost,
   type AppHost,
@@ -23,8 +24,10 @@ import type { Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 import type { ApplicationConfiguration } from "@shared/runtime-config"
 
+import { MacAccessOnboarding } from "./mac-access-onboarding"
 import { NativeScreen } from "./native-screen"
 import { Onboarding, type OnboardingHost } from "./onboarding"
+import { OnboardingStage, type StagePicture } from "./onboarding-stage"
 import {
   LaunchFailureScreen,
   LaunchWaitingScreen,
@@ -63,10 +66,20 @@ async function appRuntimeConfiguration(
 type AppStage =
   | { stage: "starting" }
   | { stage: "address" }
+  /** Onboarding connected a server on a Mac; the workspace waits for this. */
+  | { stage: "mac-access"; result: ConnectResult }
   | { stage: "launch-failed"; origin: string; error: ConnectError }
   /** The built-in Tailscale node was signed out; the stored server stays. */
   | { stage: "sign-in-again"; origin: string }
   | { stage: "forget-failed" }
+
+/** Onboarding's picture before a server answered. */
+const ASLEEP: StagePicture = {
+  awake: false,
+  reaching: false,
+  agent: false,
+  clear: true,
+}
 
 /** The stage a freshly started app host is at; none once it can load. */
 function launchStage(host: AppHost): AppStage | undefined {
@@ -105,6 +118,9 @@ export function NativeAppStart({
   // The started host lives in state: read during render it is the browser's
   // until the shell answered, and the compiler keeps a render's first answer.
   const [host, setHost] = useState<AppHost>()
+  const [picture, setPicture] = useState(ASLEEP)
+  // Onboarding is over: its picture opens out, then the workspace loads.
+  const [leaving, setLeaving] = useState<ConnectResult>()
 
   useEffect(() => {
     let active = true
@@ -130,9 +146,15 @@ export function NativeAppStart({
     }
   }, [onReady, startHost])
 
-  const connected = (result: ConnectResult) => {
-    void appRuntimeConfiguration(result.runtimeConfig).then(onReady)
-  }
+  const connected = useCallback(
+    (result: ConnectResult) => {
+      void appRuntimeConfiguration(result.runtimeConfig).then(onReady)
+    },
+    [onReady]
+  )
+  const left = useCallback(() => {
+    if (leaving) connected(leaving)
+  }, [connected, leaving])
   // A retry keeps the stored address's mode.
   const connectIn = (mode: ConnectionMode) => (address: string) =>
     host
@@ -167,8 +189,10 @@ export function NativeAppStart({
         tailscaleAtLaunch: host.tailscaleAtLaunch,
         tailscale: host.tailscale,
         openExternal: (url) => host.openExternal(url),
-        connect: (address, mode) =>
-          host.connect(address, mode).catch(async (error: unknown) => {
+        connect: (address, mode) => {
+          setPicture({ ...ASLEEP, reaching: true })
+          return host.connect(address, mode).catch(async (error: unknown) => {
+            setPicture(ASLEEP)
             const refusal = asConnectError(error)
             if (
               refusal.code === "restart_required" &&
@@ -176,7 +200,8 @@ export function NativeAppStart({
             )
               await host.forget().catch(() => undefined)
             throw refusal
-          }),
+          })
+        },
       },
     [host]
   )
@@ -209,13 +234,41 @@ export function NativeAppStart({
       <DocumentLocale locale={locale} />
       {stage.stage === "starting" || (stage.stage === "address" && !host) ? (
         <LaunchWaitingScreen locale={locale} dictionary={dictionary} />
-      ) : stage.stage === "address" && onboardingHost ? (
-        <Onboarding
+      ) : (stage.stage === "address" || stage.stage === "mac-access") &&
+        host &&
+        onboardingHost ? (
+        <OnboardingStage
           locale={locale}
-          dictionary={dictionary}
-          host={onboardingHost}
-          onConnected={connected}
-        />
+          mac={host.os === "macos"}
+          picture={picture}
+          words={dictionary.nativeApp.macAccess.onboarding.picture}
+          leaving={leaving !== undefined}
+          onLeft={left}
+        >
+          {stage.stage === "mac-access" && host.macAccess ? (
+            <MacAccessOnboarding
+              locale={locale}
+              dictionary={dictionary}
+              access={host.macAccess}
+              onPicture={setPicture}
+              onDone={() => setLeaving(stage.result)}
+            />
+          ) : (
+            <Onboarding
+              locale={locale}
+              dictionary={dictionary}
+              host={onboardingHost}
+              onConnected={(result) => {
+                if (host.macAccess) {
+                  setStage({ stage: "mac-access", result })
+                  return
+                }
+                setPicture({ ...ASLEEP, awake: true })
+                setLeaving(result)
+              }}
+            />
+          )}
+        </OnboardingStage>
       ) : stage.stage === "sign-in-again" && host ? (
         <TailscaleSignInAgain
           locale={locale}
@@ -275,9 +328,13 @@ function ForgetFailedScreen({
  */
 export function AppLinks({ dictionary }: { dictionary: Dictionary }) {
   const navigate = useNavigate()
-  const { setTheme } = useTheme()
+  const { theme, setTheme } = useTheme()
   // The theme and language are chosen in the settings window, which is another web view.
   useEffect(() => onThemeAnnounced(setTheme), [setTheme])
+  useEffect(() => {
+    if (theme === "light" || theme === "dark" || theme === "system")
+      applyAppTheme(theme)
+  }, [theme])
   useEffect(() => onLocaleAnnounced(setPreferredLocale), [])
   const copiedTurns = dictionary.nativeApp.copiedTurns
   useEffect(() => labelCopiedTurns(document, () => copiedTurns), [copiedTurns])

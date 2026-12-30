@@ -8,6 +8,9 @@ import type {
   ConnectResult,
   ShellSocketEvent,
   ShellStatus,
+  MacAccessHours,
+  MacPermission,
+  ShellMacAccess,
   ShellUpdate,
   ShellUpdateStatus,
   ShellUpdateEvent,
@@ -70,6 +73,8 @@ export function fakeShell({
   fetch = async () => new Response("synthetic file"),
   update = null,
   automatic = true,
+  macAccess = {},
+  macAllows = true,
   checks = [],
   signInSheet = true,
   tailscale = {
@@ -98,6 +103,10 @@ export function fakeShell({
   update?: ShellUpdate | null
   /** Whether updates start automatic; `update_set_automatic` changes it. */
   automatic?: boolean
+  /** What `mac_access_status` answers; `mac_access_set` changes `enabled`. */
+  macAccess?: Partial<ShellMacAccess>
+  /** Whether the person allows what macOS asks, as soon as it asks. */
+  macAllows?: boolean
   /** Releases later checks answer in turn, after `update`; the last repeats. */
   checks?: Array<ShellUpdate | null>
   /** What `tailscale_sign_in_open` answers: whether the sheet showed. */
@@ -121,6 +130,16 @@ export function fakeShell({
   }
 } = {}) {
   let isAutomatic = automatic
+  let mac: ShellMacAccess = {
+    enabled: false,
+    name: "danas-mac",
+    url: "http://100.64.0.7:4180/mcp",
+    agents: [],
+    permissions: { control: true, screen: true },
+    hours: 4,
+    terminal: "'/Applications/AOS.app/Contents/MacOS/aos' mac allow",
+    ...macAccess,
+  }
   let nodeName: TailscaleNodeName = {
     name: "dana-mac-aos-app",
     defaultName: "dana-mac-aos-app",
@@ -229,6 +248,48 @@ export function fakeShell({
         case SHELL_COMMANDS.updateSetAutomatic:
           isAutomatic = named.automatic as boolean
           return { automatic: isAutomatic, update: answers[0] ?? null } as T
+        case SHELL_COMMANDS.macAccessSet:
+          mac = { ...mac, enabled: named.enabled as boolean }
+          return mac as T
+        case SHELL_COMMANDS.macAccessSetHours:
+          mac = { ...mac, hours: named.hours as MacAccessHours }
+          return mac as T
+        case SHELL_COMMANDS.macAccessPermit:
+          if (!macAllows) return undefined as T
+          mac = {
+            ...mac,
+            permissions: {
+              ...mac.permissions,
+              [named.permission as MacPermission]: true,
+            },
+          }
+          return undefined as T
+        case SHELL_COMMANDS.macAccessInvite:
+          mac = {
+            ...mac,
+            agents: [
+              ...mac.agents.filter(({ id }) => id !== named.id),
+              {
+                id: named.id as string,
+                name: named.name as string,
+                state: "connecting",
+                machine: null,
+                usedAt: null,
+              },
+            ],
+          }
+          return {
+            connect: "http://100.64.0.7:4180/connect",
+            code: "one-time-code",
+          } as T
+        case SHELL_COMMANDS.macAccessDisconnect:
+          mac = {
+            ...mac,
+            agents: mac.agents.filter(({ id }) => id !== named.id),
+          }
+          return mac as T
+        case SHELL_COMMANDS.macAccessStatus:
+          return mac as T
         case SHELL_COMMANDS.tailscaleStart:
         case SHELL_COMMANDS.tailscaleStatus:
         case SHELL_COMMANDS.tailscaleDeviceServers:

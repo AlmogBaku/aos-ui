@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mac-access-disconnect"
+description = "Enables the mac_access_disconnect command without any pre-configured scope."
+commands.allow = ["mac_access_disconnect"]
+
+[[permission]]
+identifier = "deny-mac-access-disconnect"
+description = "Denies the mac_access_disconnect command without any pre-configured scope."
+commands.deny = ["mac_access_disconnect"]

@@ -2,6 +2,7 @@ import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import type { AppTailscale, ConnectionMode, ForgetResult } from "@/host"
+import { cn } from "@/lib/utils"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 
 import { TailscaleNodeNameRow } from "./tailscale-node-name"
@@ -28,6 +29,7 @@ export function ServerAddressSettings({
   signOut,
   tailscale,
   onForgotten = reloadPage,
+  pushButtons = false,
 }: {
   dictionary: Dictionary
   origin: string
@@ -42,6 +44,8 @@ export function ServerAddressSettings({
   tailscale?: Pick<AppTailscale, "nodeName" | "setNodeName">
   /** The address is forgotten in this run (iOS): go to the address entry. */
   onForgotten?: () => void
+  /** Draws the actions as a Mac does, as buttons at the end of their row. */
+  pushButtons?: boolean
 }) {
   const copy = dictionary.nativeApp.settings
   const [step, setStep] = useState<
@@ -138,11 +142,16 @@ export function ServerAddressSettings({
           </div>
         </div>
       ) : (
-        <div className="flex min-h-11 flex-wrap items-center gap-1 px-0.5">
+        <div
+          className={cn(
+            "flex min-h-11 flex-wrap items-center",
+            pushButtons ? "justify-end gap-2 px-3 py-2" : "gap-1 px-0.5"
+          )}
+        >
           <Button
             size="sm"
-            variant="ghost"
-            className={`${button} text-primary`}
+            variant={pushButtons ? "outline" : "ghost"}
+            className={cn(button, !pushButtons && "text-primary")}
             onClick={() => {
               setAsked("change")
               setStep("confirm-change")
@@ -153,7 +162,7 @@ export function ServerAddressSettings({
           {canSignOut ? (
             <Button
               size="sm"
-              variant="ghost"
+              variant={pushButtons ? "outline" : "ghost"}
               className={`${button} text-destructive`}
               onClick={() => {
                 setAsked("sign-out")

@@ -29,6 +29,7 @@ pub enum SettingsTab {
     General,
     Server,
     Agents,
+    Computer,
     Notifications,
 }
 
@@ -38,6 +39,7 @@ impl SettingsTab {
             Self::General => "general",
             Self::Server => "server",
             Self::Agents => "agents",
+            Self::Computer => "computer",
             Self::Notifications => "notifications",
         }
     }
@@ -110,6 +112,10 @@ fn open_settings<R: Runtime>(app: &AppHandle<R>, tab: Option<SettingsTab>) {
     // every row still fit; the Agent list scrolls inside.
     let built = builder
         .title("Settings")
+        // The page draws up to the top edge, so the title and the tabs are
+        // one surface with the window (`src/host/window-chrome.ts` drags it).
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
         .inner_size(640.0, 540.0)
         .min_inner_size(460.0, 400.0)
         .resizable(true)

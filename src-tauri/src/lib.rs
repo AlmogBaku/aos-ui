@@ -8,7 +8,9 @@
 //! dialog, shell or process permission, and of the notifications plugin only
 //! the permission, the APNs device token and taps (`capabilities/main.json`).
 //! On macOS the app updates itself, by default automatically, through
-//! `update_check`, `update_install` and `update_set_automatic` (`update.rs`).
+//! `update_check`, `update_install` and `update_set_automatic` (`update.rs`),
+//! and lets an agent use this Mac when the operator allows it
+//! (`mac_access.rs`).
 //!
 //! The app reaches the deployment one of three ways (`connect::Mode`): the
 //! built-in Tailscale node (`tailscale.rs`), through the shell's local HTTP
@@ -24,6 +26,16 @@ mod connect_proxy;
 mod full_screen;
 #[cfg(target_os = "ios")]
 mod ios;
+#[cfg(target_os = "macos")]
+mod mac_access;
+#[cfg(target_os = "macos")]
+mod mac_access_app;
+#[cfg(target_os = "macos")]
+mod mac_agents;
+#[cfg(target_os = "macos")]
+mod mac_guide;
+#[cfg(target_os = "macos")]
+mod mac_helper;
 #[cfg(desktop)]
 mod menu;
 mod save;
@@ -42,6 +54,22 @@ pub(crate) const MAIN_WINDOW: &str = "main";
 #[cfg_attr(not(desktop), allow(dead_code))]
 pub(crate) const SETTINGS_WINDOW: &str = "settings";
 
+/// `mac …` in a terminal, answered by the running app (`mac_access_app.rs`).
+#[cfg(target_os = "macos")]
+pub fn mac_terminal(words: &[String]) -> i32 {
+    mac_access_app::terminal(&context().config().identifier, words)
+}
+
+/// `mac-helper …`, which the app runs itself (`mac_helper.rs`).
+#[cfg(target_os = "macos")]
+pub fn mac_helper(words: &[String]) -> i32 {
+    mac_helper::run(&context().config().identifier, words)
+}
+
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // reqwest (rustls) and tokio-tungstenite both need a process-wide rustls
@@ -52,7 +80,8 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(update::Updates::default());
+        .manage(update::Updates::default())
+        .manage(mac_access_app::MacAccessApp::default());
 
     builder
         .manage(shell::Shell::default())
@@ -113,7 +142,10 @@ pub fn run() {
             #[cfg(desktop)]
             menu::install(app.handle())?;
             #[cfg(target_os = "macos")]
-            update::start(app.handle());
+            {
+                update::start(app.handle());
+                mac_access_app::start(app.handle());
+            }
             #[cfg(target_os = "ios")]
             ios::pin_page_scroll(app.handle());
             Ok(())
@@ -132,6 +164,18 @@ pub fn run() {
             update::update_install,
             #[cfg(target_os = "macos")]
             update::update_set_automatic,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_status,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_set,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_set_hours,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_permit,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_invite,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_disconnect,
             shell::tailscale_start,
             shell::tailscale_status,
             shell::tailscale_device_servers,
@@ -145,7 +189,7 @@ pub fn run() {
             #[cfg(desktop)]
             menu::settings_close,
         ])
-        .run(tauri::generate_context!())
+        .run(context())
         .expect("error while running the aos-ui shell");
 }
 

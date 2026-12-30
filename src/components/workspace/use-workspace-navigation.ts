@@ -1482,6 +1482,11 @@ export function useWorkspaceNavigation({
   }
 
   async function createSession(agentId: string) {
+    await createAndOpenSession(agentId)
+  }
+
+  /** Opens a new Session with an Agent; its id once the provider made one. */
+  async function createAndOpenSession(agentId: string) {
     // A draft row is a projection of the creator, never an Agent a Session can
     // belong to, and its interview is the one Session it is allowed to own.
     if (isDraftAgentId(agentId)) return
@@ -1504,6 +1509,21 @@ export function useWorkspaceNavigation({
     await runtime.threads.reload()
     updateRoute({ agentId, sessionId: created.sessionId }, "push")
     await selectRuntimeThread(created.sessionId)
+    return created.sessionId
+  }
+
+  /** Opens a new Session with an Agent and sends its first message. */
+  async function startSession(agentId: string, text: string) {
+    const sessionId = await createAndOpenSession(agentId)
+    const threads = runtime.threads.getState()
+    const open = threads.threadItems[threads.mainThreadId]
+    const here = sessionId
+      ? (open?.remoteId ?? open?.externalId ?? threads.mainThreadId) ===
+        sessionId
+      : localDraftId.current !== null && localDraftAgent.current === agentId
+    // Never send it to whichever Session a newer navigation won.
+    if (!here) throw new Error("Session selection changed before it started")
+    runtime.thread.append({ role: "user", content: [{ type: "text", text }] })
   }
 
   /**
@@ -1701,6 +1721,7 @@ export function useWorkspaceNavigation({
     unarchiveSession,
     deleteSession,
     createSession,
+    startSession,
     forkSession,
     openAgentBuilder,
     discardDraft,

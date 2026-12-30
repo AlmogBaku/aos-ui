@@ -45,3 +45,26 @@
 "push.completion.body.agent" = "התור הסתיים";
 "push.completion.body.session" = "התור הסתיים";
 "push.completion.body.agent-session" = "התור הסתיים · \U2068%2$@\U2069";
+
+/* The question before an agent uses this Mac (src/mac_helper.rs). */
+"mac.title" = "לאפשר לסוכן {agent} להשתמש ב-Mac הזה?";
+"mac.body" = "הוא יוכל לראות את המסך ולהשתמש בכל אפליקציה, עם החשבונות שלך. האישור תקף לכל השיחות שלו.\n\nהגישה נגמרת אחרי {time}, או אחרי 15 דקות בלי פעילות. אפשר לעצור אותה קודם בצ׳אט או בהגדרות של AOS.";
+"mac.hours.1" = "שעה אחת";
+"mac.hours.2" = "שעתיים";
+"mac.hours.4" = "4 שעות";
+"mac.hours.8" = "8 שעות";
+"mac.allow" = "אישור";
+"mac.deny" = "לא לאשר";
+
+/* The guide over System Settings (src/mac_guide.rs). */
+"mac.guide.switch" = "יש להפעיל את AOS ברשימה";
+"mac.guide.switch.hint" = "לוחצים על המתג שלו למעלה.";
+"mac.guide.find" = "מחפשים את AOS ברשימה";
+"mac.guide.find.hint" = "ולוחצים על המתג שלו.";
+"mac.guide.missing" = "לא ברשימה?";
+"mac.guide.drag" = "יש לגרור את AOS לרשימה";
+"mac.guide.drag.hint" = "לוקחים את הסמל מכאן ומשחררים אותו למעלה.";
+"mac.guide.done" = "AOS קיבל אישור";
+"mac.guide.done.hint" = "אפשר לחזור ל-AOS.";
+"mac.guide.icon" = "סמל האפליקציה AOS. יש לגרור אותו לרשימה.";
+"mac.guide.close" = "סגירה";

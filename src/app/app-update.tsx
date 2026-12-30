@@ -211,9 +211,7 @@ export function AppUpdateSettings({
   return (
     <>
       <div className={rowClassName}>
-        <label htmlFor={id} className="font-medium">
-          {copy.automatic}
-        </label>
+        <label htmlFor={id}>{copy.automatic}</label>
         <input
           id={id}
           type="checkbox"
@@ -221,7 +219,7 @@ export function AppUpdateSettings({
           checked={update.automatic ?? false}
           disabled={update.automatic === undefined}
           onChange={(event) => update.setAutomatic(event.target.checked)}
-          className="relative h-5.5 w-9 flex-none cursor-default appearance-none rounded-full bg-input transition-colors outline-none before:absolute before:start-0.5 before:top-0.5 before:size-4.5 before:rounded-full before:bg-background before:shadow-sm before:transition-transform checked:bg-primary checked:before:translate-x-3.5 focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50 motion-reduce:transition-none motion-reduce:before:transition-none rtl:checked:before:-translate-x-3.5"
+          className="app-switch cursor-default"
         />
       </div>
       <UpdateStatusLine

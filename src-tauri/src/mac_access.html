@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    color-scheme: light dark;
+    --card: var(--color-background-primary, light-dark(#fff, oklch(0.275 0.006 265)));
+    --soft: var(--color-background-secondary, light-dark(oklch(0.945 0.005 265), oklch(0.32 0.006 265)));
+    --text: var(--color-text-primary, light-dark(oklch(0.205 0.008 265), oklch(0.94 0.004 265)));
+    --quiet: var(--color-text-secondary, light-dark(oklch(0.46 0.012 265), oklch(0.75 0.006 265)));
+    --line: var(--color-border-primary, light-dark(oklch(0.2 0.008 265 / 14%), oklch(1 0 0 / 16%)));
+    --live: var(--color-text-success, light-dark(oklch(0.49 0.14 145), oklch(0.75 0.14 145)));
+    --warn: var(--color-text-warning, light-dark(oklch(0.6 0.15 70), oklch(0.8 0.14 80)));
+    --ring: var(--color-ring-primary, light-dark(oklch(0.55 0.22 285), oklch(0.72 0.18 285)));
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--card); }
+  body { margin: 0; color: var(--text); font: 14px/20px var(--font-sans, Inter, system-ui, sans-serif); -webkit-font-smoothing: antialiased; }
+  /* Stop stays in reach when the view is taller than the chat lets it be. */
+  header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px 8px 16px; background: var(--card); }
+  html[dir="rtl"] header { padding: 8px 16px 8px 12px; }
+  #dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--quiet); }
+  [data-state="open"] #dot { background: var(--live); }
+  [data-state="lost"] #dot { background: var(--warn); }
+  [data-state="ended"] #dot, [data-state="elsewhere"] #dot { display: none; }
+  #words { flex: 1; min-width: 0; outline: none; }
+  #words p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #what { display: flex; font-weight: 500; }
+  #what span { white-space: pre; }
+  /* On its own, so a long name loses its end in either direction. */
+  #what bdi { overflow: hidden; text-overflow: ellipsis; }
+  #detail { color: var(--quiet); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+  #detail:empty { display: none; }
+  [data-state="ended"] #what, [data-state="elsewhere"] #what { color: var(--quiet); font-weight: 400; white-space: normal; }
+  button { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+  button svg { width: 10px; height: 10px; fill: currentColor; }
+  button:hover { background: color-mix(in oklab, var(--text) 8%, var(--soft)); }
+  button:active { background: color-mix(in oklab, var(--text) 14%, var(--soft)); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  @media (pointer: coarse) { button { height: 44px; padding: 0 16px; } }
+  figure { margin: 0; padding: 0 12px 12px; }
+  /* The picture is a whole window at its own shape, never enlarged. Its corners
+     are cut to hide the black that a window's round corners leave. */
+  img { display: block; max-width: 100%; max-height: var(--room, 480px); margin: 0 auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); transition: opacity 0.2s ease-out; }
+  [data-state="lost"] img { opacity: 0.4; }
+  [hidden] { display: none; }
+  @media (prefers-reduced-motion: reduce) { img { transition: none; } }
+</style>
+</head>
+<body data-state="opening">
+<header>
+  <span id="dot" aria-hidden="true"></span>
+  <div id="words" tabindex="-1">
+    <p id="what" role="status"></p>
+    <p id="detail"></p>
+  </div>
+  <button id="stop" type="button" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" /></svg><span id="stop-word"></span></button>
+</header>
+<figure id="stage" hidden><img id="screen" /></figure>
+<script type="module">
+  // The view of mac_access.rs: an MCP App (spec 2026-01-26) with no build step.
+  const WORDS = {
+    en: { opening: "Connecting to your Mac", waiting: "The agent has not opened an app yet", using: "Using {app}", minutes: "{n} min left", left: "{time} left", stop: "Stop", stopping: "Stopping", ended: "The agent no longer has access to your Mac", elsewhere: "Shown in a newer message", lost: "Cannot reach your Mac", again: "Trying again", picture: "The window the agent works in" },
+    he: { opening: "מתחבר ל-Mac שלך", waiting: "הסוכן עוד לא פתח אפליקציה", using: "משתמש ב-{app}", minutes: "נותרו {n} דק׳", left: "נותרו {time}", stop: "עצירה", stopping: "עוצר", ended: "לסוכן כבר אין גישה ל-Mac שלך", elsewhere: "מוצג בהודעה חדשה יותר", lost: "אין חיבור ל-Mac שלך", again: "מנסה שוב", picture: "החלון שבו הסוכן עובד" },
+  };
+  const EVERY = 700, RETRY = 3000;
+  // Missed pictures in a row: one is no news, and an old one is not kept long.
+  const LOST = 2, FORGET = 5;
+  const $ = (id) => document.getElementById(id);
+  let words = WORDS.en, shown, last = { state: "opening" }, stopping = false, missed = 0, next = 1, timer;
+  const waiting = new Map();
+
+  // Braces, not an arrow's value: WebKit drops the frame of a call in tail
+  // position, and then names the parent as the message's sender when a browser
+  // callback posts, so the sandbox page ignores it.
+  const post = (message) => {
+    parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  };
+  const ask = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = next++;
+      waiting.set(id, { resolve, reject });
+      post({ id, method, params });
+    });
+  const tool = async (name, args = {}) => {
+    const result = await ask("tools/call", { name, arguments: args });
+    if (result.isError || !result.structuredContent) throw new Error(name);
+    return result.structuredContent;
+  };
+
+  // Only a change is written, so a screen reader hears each state once.
+  const say = (id, text) => {
+    if ($(id).textContent !== text) $(id).textContent = text;
+  };
+
+  /** `Using {app}`, with the name in an element of its own. */
+  function sayUsing(app) {
+    const [before, after] = words.using.split("{app}");
+    if ($("what").textContent === before + app + after) return;
+    const part = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+    $("what").replaceChildren(part("span", before), part("bdi", app), part("span", after));
+  }
+
+  /** Whole minutes, and seconds only in the last one. */
+  function timeLeft(left) {
+    return left >= 60
+      ? words.minutes.replace("{n}", Math.floor(left / 60))
+      : words.left.replace("{time}", `0:${String(left).padStart(2, "0")}`);
+  }
+
+  function draw() {
+    const { state } = last, open = state === "open", lost = state === "lost";
+    document.body.dataset.state = state;
+    if (open && last.app && !stopping) sayUsing(last.app);
+    else say("what", stopping ? words.stopping : open ? words.waiting : words[state]);
+    say("detail", stopping ? "" : open ? timeLeft(last.left ?? 0) : lost ? words.again : "");
+    say("stop-word", words.stop);
+    $("stop").disabled = stopping;
+    // Without a connection the agent may still be at work, so Stop stays.
+    const stops = open || lost;
+    if (!stops && document.activeElement === $("stop")) $("words").focus();
+    $("stop").hidden = !stops;
+    if (last.image) $("screen").src = last.image;
+    $("screen").alt = words.picture;
+    // A picture of the Mac does not stay on the page after access ends.
+    if (!stops || missed >= FORGET) $("screen").removeAttribute("src");
+    $("stage").hidden = !$("screen").hasAttribute("src");
+  }
+
+  async function refresh() {
+    clearTimeout(timer);
+    let again = EVERY;
+    if (!document.hidden) {
+      try {
+        const frame = await tool("screen_frame", { shown });
+        // A picture on its way when Stop was pressed comes too late.
+        if (last.state === "ended") return;
+        last = frame;
+        missed = 0;
+      } catch {
+        if (++missed >= LOST) {
+          last = { state: "lost" };
+          again = RETRY;
+        }
+      }
+      draw();
+    }
+    if (last.state === "open" || last.state === "lost" || missed > 0) timer = setTimeout(refresh, again);
+  }
+
+  $("stop").addEventListener("click", async () => {
+    stopping = true;
+    draw();
+    try {
+      last = await tool("screen_stop", { shown });
+    } catch {
+      last = { state: "lost" };
+    }
+    stopping = false;
+    draw();
+  });
+
+  function context(change = {}) {
+    const most = change.containerDimensions?.maxHeight;
+    // The header and the space under the picture take 68 of it.
+    if (most) document.documentElement.style.setProperty("--room", `${Math.max(120, Math.min(480, most - 68))}px`);
+    if (change.theme) document.documentElement.style.colorScheme = change.theme;
+    for (const [name, value] of Object.entries(change.styles?.variables ?? {}))
+      if (value) document.documentElement.style.setProperty(name, value);
+    if (change.locale) {
+      const hebrew = change.locale.startsWith("he");
+      words = hebrew ? WORDS.he : WORDS.en;
+      document.documentElement.lang = hebrew ? "he" : "en";
+      document.documentElement.dir = hebrew ? "rtl" : "ltr";
+    }
+    draw();
+  }
+
+  addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.jsonrpc !== "2.0") return;
+    if (data.method === undefined) {
+      const call = waiting.get(data.id);
+      waiting.delete(data.id);
+      if (data.error) call?.reject(new Error(data.error.message));
+      else call?.resolve(data.result);
+    } else if (data.method === "ui/notifications/tool-result") {
+      shown = data.params?.structuredContent?.shown;
+      if (shown === undefined) last = { state: "ended" }, draw();
+      else void refresh();
+    } else if (data.method === "ui/notifications/host-context-changed") context(data.params);
+    else if (data.id !== undefined) post({ id: data.id, result: {} });
+  });
+
+  new ResizeObserver(() =>
+    post({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.body.getBoundingClientRect().height) } })
+  ).observe(document.body);
+
+  draw();
+  const host = await ask("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "aos-mac", version: "1" },
+    appCapabilities: {},
+  });
+  context(host.hostContext);
+  post({ method: "ui/notifications/initialized" });
+</script>
+</body>
+</html>
