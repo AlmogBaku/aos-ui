@@ -20,7 +20,7 @@ These rules prevent a late event, reconnect, or navigation change from placing w
 
 The browser owns presentation state: language, appearance, keyboard preferences, open tabs, per-visit selection restoration, notification preferences, and a content-free Activity snapshot. Session read state is provider-owned: the browser reports the focused Session via `_hgw/session/focus` and the runtime decides when it becomes read. The browser does not become the durable source for provider conversations.
 
-Assistant UI manages the frontend projection of threads, messages, runs, branches, the composer, and message queues. Runtime adapters translate native records and lifecycle operations without leaking provider-specific types across the shared boundary.
+Assistant UI manages the frontend projection of threads, messages, runs, branches, and the composer. Runtime adapters translate native records and lifecycle operations without leaking provider-specific types across the shared boundary.
 
 ## Runtime boundaries
 
@@ -45,11 +45,13 @@ bytes and discovery. The wire is specified in harness-gw's
 synthetic data for evaluation and tests; invalid real-runtime configuration
 renders an unavailable screen rather than falling back to fixtures.
 
-Assistant UI owns queued messages. While a run is busy, an ordinary Send adds
-a follow-up to the queue, and the whole queue goes out as one message when the
-turn ends; a supported text-only steering action delivers an
-`_hgw/session/steer` request over the same ACP socket. It does not create
-another run. The gateway correlates the acknowledgement into the existing event
+The runtime owns the messages sent while it works. The browser sends each one at
+once as an ordinary `session/prompt`, which stays pending until the runtime
+inserts it, and shows the runtime's own list as `_hgw/session/waiting` relays
+it (`src/runtime-adapters/aos/acp/acp-waiting-prompts.ts`). Nothing outside the
+runtime stores, orders, joins, or resends them. A supported text-only steering
+action delivers an `_hgw/session/steer` request over the same ACP socket. It
+does not create another run. The gateway correlates the acknowledgement into the existing event
 stream, and provider history remains authoritative after settlement or reconnect.
 
 Browser code never imports native filesystem writers or provider implementations. Agent profiles, worktrees, secrets, and runtime state remain outside the frontend checkout.

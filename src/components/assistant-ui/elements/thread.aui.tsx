@@ -88,11 +88,7 @@ import {
   type ComposerFeatureViewModel,
   type ComposerModelEffort,
 } from "@/components/assistant-ui/composer-features"
-import {
-  isUncertainDelivery,
-  MessageQueue,
-  type UnconfirmedDelivery,
-} from "@/components/assistant-ui/elements/message-queue"
+import { MessageQueue } from "@/components/assistant-ui/elements/message-queue"
 import {
   useMessageCopy,
   useMessageEdit,
@@ -256,14 +252,11 @@ export type ThreadLabels = {
   /** A slash command's usage, shown when its draft cannot run as written. */
   commandHint: (name: string, hint: string) => string
   queuedMessageCount: (count: number) => string
-  /** Names the steer button on a queued message holding an attachment. */
-  stopAndSendQueuedMessage: string
   queuedMessageAttachments: (count: number) => string
-  queuedMessagesSendCombined: string
+  /** Stands in for the text of a queued message that has none. */
+  queuedMessageAttachmentOnly: string
   queuedMessagesEditAll: string
   queuedMessageRowHint: string
-  /** Announces where a moved message now waits, counted from one. */
-  queuedMessageMoved: (position: number, count: number) => string
   deliveryUnconfirmed?: string | undefined
   previous: string
   next: string
@@ -365,14 +358,11 @@ const DEFAULT_LABELS: ThreadLabels = {
   commandHint: (name, hint) =>
     hint ? `Usage: /${name} ${hint}` : `Usage: /${name}`,
   queuedMessageCount: (count) => `${count} queued`,
-  stopAndSendQueuedMessage: "Stop and send now",
   queuedMessageAttachments: (count) =>
     count === 1 ? "1 attachment" : `${count} attachments`,
-  queuedMessagesSendCombined: "Sends as one message when this turn ends",
+  queuedMessageAttachmentOnly: "Attachment only",
   queuedMessagesEditAll: "to edit",
-  queuedMessageRowHint:
-    "Double-click or press Enter to edit. Alt+Up or Alt+Down moves it.",
-  queuedMessageMoved: (position, count) => `Moved to ${position} of ${count}`,
+  queuedMessageRowHint: "Double-click or press Enter to edit.",
   deliveryUnconfirmed: "Delivery unconfirmed",
   previous: "Previous",
   next: "Next",
@@ -912,6 +902,20 @@ const getMessageText = (message: ComposerHistoryMessage) =>
 
 type ComposerHistoryEntry = { id: string; text: string }
 
+type UnconfirmedDelivery = {
+  readonly requestId: string
+  readonly text: string
+}
+
+function isUncertainDelivery(error: unknown) {
+  if (!error || typeof error !== "object") return false
+  const value = error as { code?: unknown; kind?: unknown }
+  return (
+    value.code === "uncertain_mutation" ||
+    value.kind === "connection-interrupted"
+  )
+}
+
 type UnconfirmedDeliveryReceipt = UnconfirmedDelivery & {
   readonly knownUserMessageIds: readonly string[]
 }
@@ -1042,6 +1046,12 @@ const MainComposer: FC<{
     (extras) => extras.queueControls,
     undefined
   )
+
+  // A message the runtime would not take behind its turn is back in the
+  // composer, with the reason beside it.
+  const refusal = queueControls?.refusal
+  const notice =
+    composerNotice ?? (refusal && { text: refusal.text, tone: "error" })
 
   // A command run from the palette answers here, as a typed one does.
   const surface = features.surface
@@ -1261,37 +1271,42 @@ const MainComposer: FC<{
     [aui, focusInput]
   )
 
-  // Editing the queue takes all of it into the composer as one draft. A draft
-  // already written steps aside and returns once that edit is sent or
-  // cleared; the queue pulled in meanwhile joins ahead of the edit.
+  // Editing the queue takes back every message the runtime gives back, as one
+  // draft. A draft already written steps aside and returns once that edit is
+  // sent or cleared; messages taken back meanwhile join ahead of the edit.
   const pullQueueIn = useCallback(() => {
-    const taken = queueControls?.takeAll()
-    if (!taken) return false
+    const takeAll = queueControls?.takeAll
+    if (!takeAll) return false
     escapeRef.current = null
     historyBrowseRef.current = null
     const mainThreadId = aui.threads.getState().mainThreadId
-    const stashes = queueEditStashRef.current
-    const { text, attachments } = aui.composer.getState()
-    let pulled: Pick<RecoverableDraft, "text" | "attachments"> = taken
-    if (stashes.has(mainThreadId) || (!text && attachments.length === 0)) {
-      pulled = {
-        text: [taken.text, text].filter(Boolean).join("\n\n"),
-        attachments: [...attachments, ...taken.attachments],
+    void takeAll((taken) => {
+      // The runtime answers later, and another Session may be shown by then.
+      if (aui.threads.getState().mainThreadId !== mainThreadId) return false
+      const stashes = queueEditStashRef.current
+      const { text, attachments } = aui.composer.getState()
+      let pulled: Pick<RecoverableDraft, "text" | "attachments"> = taken
+      if (stashes.has(mainThreadId) || (!text && attachments.length === 0)) {
+        pulled = {
+          text: [taken.text, text].filter(Boolean).join("\n\n"),
+          attachments: [...attachments, ...taken.attachments],
+        }
+      } else {
+        const input = inputRef.current
+        stashes.set(mainThreadId, {
+          text,
+          attachments,
+          selectionStart: input?.selectionStart ?? text.length,
+          selectionEnd: input?.selectionEnd ?? text.length,
+        })
+        void aui.composer.reset()
       }
-    } else {
-      const input = inputRef.current
-      stashes.set(mainThreadId, {
-        text,
-        attachments,
-        selectionStart: input?.selectionStart ?? text.length,
-        selectionEnd: input?.selectionEnd ?? text.length,
+      restoreDraft({
+        ...pulled,
+        selectionStart: pulled.text.length,
+        selectionEnd: pulled.text.length,
       })
-      void aui.composer.reset()
-    }
-    restoreDraft({
-      ...pulled,
-      selectionStart: pulled.text.length,
-      selectionEnd: pulled.text.length,
+      return true
     })
     return true
   }, [aui, queueControls, restoreDraft])
@@ -1409,7 +1424,7 @@ const MainComposer: FC<{
 
       if (clearUndoRef.current) clearUndoRef.current = null
 
-      // Esc, or Up from an empty composer, pulls the whole queue in for
+      // Esc, or Up from an empty composer, takes the waiting messages back for
       // editing; the turn runs on. Sent prompts come back on Up, and Esc stops
       // the turn, once it is empty.
       if (
@@ -1707,18 +1722,18 @@ const MainComposer: FC<{
           </span>
         </div>
       ))}
-      {composerNotice ? (
+      {notice ? (
         <div
           role="status"
           aria-live="polite"
           className={cn(
             "mb-1.5 px-3 text-sm",
-            composerNotice.tone === "error"
+            notice.tone === "error"
               ? "text-destructive"
               : "text-muted-foreground"
           )}
         >
-          {composerNotice.text}
+          {notice.text}
         </div>
       ) : null}
       <AuiIf
@@ -1730,21 +1745,18 @@ const MainComposer: FC<{
           labels={{
             region: queuedMessagesLabel,
             count: labels.queuedMessageCount,
-            sendsCombined: labels.queuedMessagesSendCombined,
             editAll: labels.queuedMessagesEditAll,
             rowHint: labels.queuedMessageRowHint,
             steerLabel:
               labels.steerQueuedMessageLabel ?? "Steer queued message",
-            stopAndSendLabel: labels.stopAndSendQueuedMessage,
             attachments: labels.queuedMessageAttachments,
+            attachmentOnly: labels.queuedMessageAttachmentOnly,
             removeLabel: labels.removeQueuedMessage ?? "Remove queued message",
             steering: labels.steeringQueuedMessage ?? "Steering queued message",
             failed: labels.steeringFailed ?? "Could not steer",
-            moved: labels.queuedMessageMoved,
           }}
-          steer={hasPendingInteraction ? undefined : features.steer}
-          onUnconfirmed={rememberUnconfirmed}
-          onEdit={queueControls ? () => void pullQueueIn() : undefined}
+          controls={queueControls}
+          onEdit={queueControls?.takeAll && (() => void pullQueueIn())}
         />
       </AuiIf>
       <ComposerPrimitive.AttachmentDropzone

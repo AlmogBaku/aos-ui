@@ -29,7 +29,7 @@ Users work in a three-pane desktop workspace or a focus-managed narrow-screen la
 ## Capabilities and Constraints
 
 - An Agent is a provider-owned primary agent; a Session belongs to exactly one Agent; a Subagent is a nested delegated run; Todos belong to the Session.
-- Native runtimes own durable conversations and execution. Assistant UI owns their frontend projection, composer, queue, and thread lifecycle.
+- Native runtimes own durable conversations, execution, and the messages waiting behind it. Assistant UI owns their frontend projection, composer, and thread lifecycle.
 - Provider data is authoritative. Session read state is provider-owned: the
   browser reports the focused Session and the runtime decides when it becomes
   read; on runtimes that support it the operator can also mark a Session unread

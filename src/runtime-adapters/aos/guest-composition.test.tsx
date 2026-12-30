@@ -763,7 +763,7 @@ describe("AOS guest browser composition", () => {
     }
   )
 
-  it("does not steer when the invited Session reports steering unavailable", async () => {
+  it("sends to wait, not steer, when the invited Session reports steering unavailable", async () => {
     const user = userEvent.setup()
     const { gateway } = mount({ holdRuns: true })
     await screen.findByText("Earlier guest answer")
@@ -774,9 +774,12 @@ describe("AOS guest browser composition", () => {
     await user.type(composer, "Focus on pricing")
     await user.keyboard("{Control>}{Shift>}{Enter}{/Shift}{/Control}")
 
+    await waitFor(() => expect(gateway.prompts).toHaveLength(2))
+    expect(gateway.prompts[1]?.prompt).toEqual([
+      { type: "text", text: "Focus on pricing" },
+    ])
     expect(gateway.steers).toEqual([])
-    expect(gateway.prompts).toHaveLength(1)
-    expect(composer).toHaveValue("Focus on pricing")
+    expect(composer).toHaveValue("")
   })
 
   it("fills an empty composer with the suggested turn once the run settles", async () => {
