@@ -555,6 +555,22 @@ export const en = {
       useOther: "Use a different server",
     },
     copiedTurns: { user: "Me", assistant: "Agent" },
+    macAccess: {
+      heading: "Agents on this Mac",
+      allow: "Let agents ask to use this Mac",
+      footnote:
+        "An agent can use your apps only after you allow it, for 15 minutes each time. AOS must be open. Turning this off disconnects every agent.",
+      connect: "Connection for an agent",
+      connectHint: "Holds a key. Give it only to an agent you trust.",
+      terminal: "Allow from a terminal",
+      terminalHint: "For when you are not at this Mac.",
+      copy: "Copy",
+      copied: "Copied",
+      noDriver: "Install cua-driver, which works in your apps for the agent.",
+      getDriver: "Get cua-driver",
+      noTailscale: "Connect this Mac to Tailscale, so agents can reach it.",
+      failed: "AOS could not change this. Try again.",
+    },
     settings: {
       title: "Settings",
       language: "Language",

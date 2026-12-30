@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    color-scheme: light dark;
+    --card: var(--color-background-primary, light-dark(#fff, oklch(0.275 0.006 265)));
+    --soft: var(--color-background-secondary, light-dark(oklch(0.945 0.005 265), oklch(0.32 0.006 265)));
+    --text: var(--color-text-primary, light-dark(oklch(0.205 0.008 265), oklch(0.94 0.004 265)));
+    --quiet: var(--color-text-secondary, light-dark(oklch(0.46 0.012 265), oklch(0.75 0.006 265)));
+    --line: var(--color-border-primary, light-dark(oklch(0.2 0.008 265 / 14%), oklch(1 0 0 / 16%)));
+    --ring: var(--color-ring-primary, light-dark(oklch(0.55 0.22 285), oklch(0.72 0.18 285)));
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--card); color: var(--text); font: 14px/1.45 Inter, system-ui, -apple-system, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+  p { margin: 0; flex: 1; min-width: 0; }
+  #time { color: var(--quiet); font-variant-numeric: tabular-nums; }
+  button { font: inherit; font-weight: 500; min-height: 36px; padding: 0 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--quiet); }
+  button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  @media (pointer: coarse) { button { min-height: 44px; } }
+  img { display: block; width: 100%; max-height: 640px; object-fit: contain; background: var(--soft); border-top: 1px solid var(--line); }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <p><span id="what" role="status"></span> <span id="time"></span></p>
+  <button id="stop" type="button" hidden></button>
+</header>
+<img id="screen" hidden />
+<script type="module">
+  // The view of mac_access.rs: an MCP App (spec 2026-01-26) with no build step.
+  const WORDS = {
+    en: { opening: "Connecting to your Mac", waiting: "The agent has not opened an app yet", using: "Using {app}", left: "{time} left", stop: "Stop", stopping: "Stopping", ended: "The agent no longer has access to your Mac", elsewhere: "Shown in a newer message", lost: "Cannot reach your Mac", picture: "The window the agent works in" },
+    he: { opening: "מתחבר ל-Mac שלך", waiting: "הסוכן עוד לא פתח אפליקציה", using: "משתמש ב-{app}", left: "נותרו {time}", stop: "עצירה", stopping: "עוצר", ended: "לסוכן כבר אין גישה ל-Mac שלך", elsewhere: "מוצג בהודעה חדשה יותר", lost: "אין חיבור ל-Mac שלך", picture: "החלון שבו הסוכן עובד" },
+  };
+  const EVERY = 700, RETRY = 3000;
+  const $ = (id) => document.getElementById(id);
+  let words = WORDS.en, shown, last = { state: "opening" }, stopping = false, next = 1, timer;
+  const waiting = new Map();
+
+  const post = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const ask = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = next++;
+      waiting.set(id, { resolve, reject });
+      post({ id, method, params });
+    });
+  const tool = async (name, args = {}) => {
+    const result = await ask("tools/call", { name, arguments: args });
+    if (result.isError || !result.structuredContent) throw new Error(name);
+    return result.structuredContent;
+  };
+
+  function draw() {
+    const open = last.state === "open";
+    $("what").textContent = stopping ? words.stopping
+      : !open ? words[last.state]
+      : last.app ? words.using.replace("{app}", last.app) : words.waiting;
+    const left = last.left ?? 0;
+    $("time").textContent = open && !stopping
+      ? words.left.replace("{time}", `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`) : "";
+    $("stop").textContent = words.stop;
+    $("stop").disabled = stopping;
+    // Without a connection the agent may still be at work, so Stop stays.
+    $("stop").hidden = !open && last.state !== "lost";
+    if (last.image) $("screen").src = last.image;
+    $("screen").alt = words.picture;
+    // A picture of the Mac does not stay on the page after access ends.
+    if (!open) $("screen").removeAttribute("src");
+    $("screen").hidden = !$("screen").hasAttribute("src");
+  }
+
+  async function refresh() {
+    clearTimeout(timer);
+    let again = EVERY;
+    if (!document.hidden) {
+      try {
+        last = await tool("screen_frame", { shown });
+      } catch {
+        last = { state: "lost" };
+        again = RETRY;
+      }
+      draw();
+    }
+    if (last.state === "open" || last.state === "lost") timer = setTimeout(refresh, again);
+  }
+
+  $("stop").addEventListener("click", async () => {
+    stopping = true;
+    draw();
+    try {
+      last = await tool("screen_stop");
+    } catch {
+      last = { state: "lost" };
+    }
+    stopping = false;
+    draw();
+  });
+
+  function context(change = {}) {
+    if (change.theme) document.documentElement.style.colorScheme = change.theme;
+    for (const [name, value] of Object.entries(change.styles?.variables ?? {}))
+      if (value) document.documentElement.style.setProperty(name, value);
+    if (change.locale) {
+      const hebrew = change.locale.startsWith("he");
+      words = hebrew ? WORDS.he : WORDS.en;
+      document.documentElement.lang = hebrew ? "he" : "en";
+      document.documentElement.dir = hebrew ? "rtl" : "ltr";
+    }
+    draw();
+  }
+
+  addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.jsonrpc !== "2.0") return;
+    if (data.method === undefined) {
+      const call = waiting.get(data.id);
+      waiting.delete(data.id);
+      if (data.error) call?.reject(new Error(data.error.message));
+      else call?.resolve(data.result);
+    } else if (data.method === "ui/notifications/tool-result") {
+      shown = data.params?.structuredContent?.shown;
+      if (shown === undefined) last = { state: "ended" }, draw();
+      else void refresh();
+    } else if (data.method === "ui/notifications/host-context-changed") context(data.params);
+    else if (data.id !== undefined) post({ id: data.id, result: {} });
+  });
+
+  new ResizeObserver(() =>
+    post({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.body.getBoundingClientRect().height) } })
+  ).observe(document.body);
+
+  draw();
+  const host = await ask("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "aos-mac", version: "1" },
+    appCapabilities: {},
+  });
+  context(host.hostContext);
+  post({ method: "ui/notifications/initialized" });
+</script>
+</body>
+</html>

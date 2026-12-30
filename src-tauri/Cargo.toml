@@ -56,6 +56,12 @@ percent-encoding = "=2.3.2"
 # permissions.
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-plugin-updater = "=2.14.1"
+# An agent using this Mac (src/mac_access.rs): the official MCP SDK, as the
+# server agents call and as the client of cua-driver, and the HTTP server it
+# runs in.
+rmcp = { version = "=3.17.1", default-features = false, features = ["server", "client", "transport-child-process", "transport-streamable-http-server"] }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "=1.54.1", features = ["process"] }
 
 # The pieces of UIKit and AuthenticationServices the shell touches itself
 # (src/ios.rs).
@@ -69,6 +75,9 @@ block2 = "=0.6.2"
 # `test`: the mock runtime `shell.rs`'s tests drive the http plugin's scope
 # with, to show a revoke ends a grant. Adds no dependency.
 tauri = { version = "=2.12.7", features = ["dynamic-acl", "macos-proxy", "test"] }
+
+# `test-util`: the 15 minutes of a grant pass at once in its tests.
+tokio = { version = "=1.54.1", features = ["test-util"] }
 
 [profile.release]
 # Smaller binaries; the app has no hot Rust path.

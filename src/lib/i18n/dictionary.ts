@@ -512,6 +512,23 @@ export type Dictionary = {
     }
     /** The names put above each turn when several are copied. */
     copiedTurns: { user: string; assistant: string }
+    /** Settings › General on a Mac: agents using this Mac. */
+    macAccess: {
+      heading: string
+      allow: string
+      /** What turning it on means. */
+      footnote: string
+      connect: string
+      connectHint: string
+      terminal: string
+      terminalHint: string
+      copy: string
+      copied: string
+      noDriver: string
+      getDriver: string
+      noTailscale: string
+      failed: string
+    }
     settings: {
       /** The settings window: its title, and what it says with no address stored. */
       title: string

@@ -190,3 +190,47 @@ it("sends a Mac whose notifications the OS blocked to System Settings, and chang
   )
   expect(shell.openedUrls).toEqual([NOTIFICATION_SETTINGS_URLS.macos])
 })
+
+it("lets agents ask to use this Mac, and gives one what it needs", async () => {
+  const user = userEvent.setup()
+  const { shell } = settingsWindow()
+  const words = en.nativeApp.macAccess
+  const allow = await screen.findByRole("switch", { name: words.allow })
+  await waitFor(() => expect(allow).toBeEnabled())
+  expect(allow).not.toBeChecked()
+  expect(screen.queryByText(words.connect)).toBeNull()
+
+  await user.click(allow)
+  await user.click(
+    await screen.findByRole("button", { description: words.connect })
+  )
+  expect(JSON.parse(await navigator.clipboard.readText())).toEqual({
+    mcpServers: {
+      mac: {
+        type: "http",
+        url: "http://100.64.0.7:4180/mcp",
+        headers: { Authorization: "Bearer test-key" },
+      },
+    },
+  })
+
+  await user.click(allow)
+  await waitFor(() => expect(screen.queryByText(words.connect)).toBeNull())
+  expect(
+    shell.calls
+      .filter(({ command }) => command === SHELL_COMMANDS.macAccessSet)
+      .map(({ args }) => args)
+  ).toEqual([{ enabled: true }, { enabled: false }])
+})
+
+it("says what is missing before an agent can use this Mac", async () => {
+  settingsWindow({
+    shell: fakeShell({
+      macAccess: { enabled: true, driver: false, url: null },
+    }),
+  })
+  const words = en.nativeApp.macAccess
+  expect(await screen.findByText(words.noDriver)).toBeVisible()
+  expect(screen.getByText(words.noTailscale)).toBeVisible()
+  expect(screen.queryByText(words.connect)).toBeNull()
+})

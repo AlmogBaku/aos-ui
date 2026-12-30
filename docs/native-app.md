@@ -413,7 +413,7 @@ for an address. On the Mac it forgets and restarts, as from Settings.
 ## Settings
 
 On macOS, **Settings…** opens a window with four toolbar tabs: **General**
-(appearance, language, **Updates**, and the app's version), **Server** (the
+(appearance, language, **Updates**, **Agents on this Mac**, and the app's version), **Server** (the
 deployment, how the app reaches it, **Device name on Tailscale**,
 **Change address**, **Sign out of Tailscale**), **Agents** (which Agents show in the workspace and which may
 notify), and **Notifications** (this Mac's switch, what AOS notifies about,
@@ -433,6 +433,36 @@ On iOS, Settings is a destination of the navigator with the
 same Server and Notifications rows, an Agents row that opens Manage Agents,
 and appearance and language; there is no Updates, since the App Store updates
 the app.
+
+## Agents on this Mac
+
+An agent can use the apps on this Mac, once you allow it. The app serves
+[cua-driver](https://github.com/trycua/cua)'s own tools over MCP and puts your
+permission in front of them (`src-tauri/src/mac_access.rs`).
+
+1. Install cua-driver and give it its two macOS permissions:
+   `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"`, then
+   `cua-driver permissions grant`.
+2. In Settings, **General**, turn on **Let agents ask to use this Mac**. The
+   Mac needs its own Tailscale app; the built-in node does not serve this.
+3. Copy **Connection for an agent** and add it to the agent's MCP servers. Give
+   the server a tool timeout of at least 120 seconds: a call waits up to 100
+   for your answer.
+
+Then ask the agent to use your Mac.
+
+- **Permission.** The first call opens a dialog on the Mac. `<app> mac allow`
+  in a terminal on the Mac answers it too, or opens access before the agent
+  asks; `deny`, `stop` and `status` are the other words. One yes lasts 15
+  minutes for every agent that has the connection, and cannot be made longer
+  while it runs.
+- **Watching.** The agent's `show_screen` opens a view in the chat with a live
+  picture of the window it works in, covered or not, and **Stop**. The view
+  only shows; to take over, stop the agent and use the app.
+- **Off.** The switch ends a running permission and throws the key away.
+- **Limits.** While it is allowed, the agent can use any app, with your logins.
+  It is told to ask before it sends, buys or deletes, but nothing enforces
+  that. AOS must be open and the Mac awake and unlocked.
 
 ## MCP App views in the app
 
@@ -561,6 +591,8 @@ or, once automatic updates have installed it, **Restart now**.
 
 ## Known gaps
 
+- An agent using this Mac has run with cua-driver on Linux only, not yet on a
+  Mac. Its dialog is English only.
 - No APNs notification has yet reached a device, so registration, the
   localized text and a tap from a closed app are unverified there. The macOS
   build with push and its provisioning profile has not been made.

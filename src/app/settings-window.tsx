@@ -44,6 +44,7 @@ import {
 } from "./app-notification-settings"
 import { AppUpdateSettings } from "./app-update"
 import { GatewayTailnetRow } from "./gateway-tailnet-row"
+import { MacAccessSettings } from "./mac-access-settings"
 import { ServerAddressSettings } from "./server-address-settings"
 
 const TABS = [
@@ -65,7 +66,7 @@ const TAB_ICONS = {
  * The app's settings window on macOS (menu bar, Settings…), laid out as a
  * Mac settings window is: toolbar tabs over grouped rows, the name at the
  * start and its control at the end. **General**: appearance, language, the
- * app's updates and its version. **Server**: the deployment, how the app
+ * app's updates, agents using this Mac, and its version. **Server**: the deployment, how the app
  * reaches it, and the ways to leave it. **Agents**: the Agent list, through
  * this window's own connection to the gateway, opened the first time the tab
  * is shown. **Notifications**: this Mac's switch and what AOS notifies about.
@@ -240,6 +241,20 @@ export function SettingsWindow({
                     updates={host.updates}
                     dictionary={dictionary}
                     rowClassName={rowClass}
+                  />
+                </Group>
+              ) : null}
+              {host?.macAccess ? (
+                <Group
+                  heading={dictionary.nativeApp.macAccess.heading}
+                  footnote={dictionary.nativeApp.macAccess.footnote}
+                >
+                  <MacAccessSettings
+                    access={host.macAccess}
+                    openExternal={host.openExternal}
+                    dictionary={dictionary}
+                    rowClassName={rowClass}
+                    switchClassName={switchClass}
                   />
                 </Group>
               ) : null}

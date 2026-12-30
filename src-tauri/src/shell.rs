@@ -495,7 +495,7 @@ fn requested_node_name(name: Option<&str>) -> Result<Option<String>, String> {
 
 /// Writes `body` to `path` through a temporary file, readable by this user
 /// only (0600).
-fn write_private(path: &std::path::Path, body: &str) -> Result<(), String> {
+pub(crate) fn write_private(path: &std::path::Path, body: &str) -> Result<(), String> {
     use std::{io::Write, os::unix::fs::OpenOptionsExt, os::unix::fs::PermissionsExt};
     let temporary = path.with_extension("json.tmp");
     let mut file = std::fs::OpenOptions::new()

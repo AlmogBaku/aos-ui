@@ -43,6 +43,8 @@ fn main() {
             "update_check",
             "update_install",
             "update_set_automatic",
+            "mac_access_status",
+            "mac_access_set",
             "tailscale_start",
             "tailscale_status",
             "tailscale_device_servers",

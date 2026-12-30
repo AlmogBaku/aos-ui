@@ -18,6 +18,7 @@ import {
   type ForgetResult,
   type ShellStatus,
   type ShellUpdateStatus,
+  type ShellMacAccess,
   type ShellUpdateEvent,
   type SettingsTab,
   type TailscaleNodeName,
@@ -105,6 +106,8 @@ export type AppHost = {
    * Store updates apps.
    */
   readonly updates: AppUpdates | undefined
+  /** Agents using this Mac, on macOS only; the settings window only. */
+  readonly macAccess: AppMacAccess | undefined
   /** The settings window, on macOS only; undefined on iOS. */
   readonly settingsWindow: AppSettingsWindow | undefined
   /**
@@ -217,6 +220,12 @@ export type AppUpdates = {
   install(onEvent: (event: ShellUpdateEvent) => void): Promise<void>
   /** Turns automatic updates on or off; the settings window only. */
   setAutomatic(automatic: boolean): Promise<ShellUpdateStatus>
+}
+
+export type AppMacAccess = {
+  status(): Promise<ShellMacAccess>
+  /** Turns it on or off; off ends a running permission. */
+  set(enabled: boolean): Promise<ShellMacAccess>
 }
 
 /** The macOS settings window, which iOS does not have. */
@@ -436,6 +445,17 @@ export function createAppHost(
                 SHELL_COMMANDS.updateSetAutomatic,
                 { automatic }
               ),
+          }
+        : undefined,
+    macAccess:
+      status.os === "macos"
+        ? {
+            status: () =>
+              bridge.invoke<ShellMacAccess>(SHELL_COMMANDS.macAccessStatus),
+            set: (enabled) =>
+              bridge.invoke<ShellMacAccess>(SHELL_COMMANDS.macAccessSet, {
+                enabled,
+              }),
           }
         : undefined,
     settingsWindow:

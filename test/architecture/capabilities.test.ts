@@ -69,6 +69,8 @@ const GRANTED: Record<string, { windows: string[]; permissions: unknown[] }> = {
       "allow-update-check",
       "allow-update-install",
       "allow-update-set-automatic",
+      "allow-mac-access-status",
+      "allow-mac-access-set",
       "allow-settings-close",
       "core:event:allow-emit-to",
       "core:event:allow-listen",

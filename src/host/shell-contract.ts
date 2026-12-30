@@ -257,6 +257,23 @@ export type ShellUpdateEvent =
   | { kind: "progress"; chunkLength: number }
   | { kind: "finished" }
 
+/**
+ * `mac_access_status()` and `mac_access_set({ enabled })` on macOS: whether
+ * agents may ask to use this Mac, and what one needs to reach it. `url` is
+ * null while it is off or this Mac is not on Tailscale. Turning it off throws
+ * the key away. No command allows a request: only the shell's own dialog and a
+ * terminal on this Mac do.
+ */
+export type ShellMacAccess = {
+  enabled: boolean
+  url: string | null
+  key: string
+  /** Whether cua-driver, which works in the apps, is installed. */
+  driver: boolean
+  /** The command that answers a request from a terminal. */
+  terminal: string
+}
+
 /** Command names, as registered in the shell's app manifest. */
 export const SHELL_COMMANDS = {
   status: "shell_status",
@@ -285,6 +302,10 @@ export const SHELL_COMMANDS = {
   updateInstall: "update_install",
   /** `update_set_automatic({ automatic })`, macOS settings window only. */
   updateSetAutomatic: "update_set_automatic",
+  /** `mac_access_status()`, macOS settings window only. */
+  macAccessStatus: "mac_access_status",
+  /** `mac_access_set({ enabled })`, macOS settings window only. */
+  macAccessSet: "mac_access_set",
   /** `tailscale_start()`: starts the built-in node; answers its status. */
   tailscaleStart: "tailscale_start",
   /** `tailscale_status()`: the built-in node's state and its tailnet's servers. */

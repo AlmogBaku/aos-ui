@@ -541,6 +541,22 @@ export const he = {
       useOther: "שימוש בשרת אחר",
     },
     copiedTurns: { user: "אני", assistant: "סוכן" },
+    macAccess: {
+      heading: "סוכנים ב-Mac הזה",
+      allow: "לאפשר לסוכנים לבקש להשתמש ב-Mac הזה",
+      footnote:
+        "סוכן יכול להשתמש באפליקציות שלך רק אחרי אישור שלך, ל-15 דקות בכל פעם. AOS צריך להיות פתוח. כיבוי מנתק את כל הסוכנים.",
+      connect: "פרטי חיבור לסוכן",
+      connectHint: "כולל מפתח. יש לתת אותו רק לסוכן שסומכים עליו.",
+      terminal: "אישור מהטרמינל",
+      terminalHint: "למקרה שאינך ליד ה-Mac הזה.",
+      copy: "העתקה",
+      copied: "הועתק",
+      noDriver: "צריך להתקין את cua-driver, שפועל באפליקציות שלך עבור הסוכן.",
+      getDriver: "להורדת cua-driver",
+      noTailscale: "צריך לחבר את ה-Mac הזה ל-Tailscale כדי שסוכנים יגיעו אליו.",
+      failed: "AOS לא הצליח לשנות את זה. אפשר לנסות שוב.",
+    },
     settings: {
       title: "הגדרות",
       language: "שפה",
