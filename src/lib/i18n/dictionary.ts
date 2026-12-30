@@ -518,8 +518,27 @@ export type Dictionary = {
       allow: string
       /** What turning it on means. */
       footnote: string
-      connect: string
-      connectHint: string
+      agents: {
+        /** The row that connects another agent. */
+        add: string
+        addHint: string
+        choose: string
+        connect: string
+        cancel: string
+        /** Sends an agent that has not connected the same message again. */
+        fix: string
+        disconnect: string
+        /** Asked in the agent's row before Disconnect. */
+        disconnectConfirm: string
+        connecting: string
+        /** `{machine}`, and in `used` also `{time}`. */
+        using: string
+        used: string
+        unused: string
+        /** It has its key and never reached this Mac with it. */
+        disconnected: string
+        failed: string
+      }
       terminal: string
       terminalHint: string
       copy: string

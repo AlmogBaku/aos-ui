@@ -11,7 +11,7 @@
 //! shows the window the agent works in, also when other windows cover it. The
 //! view reads it with `screen_frame` and stops the agent with `screen_stop`.
 //!
-//! No Tauri here: `mac_access_app.rs` gives it an address, a key and a dialog.
+//! No Tauri here: `mac_access_app.rs` gives it a dialog, `mac_agents.rs` its callers.
 
 use std::{
     borrow::Cow,
@@ -26,13 +26,6 @@ use std::{
     time::Duration,
 };
 
-use axum::{
-    extract::Request,
-    http::{header::AUTHORIZATION, StatusCode},
-    middleware::{self, Next},
-    response::{IntoResponse, Response},
-    Router,
-};
 use rmcp::{
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ListResourcesResult,
@@ -40,23 +33,19 @@ use rmcp::{
         ReadResourceResult, ServerCapabilities, ServerConfig, Tool,
     },
     service::{RequestContext, RunningService},
-    transport::{
-        streamable_http_server::{
-            session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
-        },
-        TokioChildProcess,
-    },
+    transport::TokioChildProcess,
     ErrorData, RoleClient, RoleServer, ServerHandler, ServiceExt,
 };
 use serde_json::{json, Value};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::{TcpListener, UnixListener},
     process::Command,
     sync::{watch, Mutex as AsyncMutex},
     time::Instant,
 };
 
+use crate::mac_agents::now;
+
+const NO_KEY: &str = "This call came without your key for this Mac. Send it as Authorization: Bearer <key>, or ask the person to press Fix beside your name in AOS Settings.";
 /// The idle timeout: how long access lasts after the agent's last call.
 pub const IDLE: Duration = Duration::from_secs(15 * 60);
 /// The longest access can last after one yes, in hours: what Settings offers.
@@ -74,7 +63,7 @@ const VIEW_URI: &str = "ui://aos-mac/screen.html";
 const VIEW: &str = include_str!("mac_access.html");
 
 const UNREADY: &str =
-    "macOS does not let AOS use this Mac's apps yet. Ask the person to open AOS on their Mac, then Settings, General, and allow what \"Agents on this Mac\" asks for. Wait for them before you try again.";
+    "macOS does not let AOS use this Mac's apps yet. Ask the person to open AOS on their Mac, then Settings, Computer use, and allow what it asks for. Wait for them before you try again.";
 const DENIED: &str = "The person said no. Do not try again unless they ask you to.";
 const NO_ANSWER: &str =
     "The person did not answer. Tell them in the chat that you need their Mac, and wait for them.";
@@ -121,11 +110,17 @@ struct Drivers {
     view: AsyncMutex<Option<Arc<Client>>>,
 }
 
+/// One agent's use of this Mac.
 pub struct MacAccess {
+    /// The agent's name.
+    name: String,
+    /// When it last used the Mac, in Unix seconds, or 0.
+    used: AtomicU64,
     phase: watch::Sender<Phase>,
     target: Mutex<Target>,
     /// The newest view; an older one in the chat stops asking for pictures.
-    shown: Mutex<u64>,
+    /// The secret of the newest view, which gets pictures and Stop with it.
+    shown: Mutex<Option<String>>,
     drivers: Drivers,
     find_driver: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
     /// Whether macOS lets AOS, and so the driver, work in other apps.
@@ -147,20 +142,31 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl MacAccess {
     pub fn new(
+        name: &str,
         find_driver: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
         ready: Ask,
         ask: AskFor,
     ) -> Arc<Self> {
         Arc::new(Self {
+            name: name.into(),
+            used: AtomicU64::new(0),
             phase: watch::Sender::new(Phase::Closed),
             hours: AtomicU64::new(LIMIT),
             target: Mutex::default(),
-            shown: Mutex::new(0),
+            shown: Mutex::default(),
             drivers: Drivers::default(),
             find_driver: Box::new(find_driver),
             ready,
             ask,
         })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn used(&self) -> u64 {
+        self.used.load(Ordering::Relaxed)
     }
 
     /// What is left of the grant, or `None` without one.
@@ -172,7 +178,7 @@ impl MacAccess {
         .filter(|left| !left.is_zero())
     }
 
-    fn is_asking(&self) -> bool {
+    pub fn is_asking(&self) -> bool {
         *self.phase.borrow() == Phase::Asking
     }
 
@@ -264,6 +270,12 @@ impl MacAccess {
 
     /// Waits until the person allows it, asking them if nobody has.
     async fn permitted(self: &Arc<Self>) -> Result<(), &'static str> {
+        self.granted().await?;
+        self.used.store(now(), Ordering::Relaxed);
+        Ok(())
+    }
+
+    async fn granted(self: &Arc<Self>) -> Result<(), &'static str> {
         if self.renew() {
             return Ok(());
         }
@@ -367,7 +379,7 @@ impl MacAccess {
                 .map_err(|e| format!("cua-driver: {e}"))
         };
         let result = tokio::select! {
-            result = work => result?,
+            result = work => looked_again(result?),
             _ = phase.wait_for(|phase| !matches!(phase, Phase::Open { .. })) => return Err(ENDED.into()),
         };
         // A long batch counts from its end.
@@ -418,9 +430,16 @@ impl MacAccess {
         }))
     }
 
-    async fn frame(&self, shown: Option<u64>) -> Value {
-        if shown != Some(*lock(&self.shown)) {
-            return json!({ "state": "elsewhere" });
+    /// Whether `view` is the secret of this agent's newest view.
+    pub fn shows(&self, view: &str) -> bool {
+        lock(&self.shown).as_deref() == Some(view)
+    }
+
+    /// What the view asked for. Its secret is what admits it.
+    async fn view(&self, tool: &str) -> Value {
+        if tool == "screen_stop" {
+            self.stop().await;
+            return json!({ "state": "ended" });
         }
         let Some(left) = self.left() else {
             return json!({ "state": "ended" });
@@ -431,38 +450,37 @@ impl MacAccess {
         frame
     }
 
-    /// One line from `mac` in a terminal, and its answer.
-    async fn command_line(self: &Arc<Self>, line: &str) -> String {
-        match line.trim() {
+    /// `allow` or `deny` from a terminal, and its answer.
+    pub async fn command_line(self: &Arc<Self>, word: &str) -> String {
+        let name = &self.name;
+        match word {
             "allow" if !(self.ready)().await => {
-                "macOS does not let AOS use this Mac's apps yet. Open AOS, Settings, General."
+                "macOS does not let AOS use this Mac's apps yet. Open AOS, Settings, Computer use."
                     .into()
             }
             "allow" => {
                 self.allow();
                 format!(
-                    "Allowed for {} at most. Ends after 15 minutes without use, or with: mac stop",
+                    "Allowed {name} for {} at most. Ends after 15 minutes without use, or with: mac stop",
                     match self.hours() {
                         1 => "1 hour".into(),
                         hours => format!("{hours} hours"),
                     }
                 )
             }
-            "deny" if self.deny() => "Denied.".into(),
-            "deny" => "No agent is asking.".into(),
-            "stop" => {
-                self.stop().await;
-                "Stopped. No agent can use this Mac.".into()
-            }
-            "status" if self.left().is_some() => {
-                format!("An agent can use this Mac, {}.", self.time_left())
-            }
-            "status" if self.is_asking() => {
-                "An agent asks to use this Mac. Answer with: mac allow, or mac deny".into()
-            }
-            "status" => "No agent can use this Mac.".into(),
-            _ => USAGE.into(),
+            _ if self.deny() => format!("Denied {name}."),
+            _ => format!("{name} is not asking."),
         }
+    }
+
+    /// What `mac status` says of this agent, if there is anything to say.
+    pub fn status(&self) -> Option<String> {
+        let name = &self.name;
+        if self.left().is_some() {
+            return Some(format!("{name} can use this Mac, {}.", self.time_left()));
+        }
+        self.is_asking()
+            .then(|| format!("{name} asks to use this Mac. Answer with: mac allow, or mac deny"))
     }
 
     fn time_left(&self) -> String {
@@ -471,7 +489,7 @@ impl MacAccess {
     }
 }
 
-pub const USAGE: &str = "Usage: mac allow | deny | stop | status";
+pub const USAGE: &str = "Usage: mac allow [agent] | deny [agent] | stop | status";
 
 fn command(driver: &Path) -> Command {
     let mut command = Command::new(driver);
@@ -506,9 +524,18 @@ fn window_of(result: &CallToolResult) -> Option<u64> {
     serde_json::to_value(result).ok()?["_meta"]["ai.cua/live"]["window"].as_u64()
 }
 
+pub fn secret() -> Result<String, String> {
+    use std::io::Read;
+    let mut bytes = [0u8; 32];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut random| random.read_exact(&mut bytes))
+        .map_err(|e| format!("no random key: {e}"))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 fn own_tools() -> Vec<Tool> {
     let ui = |visible: &str| json!({ "ui": { "resourceUri": VIEW_URI, "visibility": [visible] } });
-    let shown = json!({ "type": "object", "properties": { "shown": { "type": "integer" } }, "required": ["shown"] });
+    let shown = json!({ "type": "object", "properties": { "shown": { "type": "string" } }, "required": ["shown"] });
     let nothing = json!({ "type": "object", "properties": {} });
     serde_json::from_value(json!([
         {
@@ -517,9 +544,30 @@ fn own_tools() -> Vec<Tool> {
             "inputSchema": nothing, "_meta": ui("model"),
         },
         { "name": "screen_frame", "description": "The view's next picture.", "inputSchema": shown, "_meta": ui("app") },
-        { "name": "screen_stop", "description": "The person's Stop button.", "inputSchema": nothing, "_meta": ui("app") },
+        { "name": "screen_stop", "description": "The person's Stop button.", "inputSchema": shown, "_meta": ui("app") },
     ]))
     .expect("the view's tools")
+}
+
+/// The driver stops a batch when the window changed under it, and waits for one
+/// that still changes. Both are ordinary steps the agent looks again after, so
+/// neither is a failure in the chat; the driver's words reach the agent as they
+/// are.
+fn looked_again(mut result: CallToolResult) -> CallToolResult {
+    let text: String = result
+        .content
+        .iter()
+        .filter_map(|content| content.as_text())
+        .map(|content| content.text.as_str())
+        .collect();
+    // After this come the window's own words, which could say anything.
+    let text = text.split("Current view ").next().unwrap_or_default();
+    let changed = text.contains("Stopped before action ")
+        && text.contains(" changed or is no longer visible");
+    if changed || text.contains("Windows are still changing. Observe again") {
+        result.is_error = Some(false);
+    }
+    result
 }
 
 fn answer(value: Value) -> CallToolResult {
@@ -535,34 +583,23 @@ fn data(value: Value) -> CallToolResult {
 }
 
 #[derive(Clone)]
-struct Server(Arc<MacAccess>);
+pub struct Server(pub Arc<MacAccess>);
 
 impl Server {
-    async fn call(&self, request: CallToolRequestParams) -> CallToolResult {
+    pub async fn call(&self, request: CallToolRequestParams) -> CallToolResult {
         let access = &self.0;
-        match request.name.as_ref() {
-            "screen_frame" => {
-                let shown = request
-                    .arguments
-                    .as_ref()
-                    .and_then(|a| a.get("shown")?.as_u64());
-                return data(access.frame(shown).await);
-            }
-            "screen_stop" => {
-                access.stop().await;
-                return data(json!({ "state": "ended" }));
-            }
-            _ => {}
+        if let Some(view) = view_of(&request) {
+            return shown_to(access.shows(view).then_some(access), &request.name).await;
         }
         if let Err(reason) = access.permitted().await {
             return refusal(reason);
         }
         if request.name == "show_screen" {
-            let shown = {
-                let mut shown = lock(&access.shown);
-                *shown += 1;
-                *shown
+            let shown = match secret() {
+                Ok(shown) => shown,
+                Err(reason) => return refusal(&reason),
             };
+            *lock(&access.shown) = Some(shown.clone());
             return answer(json!({
                 "content": [{ "type": "text", "text": "The person can watch your window in the chat." }],
                 "structuredContent": { "shown": shown },
@@ -620,10 +657,7 @@ impl ServerHandler for Server {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
-        Ok(serde_json::from_value(json!({ "resources": [
-            { "uri": VIEW_URI, "name": "screen", "mimeType": "text/html;profile=mcp-app" }
-        ] }))
-        .expect("the view's resource"))
+        Ok(view_listed())
     }
 
     async fn read_resource(
@@ -631,71 +665,100 @@ impl ServerHandler for Server {
         request: ReadResourceRequestParams,
         _: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
-        if request.uri != VIEW_URI {
-            return Err(ErrorData::resource_not_found("no such resource", None));
-        }
-        let view: ReadResourceResult = serde_json::from_value(json!({ "contents": [
-            { "uri": VIEW_URI, "mimeType": "text/html;profile=mcp-app", "text": VIEW }
-        ] }))
-        .expect("the view");
-        Ok(view.into())
+        view_page(&request.uri)
     }
 }
 
-/// Serves the tools at `/mcp` to whoever has the key. Dropping it closes the
-/// open connections too.
-pub async fn serve(
-    access: Arc<MacAccess>,
-    listener: TcpListener,
-    key: String,
-) -> std::io::Result<()> {
-    // The key is what admits a caller, so the Host header decides nothing.
-    let config = StreamableHttpServerConfig::default().disable_allowed_hosts();
-    let sessions = Arc::new(LocalSessionManager::default());
-    let mcp = StreamableHttpService::new(move || Ok(Server(access.clone())), sessions, config);
-    let expected = Arc::new(format!("Bearer {key}"));
-    let app = Router::new()
-        .nest_service("/mcp", mcp)
-        .layer(middleware::from_fn(move |request: Request, next: Next| {
-            let expected = expected.clone();
-            async move { admit(&expected, request, next).await }
-        }));
-    axum::serve(listener, app).await
+/// Finds the agent whose newest view has this secret.
+pub type FindView = Arc<dyn Fn(&str) -> Option<Arc<MacAccess>> + Send + Sync>;
+
+/// What a caller without a key gets: the view. A chat's own server fetches a
+/// view and relays its calls, and has no agent's key. The page and the list
+/// say nothing about the Mac; pictures and Stop take the secret that
+/// `show_screen` gave the agent's chat.
+#[derive(Clone)]
+pub struct ViewServer(pub FindView);
+
+impl ServerHandler for ViewServer {
+    fn get_info(&self) -> ServerConfig {
+        let capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .build();
+        ServerConfig::new(capabilities)
+    }
+
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult::with_all_items(own_tools()))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let Some(view) = view_of(&request) else {
+            return Ok(refusal(NO_KEY).into());
+        };
+        Ok(shown_to((self.0)(view).as_ref(), &request.name)
+            .await
+            .into())
+    }
+
+    async fn list_resources(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(view_listed())
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        view_page(&request.uri)
+    }
 }
 
-async fn admit(expected: &str, request: Request, next: Next) -> Response {
-    let given = request
-        .headers()
-        .get(AUTHORIZATION)
-        .map(|value| value.as_bytes())
-        .unwrap_or_default();
-    // Every byte is compared, so the time tells nothing about the key.
-    let differs = given.len() != expected.len()
-        || given
-            .iter()
-            .zip(expected.as_bytes())
-            .fold(0, |seen, (a, b)| seen | (a ^ b))
-            != 0;
-    if differs {
-        return StatusCode::UNAUTHORIZED.into_response();
+/// The view's secret, when a view is what calls.
+fn view_of(request: &CallToolRequestParams) -> Option<&str> {
+    if !matches!(request.name.as_ref(), "screen_frame" | "screen_stop") {
+        return None;
     }
-    next.run(request).await
+    let given = request.arguments.as_ref().and_then(|a| a.get("shown"));
+    Some(given.and_then(Value::as_str).unwrap_or_default())
 }
 
-/// Answers `mac …` from a terminal on this Mac. Only this user can open the
-/// socket: its folder and the socket are theirs alone.
-pub async fn serve_terminal(access: Arc<MacAccess>, socket: UnixListener) {
-    while let Ok((stream, _)) = socket.accept().await {
-        let access = access.clone();
-        tokio::spawn(async move {
-            let (read, mut write) = stream.into_split();
-            let mut line = String::new();
-            if BufReader::new(read).read_line(&mut line).await.is_ok() {
-                let answer = access.command_line(&line).await;
-                let _ = write.write_all(answer.as_bytes()).await;
-            }
-        });
+async fn shown_to(access: Option<&Arc<MacAccess>>, tool: &str) -> CallToolResult {
+    data(match access {
+        Some(access) => access.view(tool).await,
+        None => json!({ "state": "elsewhere" }),
+    })
+}
+
+fn view_listed() -> ListResourcesResult {
+    serde_json::from_value(json!({ "resources": [
+        { "uri": VIEW_URI, "name": "screen", "mimeType": "text/html;profile=mcp-app" }
+    ] }))
+    .expect("the view's resource")
+}
+
+fn view_page(uri: &str) -> Result<ReadResourceResponse, ErrorData> {
+    if uri != VIEW_URI {
+        return Err(ErrorData::resource_not_found("no such resource", None));
     }
+    let view: ReadResourceResult = serde_json::from_value(json!({ "contents": [
+        { "uri": VIEW_URI, "mimeType": "text/html;profile=mcp-app", "text": VIEW,
+          "_meta": { "ui": { "prefersBorder": true } } }
+    ] }))
+    .expect("the view");
+    Ok(view.into())
 }
 
 #[cfg(test)]

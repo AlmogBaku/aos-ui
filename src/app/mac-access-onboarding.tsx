@@ -11,7 +11,7 @@ import type { StagePicture } from "./onboarding-stage"
 
 /**
  * Onboarding's last step on a Mac, once a server is connected: whether agents
- * may ask to use this Mac. It can be passed over, and Settings › General holds
+ * may ask to use this Mac. It can be passed over, and Settings › Computer use holds
  * the same choice afterwards, with what connects an agent. A Mac that is set
  * up already goes straight on.
  */

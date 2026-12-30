@@ -31,6 +31,8 @@ mod mac_access;
 #[cfg(target_os = "macos")]
 mod mac_access_app;
 #[cfg(target_os = "macos")]
+mod mac_agents;
+#[cfg(target_os = "macos")]
 mod mac_guide;
 #[cfg(target_os = "macos")]
 mod mac_helper;
@@ -170,6 +172,10 @@ pub fn run() {
             mac_access_app::mac_access_set_hours,
             #[cfg(target_os = "macos")]
             mac_access_app::mac_access_permit,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_invite,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_disconnect,
             shell::tailscale_start,
             shell::tailscale_status,
             shell::tailscale_device_servers,

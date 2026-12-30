@@ -135,10 +135,10 @@ async fn done(mut command: Command) -> Result<(), String> {
     }
 }
 
-/// Asks the person whether an agent may use this Mac. Dropping it takes the
+/// Asks the person whether the agent of this name may use this Mac. Dropping it takes the
 /// dialog away.
-pub async fn ask(hours: u64) -> bool {
-    helper(&["ask", &hours.to_string()])
+pub async fn ask(agent: String, hours: u64) -> bool {
+    helper(&["ask", &hours.to_string(), &agent])
         .status()
         .await
         .is_ok_and(|status| status.success())
@@ -172,7 +172,7 @@ pub fn run(identifier: &str, words: &[String]) -> i32 {
         }
         ["guide", "control"] => mac_guide::run(MacPermission::Control),
         ["guide", "screen"] => mac_guide::run(MacPermission::Screen),
-        ["ask", hours] => i32::from(!alert(hours)),
+        ["ask", hours, agent] => i32::from(!alert(hours, agent)),
         _ => 2,
     }
 }
@@ -224,7 +224,7 @@ fn prompt_for_accessibility() {
 
 /// The question, in the system's own alert. Return answers nothing, since the
 /// person may be typing in another app when it appears; Esc answers no.
-fn alert(hours: &str) -> bool {
+fn alert(hours: &str, agent: &str) -> bool {
     let Some(main) = MainThreadMarker::new() else {
         return false;
     };
@@ -239,7 +239,8 @@ fn alert(hours: &str) -> bool {
     // No second AOS in the Dock.
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     let alert = NSAlert::new(main);
-    alert.setMessageText(&text("mac.title"));
+    let title = text("mac.title").to_string().replace("{agent}", agent);
+    alert.setMessageText(&NSString::from_str(&title));
     let time = text(&format!("mac.hours.{hours}")).to_string();
     let body = text("mac.body").to_string().replace("{time}", &time);
     alert.setInformativeText(&NSString::from_str(&body));

@@ -168,6 +168,11 @@ do not become a second decorative typographic layer.
 Do not use uppercase label noise, artificial display type, or undersized text
 to make the workspace feel denser.
 
+**The macOS settings window** uses the Mac's own sizes instead of this scale,
+in the system font: 13px (`0.8125rem`) text and 11px (`0.6875rem`) hints and tab
+names. Its title, tabs, and page are one `canvas` surface with no title bar of
+its own, and a group that only repeats its tab's name shows no heading.
+
 Use the shared type scale before introducing one-off sizes. A containing title
 must never appear subordinate to the items it introduces. Depart from the
 shared scale only when a specific visual or accessibility constraint requires

@@ -10,6 +10,7 @@ import {
   asConnectError,
   currentHost,
   onLocaleAnnounced,
+  applyAppTheme,
   onThemeAnnounced,
   startAppHost,
   type AppHost,
@@ -327,9 +328,13 @@ function ForgetFailedScreen({
  */
 export function AppLinks({ dictionary }: { dictionary: Dictionary }) {
   const navigate = useNavigate()
-  const { setTheme } = useTheme()
+  const { theme, setTheme } = useTheme()
   // The theme and language are chosen in the settings window, which is another web view.
   useEffect(() => onThemeAnnounced(setTheme), [setTheme])
+  useEffect(() => {
+    if (theme === "light" || theme === "dark" || theme === "system")
+      applyAppTheme(theme)
+  }, [theme])
   useEffect(() => onLocaleAnnounced(setPreferredLocale), [])
   const copiedTurns = dictionary.nativeApp.copiedTurns
   useEffect(() => labelCopiedTurns(document, () => copiedTurns), [copiedTurns])

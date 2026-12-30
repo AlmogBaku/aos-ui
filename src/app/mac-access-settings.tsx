@@ -1,53 +1,47 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  type ComponentType,
-  type ReactNode,
-} from "react"
+import { useEffect, useId, type ComponentType, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
   MAC_ACCESS_HOURS,
   type AppMacAccess,
   type MacAccessHours,
-  type ShellMacAccess,
 } from "@/host"
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 
+import type { Locale } from "@/lib/i18n/config"
+import type { WorkspaceAdapter } from "@/runtime-adapters/contracts"
+
+import type { SettingsGroup } from "./app-notification-settings"
+import { MacAgents } from "./mac-access-agents"
 import { MacPermissions, useMacAccess } from "./mac-access-permissions"
 
-/** What an agent's MCP settings take, in the form most of them share. */
-const connectionOf = ({ url, key }: ShellMacAccess) =>
-  JSON.stringify(
-    {
-      mcpServers: {
-        mac: {
-          type: "http",
-          url,
-          headers: { Authorization: `Bearer ${key}` },
-        },
-      },
-    },
-    null,
-    2
-  )
-
 /**
- * Settings › General on a Mac: the switch that lets agents ask to use it.
+ * Settings › Computer use: the switch that lets agents ask to use it.
  * While it is on, the two permissions macOS has to give AOS, each with its own
- * Allow, and once both are given, what connects an agent.
+ * Allow, and once both are given, the agents that connected.
  */
 export function MacAccessSettings({
   access,
+  workspace,
+  onNeedsWorkspace,
+  locale,
   dictionary,
+  group: Group,
   choiceRow: ChoiceRow,
   rowClassName,
   switchClassName,
 }: {
   access: AppMacAccess
+  /** Lists the agents to connect; undefined until it is asked for. */
+  workspace: WorkspaceAdapter | undefined
+  onNeedsWorkspace: () => void
+  locale: Locale
   dictionary: Dictionary
+  /** The settings window's group of rows. */
+  group: (
+    props: Partial<Parameters<SettingsGroup>[0]> & { label?: string }
+  ) => ReactNode
   /** The settings window's row with a list of choices. */
   choiceRow: ComponentType<{
     label: string
@@ -59,78 +53,86 @@ export function MacAccessSettings({
   switchClassName: string
 }) {
   const copy = dictionary.nativeApp.macAccess
-  const { status, permitted, busy, failed, change, setHours, permit } =
-    useMacAccess(access)
+  const {
+    status,
+    permitted,
+    busy,
+    failed,
+    change,
+    setHours,
+    permit,
+    refresh,
+    disconnect,
+  } = useMacAccess(access)
   const id = useId()
-  const switchRow = useRef<HTMLDivElement>(null)
-
-  // Turning it on adds rows below the window's edge.
-  const enabled = status?.enabled
-  const wasEnabled = useRef(enabled)
+  const agentsShown = status?.enabled === true && permitted
   useEffect(() => {
-    if (enabled && wasEnabled.current === false)
-      switchRow.current
-        ?.closest("section")
-        ?.scrollIntoView?.({ block: "nearest" })
-    wasEnabled.current = enabled
-  }, [enabled])
+    if (agentsShown) onNeedsWorkspace()
+  }, [agentsShown, onNeedsWorkspace])
 
   return (
     <>
-      <div ref={switchRow} className={rowClassName}>
-        <label htmlFor={id} className="font-medium">
-          {copy.allow}
-        </label>
-        <input
-          id={id}
-          type="checkbox"
-          role="switch"
-          checked={status?.enabled ?? false}
-          disabled={status === undefined || busy}
-          onChange={(event) => void change(event.target.checked)}
-          className={switchClassName}
-        />
-      </div>
-      {failed ? (
-        <p role="alert" className="px-3 py-2 text-destructive">
-          {copy.failed}
-        </p>
-      ) : null}
-      {status?.enabled ? (
-        <>
-          <MacPermissions
-            permissions={status.permissions}
-            permit={permit}
-            dictionary={dictionary}
-            rowClassName={rowClassName}
+      <Group label={copy.heading} footnote={copy.footnote}>
+        <div className={rowClassName}>
+          <label htmlFor={id}>{copy.allow}</label>
+          <input
+            id={id}
+            type="checkbox"
+            role="switch"
+            checked={status?.enabled ?? false}
+            disabled={status === undefined || busy}
+            onChange={(event) => void change(event.target.checked)}
+            className={switchClassName}
           />
-          {permitted ? (
-            <ChoiceRow
-              label={copy.limit}
-              value={String(status.hours)}
-              onChange={(value) =>
-                void setHours(Number(value) as MacAccessHours)
-              }
-            >
-              {MAC_ACCESS_HOURS.map((hours) => (
-                <option key={hours} value={hours}>
-                  {copy.hours[hours]}
-                </option>
-              ))}
-            </ChoiceRow>
-          ) : null}
-          {!permitted ? null : status.url === null ? (
-            <p className="px-3 py-2">{copy.noTailscale}</p>
-          ) : (
-            <CopyRow
-              label={copy.connect}
-              hint={copy.connectHint}
-              text={connectionOf(status)}
-              copy={copy}
-              className={rowClassName}
+        </div>
+        {failed ? (
+          <p role="alert" className="px-3 py-2 text-destructive">
+            {copy.failed}
+          </p>
+        ) : null}
+        {status?.enabled ? (
+          <>
+            <MacPermissions
+              permissions={status.permissions}
+              permit={permit}
+              dictionary={dictionary}
+              rowClassName={rowClassName}
             />
-          )}
-          {permitted ? (
+            {permitted ? (
+              <ChoiceRow
+                label={copy.limit}
+                value={String(status.hours)}
+                onChange={(value) =>
+                  void setHours(Number(value) as MacAccessHours)
+                }
+              >
+                {MAC_ACCESS_HOURS.map((hours) => (
+                  <option key={hours} value={hours}>
+                    {copy.hours[hours]}
+                  </option>
+                ))}
+              </ChoiceRow>
+            ) : null}
+          </>
+        ) : null}
+      </Group>
+      {agentsShown && status ? (
+        <>
+          <Group heading={dictionary.nativeApp.settings.agents}>
+            <MacAgents
+              agents={status.agents}
+              server={{ name: status.name, url: status.url }}
+              access={access}
+              workspace={workspace}
+              busy={busy}
+              onInvited={refresh}
+              disconnect={disconnect}
+              locale={locale}
+              dictionary={dictionary}
+              rowClassName={rowClassName}
+            />
+          </Group>
+          <Group label={copy.terminal}>
             <CopyRow
               label={copy.terminal}
               hint={copy.terminalHint}
@@ -138,7 +140,7 @@ export function MacAccessSettings({
               copy={copy}
               className={rowClassName}
             />
-          ) : null}
+          </Group>
         </>
       ) : null}
     </>
@@ -163,9 +165,7 @@ function CopyRow({
   return (
     <div className={className}>
       <div>
-        <p id={id} className="font-medium">
-          {label}
-        </p>
+        <p id={id}>{label}</p>
         <p className="text-[0.6875rem] text-muted-foreground">{hint}</p>
       </div>
       <Button

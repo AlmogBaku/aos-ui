@@ -21,6 +21,7 @@ import {
   type MacAccessHours,
   type MacPermission,
   type ShellMacAccess,
+  type ShellMacInvite,
   type ShellUpdateEvent,
   type SettingsTab,
   type TailscaleNodeName,
@@ -232,6 +233,13 @@ export type AppMacAccess = {
   permit(permission: MacPermission, settings: boolean): Promise<void>
   /** Sets how long one yes can last. */
   setHours(hours: MacAccessHours): Promise<ShellMacAccess>
+  /** What this agent connects with; brings the workspace window forward. */
+  invite(agent: { id: string; name: string }): Promise<ShellMacInvite>
+  /**
+   * Cancels an agent's key and ends what it is doing; with `chat` it brings
+   * the workspace window forward.
+   */
+  disconnect(id: string, chat: boolean): Promise<ShellMacAccess>
 }
 
 /** The macOS settings window, which iOS does not have. */
@@ -471,6 +479,16 @@ export function createAppHost(
                 permission,
                 settings,
               }),
+            invite: ({ id, name }) =>
+              bridge.invoke<ShellMacInvite>(SHELL_COMMANDS.macAccessInvite, {
+                id,
+                name,
+              }),
+            disconnect: (id, chat) =>
+              bridge.invoke<ShellMacAccess>(
+                SHELL_COMMANDS.macAccessDisconnect,
+                { id, chat }
+              ),
           }
         : undefined,
     settingsWindow:

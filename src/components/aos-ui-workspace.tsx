@@ -16,6 +16,7 @@ import {
   RotateCw,
 } from "lucide-react"
 import {
+  useEffect,
   createContext,
   memo,
   useCallback,
@@ -61,7 +62,7 @@ import { toLocalCommands } from "@/components/workspace/workspace-commands"
 import { useWorkspaceNavigation } from "@/components/workspace/use-workspace-navigation"
 import { useActivityCoordinator } from "@/components/workspace/use-activity-coordinator"
 import type { BrowserSettingsView } from "@/components/workspace/activity"
-import { currentHost } from "@/host"
+import { currentHost, onAgentChatAnnounced, type AgentChat } from "@/host"
 import { createAppNotificationPort } from "@/lib/notifications/app-port"
 import { createAppActivityPlatform } from "@/lib/notifications/browser-platform"
 import type { BrowserNotificationPort } from "@/lib/notifications/browser-port"
@@ -596,6 +597,7 @@ function WorkspaceContent({
     unarchiveSession,
     deleteSession,
     createSession,
+    startSession,
     forkSession,
     openAgentBuilder,
     discardDraft,
@@ -634,6 +636,18 @@ function WorkspaceContent({
   const reportActionError = useCallback(
     (reason: unknown) => setActionError(toError(reason)),
     [setActionError]
+  )
+  // In the app: a chat the settings window asks for, so an Agent sets itself up.
+  const settingsChat = useStableHandlers({
+    start: ({ agentId, text }: AgentChat) =>
+      void startSession(agentId, text).catch(reportActionError),
+  })
+  useEffect(
+    () =>
+      currentHost().kind === "app"
+        ? onAgentChatAnnounced(settingsChat.start)
+        : undefined,
+    [settingsChat]
   )
   // The tab's side questions, which `/btw` asks into and the tray shows.
   const [sideQuestionStore] = useState(() => new SideQuestionStore())

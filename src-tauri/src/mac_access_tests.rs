@@ -1,7 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use tokio::{io::AsyncReadExt, net::TcpStream};
-
 use super::*;
 
 /// What the person does with the dialog.
@@ -28,6 +26,7 @@ fn mac_that_is(ready: bool, person: Person) -> Mac {
     let (asked, reached) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let (count, looks) = (asked.clone(), reached.clone());
     let access = MacAccess::new(
+        "Research",
         move || {
             looks.fetch_add(1, SeqCst);
             None
@@ -52,6 +51,11 @@ fn mac_that_is(ready: bool, person: Person) -> Mac {
 }
 
 impl Mac {
+    /// The secret of its newest view.
+    fn view(&self) -> String {
+        lock(&self.access.shown).clone().unwrap_or_default()
+    }
+
     async fn call(&self, tool: &str) -> String {
         self.call_with(tool, json!({})).await.to_string()
     }
@@ -86,7 +90,7 @@ async fn calls_that_wait_together_share_one_question() {
 #[tokio::test(start_paused = true)]
 async fn the_person_is_not_asked_before_macos_allows_it() {
     let mac = mac_that_is(false, Person::Yes);
-    assert!(mac.call("computer").await.contains("Agents on this Mac"));
+    assert!(mac.call("computer").await.contains("Computer use"));
     mac.access.command_line("allow").await;
     assert_eq!(mac.access.left(), None);
     assert_eq!((mac.asked.load(SeqCst), mac.reached.load(SeqCst)), (0, 0));
@@ -120,13 +124,15 @@ async fn the_terminal_answers_a_waiting_question() {
 async fn access_lasts_while_the_agent_works_and_watching_does_not_renew_it() {
     let mac = mac(Person::Away);
     mac.access.allow();
+    mac.call("show_screen").await;
     for _ in 0..3 {
         tokio::time::sleep(IDLE - Duration::from_secs(1)).await;
         mac.call("computer").await;
         assert_eq!(mac.access.left(), Some(IDLE));
     }
     tokio::time::sleep(IDLE - Duration::from_secs(1)).await;
-    mac.call_with("screen_frame", json!({ "shown": 0 })).await;
+    let frame = mac.call_with("screen_frame", json!({ "shown": mac.view() }));
+    assert_eq!(frame.await["structuredContent"]["state"], "open");
     assert_eq!(mac.access.left(), Some(Duration::from_secs(1)));
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(mac.access.left(), None);
@@ -191,58 +197,18 @@ async fn an_earlier_grant_does_not_end_a_later_one() {
 #[tokio::test(start_paused = true)]
 async fn only_the_newest_view_gets_pictures_and_none_after_stop() {
     let mac = mac(Person::Yes);
-    for _ in 0..2 {
-        mac.call("show_screen").await;
-    }
+    mac.call("show_screen").await;
+    let first = mac.view();
+    mac.call("show_screen").await;
+    let newest = mac.view();
     let state = |answer: Value| answer["structuredContent"]["state"].clone();
-    let frame = |shown| mac.call_with("screen_frame", json!({ "shown": shown }));
-    assert_eq!(state(frame(1).await), "elsewhere");
-    assert_eq!(state(frame(2).await), "open");
-    mac.call("screen_stop").await;
-    assert_eq!(state(frame(2).await), "ended");
+    let view = |tool, shown: &str| mac.call_with(tool, json!({ "shown": shown }));
+    assert_eq!(state(view("screen_stop", &first).await), "elsewhere");
+    assert_eq!(state(view("screen_frame", &first).await), "elsewhere");
+    assert_eq!(state(view("screen_frame", &newest).await), "open");
+    view("screen_stop", &newest).await;
+    assert_eq!(state(view("screen_frame", &newest).await), "ended");
     assert_eq!(mac.asked.load(SeqCst), 1, "a view never asks the person");
-}
-
-#[tokio::test]
-async fn a_caller_without_the_key_is_turned_away() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(serve(mac(Person::Yes).access, listener, "right".into()));
-    let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
-    for (header, status) in [
-        ("", "401"),
-        ("Authorization: Bearer wrong\r\n", "401"),
-        ("Authorization: Bearer righ\r\n", "401"),
-        ("Authorization: Bearer right\r\n", "200"),
-    ] {
-        let mut stream = TcpStream::connect(address).await.unwrap();
-        let request = format!(
-            "POST /mcp HTTP/1.1\r\nHost: mac\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\n{header}Content-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        stream.write_all(request.as_bytes()).await.unwrap();
-        let mut answer = [0; 12];
-        stream.read_exact(&mut answer).await.unwrap();
-        assert_eq!(&answer[9..], status.as_bytes(), "{header:?}");
-    }
-}
-
-#[tokio::test]
-async fn an_open_connection_closes_when_serving_ends() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let serving = tokio::spawn(serve(mac(Person::Yes).access, listener, "right".into()));
-    let mut open = TcpStream::connect(address).await.unwrap();
-    let request = b"GET /elsewhere HTTP/1.1\r\nHost: mac\r\nAuthorization: Bearer right\r\n\r\n";
-    let mut answer = vec![0; 512];
-    open.write_all(request).await.unwrap();
-    let length = open.read(&mut answer).await.unwrap();
-    assert!(answer[..length].starts_with(b"HTTP/1.1 404"));
-
-    serving.abort();
-    let _ = serving.await;
-    let _ = open.write_all(request).await;
-    assert_eq!(open.read(&mut answer).await.unwrap_or(0), 0);
 }
 
 #[test]
@@ -255,4 +221,19 @@ fn the_picture_follows_an_app_the_agent_selected_or_opened() {
     assert_eq!(answer(opened, false), Some(501));
     assert_eq!(answer(opened, true), None);
     assert_eq!(answer("Notes (pid 501), Mail (pid 502)", false), None);
+}
+
+#[test]
+fn a_step_the_agent_looks_again_after_is_no_failure() {
+    let failed = |text: &str| {
+        let result = json!({ "content": [{ "type": "text", "text": text }], "isError": true });
+        looked_again(serde_json::from_value(result).unwrap()).is_error == Some(true)
+    };
+    let moved = "1/7 OK, 6 unattempted.\nStopped before action 2: control [30] changed or is no longer visible.";
+    assert!(!failed(moved));
+    assert!(!failed(
+        "Windows are still changing. Observe again before continuing."
+    ));
+    assert!(failed("authorized app has no visible windows."));
+    assert!(failed(&format!("click failed\nCurrent view 2\n{moved}")));
 }

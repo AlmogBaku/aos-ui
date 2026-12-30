@@ -60,6 +60,8 @@ tauri-plugin-updater = "=2.14.1"
 # server agents call and as the client of cua-driver, and the HTTP server it
 # runs in.
 rmcp = { version = "=3.17.1", default-features = false, features = ["server", "client", "transport-child-process", "transport-streamable-http-server"] }
+# The keys agents connect with are kept as hashes (src/mac_agents.rs).
+sha2 = "=0.10.9"
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "=1.54.1", features = ["process"] }
 # The question before an agent uses this Mac (src/mac_helper.rs), and the guide

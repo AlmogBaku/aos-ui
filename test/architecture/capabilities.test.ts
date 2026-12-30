@@ -16,6 +16,7 @@ const GRANTED: Record<string, { windows: string[]; permissions: unknown[] }> = {
     windows: ["main"],
     permissions: [
       "core:event:default",
+      "core:app:allow-set-app-theme",
       "core:window:allow-start-dragging",
       "core:window:allow-internal-toggle-maximize",
       "allow-shell-status",
@@ -76,7 +77,10 @@ const GRANTED: Record<string, { windows: string[]; permissions: unknown[] }> = {
       "allow-mac-access-set",
       "allow-mac-access-set-hours",
       "allow-mac-access-permit",
+      "allow-mac-access-invite",
+      "allow-mac-access-disconnect",
       "allow-settings-close",
+      "core:window:allow-start-dragging",
       "core:event:allow-emit-to",
       "core:event:allow-listen",
       "core:event:allow-unlisten",

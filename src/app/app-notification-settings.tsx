@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import type { BrowserSettingsView } from "@/components/workspace/activity"
 import type { AppHost, AppNotifications } from "@/host"
 import type { Dictionary } from "@/lib/i18n/dictionary"
+import { cn } from "@/lib/utils"
 import { createAppNotificationPort } from "@/lib/notifications/app-port"
 import { BrowserActivityCoordinator } from "@/lib/notifications/browser-coordinator"
 import { createAppActivityPlatform } from "@/lib/notifications/browser-platform"
@@ -139,11 +140,19 @@ export function AppNotificationSettings({
           switchClassName={switchClassName}
         />
         {blocked ? (
-          <div className="flex min-h-11 items-center px-0.5">
+          <div
+            className={cn(
+              "flex min-h-11 items-center",
+              os === "macos" ? "justify-end px-3" : "px-0.5"
+            )}
+          >
             <Button
               size="sm"
-              variant="ghost"
-              className="h-7 flex-none text-[length:inherit] text-primary"
+              variant={os === "macos" ? "outline" : "ghost"}
+              className={cn(
+                "h-7 flex-none text-[length:inherit]",
+                os === "ios" && "text-primary"
+              )}
               onClick={openSystemSettings}
             >
               {copy.openSystemSettings[os]}

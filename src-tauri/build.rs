@@ -52,6 +52,8 @@ fn main() {
             "mac_access_set",
             "mac_access_set_hours",
             "mac_access_permit",
+            "mac_access_invite",
+            "mac_access_disconnect",
             "tailscale_start",
             "tailscale_status",
             "tailscale_device_servers",

@@ -1,12 +1,14 @@
 import {
   Bell,
   ChevronsUpDown,
+  MousePointerClick,
   Server,
   SlidersHorizontal,
   Users,
 } from "lucide-react"
 import { useTheme } from "next-themes"
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -29,6 +31,7 @@ import {
   type SettingsTab,
 } from "@/host"
 import { setPreferredLocale } from "@/lib/i18n/client"
+import { cn } from "@/lib/utils"
 import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 import {
@@ -51,6 +54,7 @@ const TABS = [
   "general",
   "server",
   "agents",
+  "computer",
   "notifications",
 ] as const satisfies readonly SettingsTab[]
 type Tab = SettingsTab
@@ -59,6 +63,7 @@ const TAB_ICONS = {
   general: SlidersHorizontal,
   server: Server,
   agents: Users,
+  computer: MousePointerClick,
   notifications: Bell,
 } satisfies Record<Tab, unknown>
 
@@ -66,10 +71,12 @@ const TAB_ICONS = {
  * The app's settings window on macOS (menu bar, Settings…), laid out as a
  * Mac settings window is: toolbar tabs over grouped rows, the name at the
  * start and its control at the end. **General**: appearance, language, the
- * app's updates, agents using this Mac, and its version. **Server**: the deployment, how the app
+ * app's updates, and its version. **Server**: the deployment, how the app
  * reaches it, and the ways to leave it. **Agents**: the Agent list, through
  * this window's own connection to the gateway, opened the first time the tab
- * is shown. **Notifications**: this Mac's switch and what AOS notifies about.
+ * is shown or Computer use lists the agents to connect. **Computer use**:
+ * whether agents may ask to use this Mac, and which ones can.
+ * **Notifications**: this Mac's switch and what AOS notifies about.
  * A choice made here is applied to this window and announced to the
  * workspace window, which is another web view. It opens at the tab the shell
  * names (the workspace's Manage agents asks for Agents), and Esc closes it
@@ -97,8 +104,10 @@ export function SettingsWindow({
   const copy = dictionary.nativeApp.settings
   const [host, setHost] = useState<AppHost>()
   const [tab, setTab] = useState<Tab>(initialTab ?? "general")
+  const [scrolled, setScrolled] = useState(false)
   const [agentsShown, setAgentsShown] = useState(tab === "agents")
   const origin = host?.deploymentOrigin() ?? null
+  const showAgents = useCallback(() => setAgentsShown(true), [])
   const workspace = useSettingsWorkspace(
     agentsShown && origin !== null,
     connectWorkspace
@@ -130,6 +139,7 @@ export function SettingsWindow({
     () =>
       subscribeTab((next) => {
         setTab(next)
+        setScrolled(false)
         if (next === "agents") setAgentsShown(true)
       }),
     [subscribeTab]
@@ -155,11 +165,13 @@ export function SettingsWindow({
     general: copy.general,
     server: copy.address,
     agents: copy.agents,
+    computer: dictionary.nativeApp.macAccess.heading,
     notifications: copy.notifications,
   }
 
   const select = (next: Tab, focus = false) => {
     setTab(next)
+    setScrolled(false)
     if (next === "agents") setAgentsShown(true)
     if (focus) tabRefs.current.get(next)?.focus()
   }
@@ -190,12 +202,18 @@ export function SettingsWindow({
   return (
     <ThemeProvider>
       <DocumentLocale locale={locale} />
-      <main className="flex h-dvh flex-col bg-(--canvas) text-[0.8125rem] text-foreground select-none">
-        <h1 className="sr-only">{copy.title}</h1>
+      <main className="flex h-dvh flex-col bg-(--canvas) font-[system-ui] text-[0.8125rem] text-foreground select-none">
+        {/* Level with the window buttons, which sit over the start of it. */}
+        <h1 className="flex h-8 flex-none items-center justify-center font-semibold">
+          {labels[tab]}
+        </h1>
         <div
           role="tablist"
           aria-label={copy.sections}
-          className="flex flex-none justify-center gap-1 border-b border-border px-3 pt-2 pb-1.5"
+          className={cn(
+            "flex flex-none justify-center gap-1 border-b px-3 pt-0.5 pb-1.5",
+            scrolled ? "border-border" : "border-transparent"
+          )}
         >
           {TABS.map((name) => {
             const Icon = TAB_ICONS[name]
@@ -215,7 +233,7 @@ export function SettingsWindow({
                 tabIndex={selected ? 0 : -1}
                 onClick={() => select(name)}
                 onKeyDown={onTabKey}
-                className="flex min-w-16 cursor-default flex-col items-center gap-0.5 rounded-md px-2.5 py-1 text-[0.6875rem] text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30 aria-selected:bg-muted aria-selected:text-foreground"
+                className="flex min-w-16 cursor-default flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 text-[0.6875rem] text-muted-foreground outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/30 aria-selected:bg-foreground/8 aria-selected:text-primary"
               >
                 <Icon aria-hidden="true" className="size-5" />
                 {labels[name]}
@@ -227,134 +245,155 @@ export function SettingsWindow({
           role="tabpanel"
           id={`${prefix}-panel-${tab}`}
           aria-labelledby={`${prefix}-tab-${tab}`}
-          className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-5 pt-4 pb-3"
+          key={tab}
+          onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain ps-5 pt-3 pb-4"
         >
-          {tab === "general" ? (
-            <>
-              <Group heading={copy.general}>
-                <ThemeRow dictionary={dictionary} />
-                <LocaleRow locale={locale} label={copy.language} />
+          {/* As wide as the window allows, not the scroller, so the rows stay
+              in place on a tab that has a scrollbar. */}
+          <div
+            className={cn(
+              "flex w-[calc(100vw-2.5rem)] flex-col gap-5",
+              tab === "agents" ? "h-full" : "min-h-full"
+            )}
+          >
+            {tab === "general" ? (
+              <>
+                <Group label={copy.general}>
+                  <ThemeRow dictionary={dictionary} />
+                  <LocaleRow locale={locale} label={copy.language} />
+                </Group>
+                {host?.updates ? (
+                  <Group heading={dictionary.nativeApp.update.heading}>
+                    <AppUpdateSettings
+                      updates={host.updates}
+                      dictionary={dictionary}
+                      rowClassName={rowClass}
+                    />
+                  </Group>
+                ) : null}
+                {host ? (
+                  <p className="mt-auto text-center text-[0.6875rem] text-muted-foreground">
+                    {dictionary.nativeApp.update.version.replace(
+                      "{version}",
+                      host.appVersion
+                    )}
+                  </p>
+                ) : null}
+              </>
+            ) : tab === "server" ? (
+              <Group
+                label={copy.heading}
+                footnote={
+                  host?.mode() === "tailscale" ? copy.signInAgain : undefined
+                }
+              >
+                {host && origin !== null ? (
+                  <>
+                    <ServerAddressSettings
+                      dictionary={dictionary}
+                      origin={origin}
+                      forget={host.forget}
+                      mode={host.mode()}
+                      login={host.tailscaleAtLaunch.login}
+                      signOut={host.tailscale.signOut}
+                      tailscale={host.tailscale}
+                      pushButtons
+                    />
+                    <GatewayTailnetRow
+                      tailnet={tailnet}
+                      origin={origin}
+                      dictionary={dictionary}
+                    />
+                  </>
+                ) : (
+                  <p className="px-3 py-3 text-muted-foreground">
+                    {host ? copy.noAddress : " "}
+                  </p>
+                )}
               </Group>
-              {host?.updates ? (
-                <Group heading={dictionary.nativeApp.update.heading}>
-                  <AppUpdateSettings
-                    updates={host.updates}
-                    dictionary={dictionary}
-                    rowClassName={rowClass}
-                  />
-                </Group>
-              ) : null}
-              {host?.macAccess ? (
-                <Group
-                  heading={dictionary.nativeApp.macAccess.heading}
-                  footnote={dictionary.nativeApp.macAccess.footnote}
-                >
-                  <MacAccessSettings
-                    access={host.macAccess}
-                    choiceRow={ChoiceRow}
-                    dictionary={dictionary}
-                    rowClassName={rowClass}
-                    switchClassName={switchClass}
-                  />
-                </Group>
-              ) : null}
-              {host ? (
-                <p className="mt-auto text-center text-[0.6875rem] text-muted-foreground">
-                  {dictionary.nativeApp.update.version.replace(
-                    "{version}",
-                    host.appVersion
-                  )}
-                </p>
-              ) : null}
-            </>
-          ) : tab === "server" ? (
-            <Group
-              heading={copy.heading}
-              footnote={
-                host?.mode() === "tailscale" ? copy.signInAgain : undefined
-              }
-            >
-              {host && origin !== null ? (
-                <>
-                  <ServerAddressSettings
-                    dictionary={dictionary}
-                    origin={origin}
-                    forget={host.forget}
-                    mode={host.mode()}
-                    login={host.tailscaleAtLaunch.login}
-                    signOut={host.tailscale.signOut}
-                    tailscale={host.tailscale}
-                  />
-                  <GatewayTailnetRow
-                    tailnet={tailnet}
-                    origin={origin}
-                    dictionary={dictionary}
-                  />
-                </>
-              ) : (
-                <p className="px-3 py-3 text-muted-foreground">
-                  {host ? copy.noAddress : " "}
-                </p>
-              )}
-            </Group>
-          ) : tab === "agents" ? (
-            <section
-              aria-label={copy.agents}
-              className="flex min-h-0 flex-1 flex-col"
-            >
-              <p className="mb-3 px-1 leading-5 text-pretty text-muted-foreground">
-                {copy.agentsDescription}
-              </p>
-              {workspace ? (
-                // The list scrolls inside its card, so the column header
-                // stays at the card's top edge and the description stays put.
-                <ManageAgentsList
-                  className="min-h-0 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card px-3"
+            ) : tab === "computer" ? (
+              host?.macAccess ? (
+                <MacAccessSettings
+                  access={host.macAccess}
                   workspace={workspace}
+                  onNeedsWorkspace={showAgents}
+                  locale={locale}
+                  group={Group}
+                  choiceRow={ChoiceRow}
                   dictionary={dictionary}
-                  onVisibilityChanged={async () => undefined}
+                  rowClassName={rowClass}
+                  switchClassName={switchClass}
                 />
-              ) : host && origin === null ? (
-                <p className="px-1 text-muted-foreground">
-                  {copy.agentsUnavailable}
+              ) : null
+            ) : tab === "agents" ? (
+              <section
+                aria-label={copy.agents}
+                className="flex min-h-0 flex-1 flex-col"
+              >
+                <p className="mb-3 px-1 leading-5 text-pretty text-muted-foreground">
+                  {copy.agentsDescription}
                 </p>
-              ) : null}
-            </section>
-          ) : host ? (
-            <AppNotificationSettings
-              dictionary={dictionary}
-              os={host.os}
-              settings={notifications}
-              openSystemSettings={() =>
-                void host.notifications
-                  .openSystemSettings()
-                  .catch(() => undefined)
-              }
-              group={Group}
-              rowClassName={rowClass}
-              switchClassName={switchClass}
-            />
-          ) : null}
+                {workspace ? (
+                  // The list scrolls inside its card, so the column header
+                  // stays at the card's top edge and the description stays put.
+                  <ManageAgentsList
+                    className="min-h-0 overflow-y-auto overscroll-contain rounded-xl bg-card px-3 [&_.text-sm]:text-[0.8125rem]"
+                    workspace={workspace}
+                    dictionary={dictionary}
+                    onVisibilityChanged={async () => undefined}
+                  />
+                ) : host && origin === null ? (
+                  <p className="px-1 text-muted-foreground">
+                    {copy.agentsUnavailable}
+                  </p>
+                ) : null}
+              </section>
+            ) : host ? (
+              <AppNotificationSettings
+                dictionary={dictionary}
+                os={host.os}
+                settings={notifications}
+                openSystemSettings={() =>
+                  void host.notifications
+                    .openSystemSettings()
+                    .catch(() => undefined)
+                }
+                group={Group}
+                rowClassName={rowClass}
+                switchClassName={switchClass}
+              />
+            ) : null}
+          </div>
         </div>
       </main>
     </ThemeProvider>
   )
 }
 
-/** One titled group of rows on a single raised surface. */
-function Group({ heading, footnote, children }: Parameters<SettingsGroup>[0]) {
+/**
+ * A group of rows on a single raised surface, under its heading. A group that
+ * is its tab's main one would only repeat the tab, so it has a `label`, which
+ * is read aloud and not shown.
+ */
+function Group({
+  heading,
+  label,
+  footnote,
+  children,
+}: Partial<Parameters<SettingsGroup>[0]> & { label?: string }) {
   const id = useId()
   return (
-    <section aria-labelledby={id}>
-      <h2
-        id={id}
-        className="mb-1.5 ps-3 text-[0.6875rem] font-medium text-muted-foreground"
-      >
-        {heading}
-      </h2>
-      <div className="divide-y divide-border rounded-xl border border-border bg-card">
-        {children}
-      </div>
+    <section
+      aria-label={label}
+      aria-labelledby={heading === undefined ? undefined : id}
+    >
+      {heading === undefined ? null : (
+        <h2 id={id} className="mb-1.5 ps-3 font-semibold">
+          {heading}
+        </h2>
+      )}
+      <div className="app-settings-rows rounded-xl bg-card">{children}</div>
       {footnote ? (
         <p className="mt-1.5 px-3 text-[0.6875rem] leading-4 text-pretty text-muted-foreground">
           {footnote}
@@ -364,11 +403,9 @@ function Group({ heading, footnote, children }: Parameters<SettingsGroup>[0]) {
   )
 }
 
-const rowClass = "flex min-h-11 items-center justify-between gap-4 px-3 py-2"
+const rowClass = "flex min-h-10 items-center justify-between gap-4 px-3 py-2"
 
-/** A Mac switch, drawn from a checkbox so it stays a native control. */
-const switchClass =
-  "relative h-5.5 w-9 flex-none cursor-default appearance-none rounded-full bg-input transition-colors outline-none before:absolute before:start-0.5 before:top-0.5 before:size-4.5 before:rounded-full before:bg-background before:shadow-sm before:transition-transform checked:bg-primary checked:before:translate-x-3.5 focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50 motion-reduce:transition-none motion-reduce:before:transition-none rtl:checked:before:-translate-x-3.5"
+const switchClass = "app-switch cursor-default"
 
 const isTheme = (value: string | undefined): value is AppTheme =>
   value === "light" || value === "system" || value === "dark"
@@ -388,9 +425,7 @@ function ChoiceRow({
   const id = useId()
   return (
     <div className={rowClass}>
-      <label htmlFor={id} className="font-medium">
-        {label}
-      </label>
+      <label htmlFor={id}>{label}</label>
       <span className="relative inline-flex items-center">
         <select
           id={id}

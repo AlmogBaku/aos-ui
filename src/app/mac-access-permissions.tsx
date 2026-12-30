@@ -12,6 +12,8 @@ import type { Dictionary } from "@/lib/i18n/dictionary"
 
 /** How often it looks whether macOS allows AOS yet, while it does not. */
 const LOOK_AGAIN = 1500
+/** The same for an agent that is connecting or using the Mac. */
+const FOLLOW_AGENTS = 3000
 
 /** Whether agents may ask to use this Mac, and what macOS still has to allow. */
 export function useMacAccess(access: AppMacAccess) {
@@ -25,6 +27,8 @@ export function useMacAccess(access: AppMacAccess) {
     status.permissions.screen
   // The person answers macOS in System Settings, with this window in view.
   const waiting = status?.enabled === true && !permitted
+  const following = status?.agents.some(({ state }) => state !== "connected")
+  const every = waiting ? LOOK_AGAIN : following ? FOLLOW_AGENTS : undefined
 
   // Read again on focus: Tailscale may have been set up since.
   useEffect(() => {
@@ -38,23 +42,27 @@ export function useMacAccess(access: AppMacAccess) {
       )
     read()
     window.addEventListener("focus", read)
-    const timer = waiting ? window.setInterval(read, LOOK_AGAIN) : undefined
+    const timer = every ? window.setInterval(read, every) : undefined
     return () => {
       active = false
       window.clearInterval(timer)
       window.removeEventListener("focus", read)
     }
-  }, [access, waiting])
+  }, [access, every])
 
+  /** Whether it was saved. */
   const save = useCallback(async (saved: Promise<ShellMacAccess>) => {
+    let done = true
     setBusy(true)
     setFailed(false)
     try {
       setStatus(await saved)
     } catch {
+      done = false
       setFailed(true)
     }
     setBusy(false)
+    return done
   }, [])
   const change = useCallback(
     (enabled: boolean) => save(access.set(enabled)),
@@ -78,7 +86,26 @@ export function useMacAccess(access: AppMacAccess) {
     [access]
   )
 
-  return { status, permitted, busy, failed, change, setHours, permit }
+  const refresh = useCallback(
+    () => access.status().then(setStatus, () => undefined),
+    [access]
+  )
+  const disconnect = useCallback(
+    (id: string, chat: boolean) => save(access.disconnect(id, chat)),
+    [access, save]
+  )
+
+  return {
+    status,
+    permitted,
+    busy,
+    failed,
+    change,
+    setHours,
+    permit,
+    refresh,
+    disconnect,
+  }
 }
 
 /** The two permissions macOS has to give AOS, one after the other. */
@@ -139,9 +166,7 @@ function PermissionRow({
   return (
     <div className={className}>
       <div className="min-w-0">
-        <p id={id} className="font-medium">
-          {label}
-        </p>
+        <p id={id}>{label}</p>
         <p
           role="status"
           className="text-[0.6875rem] text-pretty text-muted-foreground"

@@ -1,5 +1,5 @@
-//! `mac_access.rs` in the app: the switch in Settings, the address on the
-//! tailnet, the key, the macOS permissions (`mac_helper.rs`), the dialog, and
+//! `mac_agents.rs` in the app: the switch and the agents in Settings, the
+//! address on the tailnet, the macOS permissions (`mac_helper.rs`), the dialog, and
 //! `mac …` from a terminal.
 //!
 //! Off until the operator turns it on. It listens only on this Mac's own
@@ -22,10 +22,14 @@ use tokio::{
 };
 
 use crate::{
-    mac_access::{self, MacAccess, LIMIT, LIMITS, USAGE},
+    mac_access::{MacAccess, LIMIT, LIMITS, USAGE},
+    mac_agents::{self, Agent, AgentStatus, MacAgents},
     mac_helper::{self, MacPermission, MacPermissions},
     shell::{write_private, Shell},
-    tailscale::{is_tailscale_address, local_addresses},
+    tailscale::{
+        default_node_name, device_host_name, device_name, is_tailscale_address, local_addresses,
+        valid_node_name,
+    },
     MAIN_WINDOW,
 };
 
@@ -33,25 +37,28 @@ const PORT: u16 = 4180;
 /// How often it looks for the Tailscale address while it has none, and tells
 /// the updater that the app is in use.
 const TICK: Duration = Duration::from_secs(10);
-/// The switch and the key, in the app config directory.
+/// The switch, the time limit and the agents, in the app config directory.
 const FILE: &str = "mac-access.json";
 const SOCKET: &str = "mac.sock";
+/// Held from reading the file to writing it: a command and an agent that
+/// connects can change it at once.
+static STORE: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Stored {
     enabled: bool,
-    key: String,
     /// How long one yes can last.
     hours: u64,
+    agents: Vec<Agent>,
 }
 
 impl Default for Stored {
     fn default() -> Self {
         Self {
             enabled: false,
-            key: String::new(),
             hours: LIMIT,
+            agents: Vec::new(),
         }
     }
 }
@@ -60,17 +67,29 @@ impl Default for Stored {
 #[derive(Debug, Serialize)]
 pub struct MacAccessStatus {
     enabled: bool,
+    /// This Mac's name among an agent's MCP servers.
+    name: String,
     /// Where agents reach it; none while this Mac is not on Tailscale.
     url: Option<String>,
-    key: String,
+    /// The agents that connected, and the ones about to.
+    agents: Vec<AgentStatus>,
     permissions: MacPermissions,
     hours: u64,
     /// What a terminal runs to answer.
     terminal: String,
 }
 
+/// `ShellMacInvite` in `src/host/shell-contract.ts`: what one agent needs to
+/// connect.
+#[derive(Debug, Serialize)]
+pub struct MacInvite {
+    /// Where the code is swapped for a key.
+    connect: String,
+    code: String,
+}
+
 pub struct MacAccessApp {
-    access: Arc<MacAccess>,
+    agents: Arc<MacAgents>,
     running: Mutex<Vec<JoinHandle<()>>>,
     /// The guide over System Settings; dropping it takes it away.
     guide: Mutex<Option<Child>>,
@@ -79,11 +98,15 @@ pub struct MacAccessApp {
 impl Default for MacAccessApp {
     fn default() -> Self {
         Self {
-            access: MacAccess::new(
-                find_driver,
-                Box::new(|| Box::pin(async { mac_helper::permissions().await.all() })),
-                Box::new(|hours| Box::pin(mac_helper::ask(hours))),
-            ),
+            agents: MacAgents::new(Box::new(|name| {
+                let agent = name.to_owned();
+                MacAccess::new(
+                    name,
+                    find_driver,
+                    Box::new(|| Box::pin(async { mac_helper::permissions().await.all() })),
+                    Box::new(move |hours| Box::pin(mac_helper::ask(agent.clone(), hours))),
+                )
+            })),
             running: Mutex::default(),
             guide: Mutex::default(),
         }
@@ -91,7 +114,9 @@ impl Default for MacAccessApp {
 }
 
 /// `cua-driver`, which the build puts beside the app's own program
-/// (`build.rs`). One installed on the Mac is never used.
+/// (`build.rs`): elsewhere in the bundle macOS does not count it as AOS, and two
+/// of them end each other's screen captures. One installed on the Mac is never
+/// used.
 fn find_driver() -> Option<PathBuf> {
     let path = std::env::current_exe().ok()?.with_file_name("cua-driver");
     path.is_file().then_some(path)
@@ -120,23 +145,36 @@ fn stored(dir: &Path) -> Stored {
         .unwrap_or_default()
 }
 
-fn new_key() -> Result<String, String> {
-    let mut bytes = [0u8; 32];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut random| random.read_exact(&mut bytes))
-        .map_err(|e| format!("no random key: {e}"))?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<Stored, String> {
+    let _held = lock(&STORE);
+    let mut now = stored(dir);
+    change(&mut now);
+    write_private(&dir.join(FILE), &serde_json::json!(now).to_string())?;
+    Ok(now)
 }
 
-async fn status_of(stored: Stored) -> MacAccessStatus {
+/// This Mac's name for an agent's MCP settings, `almogs-macbook-pro`: from its
+/// Computer Name, or its host name when that leaves nothing.
+fn server_name(computer: Option<&str>, host: &str) -> String {
+    [computer.unwrap_or_default(), host]
+        .into_iter()
+        .filter_map(|name| {
+            default_node_name(name)
+                .strip_suffix("-aos-app")
+                .map(str::to_owned)
+        })
+        .find(|name| valid_node_name(name))
+        .unwrap_or_else(|| "mac".into())
+}
+
+async fn status_of(stored: Stored, agents: &MacAgents) -> MacAccessStatus {
     let program = std::env::current_exe().unwrap_or_default();
     MacAccessStatus {
-        url: tailnet_address()
-            .filter(|_| stored.enabled)
-            .map(|address| format!("http://{address}/mcp")),
+        name: server_name(device_name().as_deref(), &device_host_name()),
+        url: base_url().await.map(|base| format!("{base}/mcp")),
+        agents: agents.list(),
         enabled: stored.enabled,
         hours: stored.hours,
-        key: stored.key,
         permissions: mac_helper::permissions().await,
         terminal: format!("'{}' mac allow", program.display()),
     }
@@ -157,13 +195,11 @@ fn check<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
     allowed(window.label(), shell.sockets.main_opened())
 }
 
-/// What a window is told: only the settings window gets what an agent
-/// connects with.
+/// What a window is told: only the settings window hears of the agents.
 fn told(window: &str, status: MacAccessStatus) -> MacAccessStatus {
     if window == MAIN_WINDOW {
         return MacAccessStatus {
-            url: None,
-            key: String::new(),
+            agents: Vec::new(),
             ..status
         };
     }
@@ -175,14 +211,15 @@ fn told(window: &str, status: MacAccessStatus) -> MacAccessStatus {
 pub async fn mac_access_status<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
+    state: State<'_, MacAccessApp>,
 ) -> Result<MacAccessStatus, String> {
     check(&window)?;
-    let status = status_of(stored(&config_dir(&app)?)).await;
+    let status = status_of(stored(&config_dir(&app)?), &state.agents).await;
     Ok(told(window.label(), status))
 }
 
-/// `mac_access_set({ enabled })`. Turning it off ends a running grant and
-/// throws the key away, so an agent that had it is locked out for good.
+/// `mac_access_set({ enabled })`. Turning it off ends what agents are doing
+/// and closes this Mac to them; those that connected can ask again once it is on.
 #[tauri::command]
 pub async fn mac_access_set<R: Runtime>(
     app: AppHandle<R>,
@@ -192,21 +229,16 @@ pub async fn mac_access_set<R: Runtime>(
 ) -> Result<MacAccessStatus, String> {
     check(&window)?;
     let dir = config_dir(&app)?;
-    let mut now = stored(&dir);
-    if now.enabled != enabled {
-        now = Stored {
-            enabled,
-            key: if enabled { new_key()? } else { String::new() },
-            hours: now.hours,
-        };
-        write_private(&dir.join(FILE), &serde_json::json!(now).to_string())?;
+    let was = stored(&dir).enabled;
+    let now = change(&dir, |now| now.enabled = enabled)?;
+    if was != enabled {
         halt(&state);
-        state.access.stop().await;
+        state.agents.stop_all().await;
         if enabled {
-            run(&app, &dir, now.key.clone());
+            run(&app, &dir);
         }
     }
-    Ok(told(window.label(), status_of(now).await))
+    Ok(told(window.label(), status_of(now, &state.agents).await))
 }
 
 /// `mac_access_set_hours({ hours })`: how long one yes can last.
@@ -222,13 +254,76 @@ pub async fn mac_access_set_hours<R: Runtime>(
         return Err("not a time Settings offers".into());
     }
     let dir = config_dir(&app)?;
-    let now = Stored {
-        hours,
-        ..stored(&dir)
-    };
-    write_private(&dir.join(FILE), &serde_json::json!(now).to_string())?;
-    state.access.set_hours(hours);
-    Ok(told(window.label(), status_of(now).await))
+    let now = change(&dir, |now| now.hours = hours)?;
+    state.agents.set_hours(hours);
+    Ok(told(window.label(), status_of(now, &state.agents).await))
+}
+
+/// `mac_access_invite({ id, name })`: what the agent needs to connect, with a
+/// code that works once, and the workspace window in front, where Settings
+/// has the agent's chat open.
+#[tauri::command]
+pub async fn mac_access_invite<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    state: State<'_, MacAccessApp>,
+    id: String,
+    name: String,
+) -> Result<MacInvite, String> {
+    from_settings(window.label())?;
+    if !stored(&config_dir(&app)?).enabled {
+        return Err("agents may not use this Mac".into());
+    }
+    let base = base_url().await.ok_or("this Mac is not on Tailscale")?;
+    show_workspace(&app)?;
+    let code = state.agents.invite(&id, &name)?;
+    Ok(MacInvite {
+        connect: format!("{base}/connect"),
+        code,
+    })
+}
+
+/// `mac_access_disconnect({ id, chat })`: cancels one agent's key and ends
+/// what it is doing. With `chat`, the workspace window comes to the front:
+/// Settings has the agent remove this Mac from its setup there.
+#[tauri::command]
+pub async fn mac_access_disconnect<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    state: State<'_, MacAccessApp>,
+    id: String,
+    chat: bool,
+) -> Result<MacAccessStatus, String> {
+    from_settings(window.label())?;
+    state.agents.disconnect(&id).await?;
+    if chat {
+        // The key is gone either way; without the window there is no chat.
+        let _ = show_workspace(&app);
+    }
+    Ok(status_of(stored(&config_dir(&app)?), &state.agents).await)
+}
+
+fn show_workspace<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let window = app
+        .get_webview_window(MAIN_WINDOW)
+        .ok_or("the workspace window is closed")?;
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    Ok(())
+}
+
+/// Where agents reach this Mac; none while it is not on Tailscale.
+async fn base_url() -> Option<String> {
+    let address = tailnet_address()?;
+    let host = mac_agents::host(address.ip()).await;
+    Some(format!("http://{host}:{}", address.port()))
+}
+
+fn from_settings(window: &str) -> Result<(), String> {
+    if window == MAIN_WINDOW {
+        return Err("only from Settings".into());
+    }
+    Ok(())
 }
 
 /// `mac_access_permit({ permission, settings })`: has macOS ask the person for
@@ -266,23 +361,29 @@ fn halt(state: &MacAccessApp) {
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
     let Ok(dir) = config_dir(app) else { return };
     let stored = stored(&dir);
+    let agents = app.state::<MacAccessApp>().agents.clone();
     if LIMITS.contains(&stored.hours) {
-        app.state::<MacAccessApp>().access.set_hours(stored.hours);
+        agents.set_hours(stored.hours);
     }
-    if stored.enabled && !stored.key.is_empty() {
-        run(app, &dir, stored.key);
+    let file = dir.clone();
+    agents.load(
+        stored.agents,
+        Box::new(move |agents| change(&file, |now| now.agents = agents.to_vec()).map(|_| ())),
+    );
+    if stored.enabled {
+        run(app, &dir);
     }
 }
 
-fn run<R: Runtime>(app: &AppHandle<R>, dir: &Path, key: String) {
-    let access = app.state::<MacAccessApp>().access.clone();
+fn run<R: Runtime>(app: &AppHandle<R>, dir: &Path) {
+    let agents = app.state::<MacAccessApp>().agents.clone();
     let tailnet = {
-        let access = access.clone();
+        let agents = agents.clone();
         async move {
             loop {
                 if let Some(address) = tailnet_address() {
                     if let Ok(listener) = TcpListener::bind(address).await {
-                        let _ = mac_access::serve(access.clone(), listener, key.clone()).await;
+                        let _ = mac_agents::serve(agents.clone(), listener).await;
                     }
                 }
                 tokio::time::sleep(TICK).await;
@@ -290,7 +391,7 @@ fn run<R: Runtime>(app: &AppHandle<R>, dir: &Path, key: String) {
         }
     };
     let terminal = {
-        let (access, socket) = (access.clone(), dir.join(SOCKET));
+        let (agents, socket) = (agents.clone(), dir.join(SOCKET));
         async move {
             // Left behind by a run that did not end cleanly.
             let _ = std::fs::remove_file(&socket);
@@ -298,7 +399,7 @@ fn run<R: Runtime>(app: &AppHandle<R>, dir: &Path, key: String) {
                 use std::os::unix::fs::PermissionsExt;
                 let owner_only = std::fs::Permissions::from_mode(0o600);
                 if std::fs::set_permissions(&socket, owner_only).is_ok() {
-                    mac_access::serve_terminal(access, listener).await;
+                    mac_agents::serve_terminal(agents, listener).await;
                 }
             }
         }
@@ -307,7 +408,7 @@ fn run<R: Runtime>(app: &AppHandle<R>, dir: &Path, key: String) {
     let busy = async move {
         loop {
             // An automatic update must not restart the app under the agent.
-            if access.left().is_some() {
+            if agents.in_use() {
                 app_handle.state::<Shell>().activity.frame();
             }
             tokio::time::sleep(TICK).await;
@@ -320,13 +421,14 @@ fn run<R: Runtime>(app: &AppHandle<R>, dir: &Path, key: String) {
     running.push(tauri::async_runtime::spawn(busy));
 }
 
-/// `<app> mac allow|deny|stop|status` in a terminal: asks the running app and
+/// `<app> mac allow|deny [agent]|stop|status` in a terminal: asks the running app and
 /// answers the exit code.
 pub fn terminal(identifier: &str, words: &[String]) -> i32 {
-    let [word] = words else {
+    if words.is_empty() {
         eprintln!("{USAGE}");
         return 2;
-    };
+    }
+    let line = words.join(" ").replace('\n', " ");
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
@@ -335,7 +437,7 @@ pub fn terminal(identifier: &str, words: &[String]) -> i32 {
         .join(identifier)
         .join(SOCKET);
     let asked = UnixStream::connect(socket).and_then(|mut stream| {
-        writeln!(stream, "{word}")?;
+        writeln!(stream, "{line}")?;
         let mut answer = String::new();
         stream.read_to_string(&mut answer)?;
         Ok(answer)
@@ -365,34 +467,48 @@ mod tests {
         assert_eq!(stored(&dir), Stored::default());
         std::fs::write(dir.join(FILE), "not json").unwrap();
         assert!(!stored(&dir).enabled);
-        std::fs::write(dir.join(FILE), r#"{"enabled":true,"key":"k"}"#).unwrap();
-        assert_eq!(stored(&dir).hours, LIMIT);
+        change(&dir, |now| now.enabled = true).unwrap();
+        change(&dir, |now| now.hours = 8).unwrap();
+        assert_eq!((stored(&dir).enabled, stored(&dir).hours), (true, 8));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn the_workspace_window_sets_it_up_only_before_it_connects_and_never_gets_the_key() {
+    fn the_workspace_window_sets_it_up_only_before_it_connects_and_never_hears_of_agents() {
         assert!(allowed(MAIN_WINDOW, false).is_ok());
         assert!(allowed(MAIN_WINDOW, true).is_err());
         assert!(allowed("settings", true).is_ok());
 
         let status = || MacAccessStatus {
             enabled: true,
-            url: Some("http://100.64.0.7:4180/mcp".into()),
-            key: "secret".into(),
+            name: "danas-mac".into(),
+            url: None,
+            agents: vec![AgentStatus {
+                id: "research".into(),
+                name: "Research".into(),
+                state: "connected",
+                machine: None,
+                used_at: None,
+            }],
             permissions: MacPermissions::default(),
             hours: LIMIT,
             terminal: String::new(),
         };
-        let main = told(MAIN_WINDOW, status());
-        assert_eq!((main.url, main.key), (None, String::new()));
-        assert_eq!(told("settings", status()).key, "secret");
+        assert!(told(MAIN_WINDOW, status()).agents.is_empty());
+        assert_eq!(told("settings", status()).agents.len(), 1);
+        assert!(from_settings(MAIN_WINDOW).is_err());
     }
 
     #[test]
-    fn every_key_is_new() {
-        let (one, two) = (new_key().unwrap(), new_key().unwrap());
-        assert_eq!(one.len(), 64);
-        assert_ne!(one, two);
+    fn each_mac_has_a_name_of_its_own() {
+        assert_eq!(
+            server_name(Some("Dana’s MacBook Pro"), "x.local"),
+            "danas-macbook-pro"
+        );
+        assert_eq!(
+            server_name(Some("המק של דנה"), "Danas-Mac.local"),
+            "danas-mac"
+        );
+        assert_eq!(server_name(None, ""), "mac");
     }
 }

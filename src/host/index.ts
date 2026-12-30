@@ -27,6 +27,8 @@ export type {
   MacAccessHours,
   MacPermission,
   ShellMacAccess,
+  ShellMacAgent,
+  ShellMacInvite,
   ShellUpdateStatus,
   TailnetServer,
   TailscaleNodeName,
@@ -35,12 +37,16 @@ export type {
   TailscaleStatus,
 } from "./shell-contract"
 export {
+  announceAgentChat,
   announceLocale,
   announceNotificationPreferences,
   announceTheme,
+  applyAppTheme,
+  onAgentChatAnnounced,
   onLocaleAnnounced,
   onNotificationPreferencesAnnounced,
   onThemeAnnounced,
+  type AgentChat,
   type AppTheme,
 } from "./theme-sync"
 export { MAC_ACCESS_HOURS } from "./shell-contract"

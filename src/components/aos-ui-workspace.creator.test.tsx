@@ -140,6 +140,29 @@ describe("AosUiApp fixture composition", () => {
     ).toBeVisible()
   })
 
+  it.each<[string, () => TestRuntime]>([
+    ["a draft", () => usePendingInterviewRuntime(Promise.resolve())],
+    ["a Session the provider makes", creatorFixture()],
+  ])(
+    "starts a new chat with a first message in %s, leaving the open one alone",
+    async (_, useRuntime) => {
+      const view = renderNavigation(useRuntime, fixtureClock)
+      await waitFor(() => expect(view.nav.selectedAgentId).toBe("agent-aster"))
+      const before = view.nav.visibleThreadId
+
+      await act(() => view.nav.startSession("agent-aster", "Add my Mac."))
+
+      await waitFor(() =>
+        expect(threadTexts(view.runtime)).toEqual(
+          expect.arrayContaining(["Add my Mac."])
+        )
+      )
+      expect(threadTexts(view.runtime)[0]).toBe("Add my Mac.")
+      expect(view.nav.selectedAgentId).toBe("agent-aster")
+      expect(view.nav.visibleThreadId).not.toBe(before)
+    }
+  )
+
   it("opens New Agent as a pending draft before its Session exists", async () => {
     const firstTurn = deferred<void>()
     const view = renderNavigation(

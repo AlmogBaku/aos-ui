@@ -132,8 +132,9 @@ export function fakeShell({
   let isAutomatic = automatic
   let mac: ShellMacAccess = {
     enabled: false,
+    name: "danas-mac",
     url: "http://100.64.0.7:4180/mcp",
-    key: "test-key",
+    agents: [],
     permissions: { control: true, screen: true },
     hours: 4,
     terminal: "'/Applications/AOS.app/Contents/MacOS/aos' mac allow",
@@ -263,6 +264,30 @@ export function fakeShell({
             },
           }
           return undefined as T
+        case SHELL_COMMANDS.macAccessInvite:
+          mac = {
+            ...mac,
+            agents: [
+              ...mac.agents.filter(({ id }) => id !== named.id),
+              {
+                id: named.id as string,
+                name: named.name as string,
+                state: "connecting",
+                machine: null,
+                usedAt: null,
+              },
+            ],
+          }
+          return {
+            connect: "http://100.64.0.7:4180/connect",
+            code: "one-time-code",
+          } as T
+        case SHELL_COMMANDS.macAccessDisconnect:
+          mac = {
+            ...mac,
+            agents: mac.agents.filter(({ id }) => id !== named.id),
+          }
+          return mac as T
         case SHELL_COMMANDS.macAccessStatus:
           return mac as T
         case SHELL_COMMANDS.tailscaleStart:
