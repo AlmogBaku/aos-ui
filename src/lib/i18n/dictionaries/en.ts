@@ -192,7 +192,7 @@ export const en = {
     },
     queue: {
       title: "Queue a message",
-      description: "Send after the running reply, or now when there is none",
+      description: "Send a message without steering the running reply",
       hint: "<message>",
     },
     model: {

@@ -43,14 +43,11 @@ export const threadLabels: Record<Locale, ThreadLabels> = {
     commandHint: (name, hint) =>
       hint ? `Usage: /${name} ${hint}` : `Usage: /${name}`,
     queuedMessageCount: (count) => `${count} queued`,
-    stopAndSendQueuedMessage: "Stop and send now",
     queuedMessageAttachments: (count) =>
       count === 1 ? "1 attachment" : `${count} attachments`,
-    queuedMessagesSendCombined: "Sends as one message when this turn ends",
+    queuedMessageAttachmentOnly: "Attachment only",
     queuedMessagesEditAll: "to edit",
-    queuedMessageRowHint:
-      "Double-click or press Enter to edit. Alt+Up or Alt+Down moves it.",
-    queuedMessageMoved: (position, count) => `Moved to ${position} of ${count}`,
+    queuedMessageRowHint: "Double-click or press Enter to edit.",
     deliveryUnconfirmed: "Delivery unconfirmed",
     previous: "Previous branch",
     next: "Next branch",
@@ -149,15 +146,11 @@ export const threadLabels: Record<Locale, ThreadLabels> = {
     commandHint: (name, hint) =>
       `שימוש: \u2066/${name}${hint ? ` ${hint}` : ""}\u2069`,
     queuedMessageCount: (count) => `${count} בתור`,
-    stopAndSendQueuedMessage: "עצירה ושליחה מיידית",
     queuedMessageAttachments: (count) =>
       count === 1 ? "קובץ מצורף אחד" : `${count} קבצים מצורפים`,
-    queuedMessagesSendCombined: "יישלחו כהודעה אחת בסיום התשובה",
+    queuedMessageAttachmentOnly: "קובץ מצורף בלבד",
     queuedMessagesEditAll: "לעריכה",
-    queuedMessageRowHint:
-      "לעריכה: לחיצה כפולה או Enter. להזזה: Alt עם חץ למעלה או למטה.",
-    queuedMessageMoved: (position, count) =>
-      `הועברה למקום ${position} מתוך ${count}`,
+    queuedMessageRowHint: "לעריכה: לחיצה כפולה או Enter.",
     deliveryUnconfirmed: "מסירת ההודעה לא אושרה",
     previous: "הסתעפות קודמת",
     next: "הסתעפות הבאה",
