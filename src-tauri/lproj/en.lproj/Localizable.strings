@@ -48,7 +48,7 @@
 
 /* The question before an agent uses this Mac (src/mac_helper.rs). */
 "mac.title" = "Let an agent use this Mac?";
-"mac.body" = "It can see your screen and use your apps, signed in as you, for up to {time}. It ends sooner if you stop it, or if it does nothing for 15 minutes.";
+"mac.body" = "It will be able to see your screen and use any app, signed in as you. So will any other agent connected to this Mac.\n\nAccess ends after {time}, or after 15 minutes without activity. You can stop it sooner in the chat or in AOS Settings.";
 "mac.hours.1" = "1 hour";
 "mac.hours.2" = "2 hours";
 "mac.hours.4" = "4 hours";

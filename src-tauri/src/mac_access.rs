@@ -64,7 +64,7 @@ pub const LIMITS: [u64; 4] = [1, 2, 4, 8];
 pub const LIMIT: u64 = 4;
 /// How long a call waits for the answer; under the 120 s an MCP client
 /// commonly gives a tool.
-const ASK: Duration = Duration::from_secs(100);
+const ASK: Duration = Duration::from_secs(110);
 /// After a no, calls are refused this long without asking again.
 const QUIET: Duration = Duration::from_secs(30);
 const FRAME_LIMIT: Duration = Duration::from_secs(5);

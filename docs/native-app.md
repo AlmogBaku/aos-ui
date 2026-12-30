@@ -456,12 +456,13 @@ nothing else to install.
    not in the list, shows how to drag its icon in. The row shows **Allowed**
    once macOS does.
 3. In Settings, **General**, copy **Connection for an agent** and add it to the agent's MCP servers. Give
-   the server a tool timeout of at least 120 seconds: a call waits up to 100
+   the server a tool timeout of at least 120 seconds: a call waits up to 110
    for your answer.
 
 Then ask the agent to use your Mac.
 
-- **Permission.** The first call opens a dialog on the Mac. `<app> mac allow`
+- **Permission.** The first call opens a dialog on the Mac and
+  waits 110 seconds. No answer allows nothing, and the next call asks again. `<app> mac allow`
   in a terminal on the Mac answers it too, or opens access before the agent
   asks; `deny`, `stop` and `status` are the other words. One yes is for every
   agent that has the connection. It ends after 15
