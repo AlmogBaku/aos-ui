@@ -8,12 +8,16 @@
 
 use std::process::Stdio;
 
-use objc2::MainThreadMarker;
+use objc2::{
+    rc::Retained,
+    runtime::{AnyObject, Bool},
+    MainThreadMarker,
+};
 use objc2_app_kit::{
     NSAlert, NSAlertSecondButtonReturn, NSApplication, NSApplicationActivationPolicy,
     NSWindowCollectionBehavior,
 };
-use objc2_foundation::{NSBundle, NSString};
+use objc2_foundation::{ns_string, NSBundle, NSDictionary, NSString};
 use serde::{Deserialize, Serialize};
 use tokio::process::{Child, Command};
 
@@ -24,6 +28,24 @@ extern "C" {
     fn AXIsProcessTrusted() -> bool;
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
+    fn CGSessionCopyCurrentDictionary() -> *mut NSDictionary<NSString, AnyObject>;
+}
+
+/// Whether the screen is locked, or this process has none: no agent can work.
+pub fn screen_locked() -> bool {
+    // SAFETY: the caller owns what a Copy function returns, and a
+    // CFDictionary with string keys is an NSDictionary.
+    let session = unsafe { Retained::from_raw(CGSessionCopyCurrentDictionary()) };
+    session.is_none_or(|session| {
+        // Set only while it is locked.
+        session
+            .objectForKey(ns_string!("CGSSessionScreenIsLocked"))
+            // SAFETY: the value is a CFBoolean, which is an NSNumber.
+            .is_some_and(|locked| unsafe {
+                let locked: Bool = objc2::msg_send![&*locked, boolValue];
+                locked.as_bool()
+            })
+    })
 }
 
 /// The two permissions `cua-driver` works with, as macOS groups them.

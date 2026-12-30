@@ -63,6 +63,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "percent-encoding",
+ "ring",
  "rmcp",
  "rustls",
  "serde",

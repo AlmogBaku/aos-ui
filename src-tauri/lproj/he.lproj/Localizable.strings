@@ -68,3 +68,6 @@
 "mac.guide.done.hint" = "אפשר לחזור ל-AOS.";
 "mac.guide.icon" = "סמל האפליקציה AOS. יש לגרור אותו לרשימה.";
 "mac.guide.close" = "סגירה";
+
+/* What Face ID is asked for (approvals.rs). */
+"phone.reason" = "לאפשר לסוכן {agent} להשתמש ב-{mac}";

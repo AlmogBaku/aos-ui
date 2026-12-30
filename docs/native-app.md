@@ -497,6 +497,13 @@ use your Mac.
   permission** in Settings: 1, 2, 4 (the default) or 8 hours, however busy the
   agent is. Watching is not an action. A shorter limit applies at once, a longer
   one from your next yes.
+- **iPhone.** **Pair** in Settings shows a QR code that the iPhone's Camera
+  opens AOS with. It works once, within 10 minutes, and not while an agent may
+  use this Mac, so an agent cannot pair itself. A paired iPhone talks to this
+  Mac directly over Tailscale, never through the gateway. It signs each yes with
+  a key that stays in its Secure Enclave, for that one question, agent and time
+  limit (`src-tauri/src/mac_phones.rs`). While this Mac is locked, a yes is
+  refused. **Remove** ends it for that iPhone.
 - **Watching.** The agent's `show_screen` opens a view in the chat with a live
   picture of the window it works in, covered or not, and **Stop**. The view
   only shows; to take over, stop the agent and use the app.

@@ -10,6 +10,7 @@ import {
   NOTIFICATION_EVENTS,
   NOTIFICATION_PLUGIN,
   NOTIFICATION_SETTINGS_URLS,
+  PAIR_MAC_LINK,
   SHELL_COMMANDS,
   type ConnectionMode,
   type ConnectError,
@@ -22,6 +23,8 @@ import {
   type MacPermission,
   type ShellMacAccess,
   type ShellMacInvite,
+  type ShellMacQuestion,
+  type ShellPairedMac,
   type ShellUpdateEvent,
   type SettingsTab,
   type TailscaleNodeName,
@@ -111,6 +114,8 @@ export type AppHost = {
   readonly updates: AppUpdates | undefined
   /** Agents using this Mac, on macOS only; the settings window only. */
   readonly macAccess: AppMacAccess | undefined
+  /** Answering for paired Macs, on iOS only. */
+  readonly approvals: AppApprovals | undefined
   /** The settings window, on macOS only; undefined on iOS. */
   readonly settingsWindow: AppSettingsWindow | undefined
   /**
@@ -212,6 +217,22 @@ export type AppTailscale = {
   setNodeName(name: string | null): Promise<TailscaleNodeNameSet>
 }
 
+export type AppApprovals = {
+  macs(): Promise<ShellPairedMac[]>
+  /** Pairs with the Mac whose link `listenForMacs` gave. */
+  pair(link: string): Promise<ShellPairedMac[]>
+  remove(id: string): Promise<ShellPairedMac[]>
+  /** What agents ask of the paired Macs that answer. */
+  questions(): Promise<ShellMacQuestion[]>
+  /** Answers one of them; a yes asks for Face ID first. */
+  answer(question: string, yes: boolean): Promise<void>
+  /**
+   * Hands on the link of each Mac's QR code the Camera opened the app with;
+   * nothing is paired until `pair`. Returns the unsubscribe function.
+   */
+  listenForMacs(found: (link: string) => void): () => void
+}
+
 export type AppUpdates = {
   /** Whether updates are automatic, and the newer release, or null. */
   check(): Promise<ShellUpdateStatus>
@@ -240,6 +261,10 @@ export type AppMacAccess = {
    * the workspace window forward.
    */
   disconnect(id: string, chat: boolean): Promise<ShellMacAccess>
+  /** The link that pairs one iPhone, for a QR code. */
+  pair(): Promise<string>
+  /** Removes a paired iPhone. */
+  unpair(id: string): Promise<ShellMacAccess>
 }
 
 /** The macOS settings window, which iOS does not have. */
@@ -355,6 +380,29 @@ export function createAppHost(
   const stored = () => {
     if (origin === null) throw new Error("No deployment address is stored")
     return origin
+  }
+  // Every link the app was opened with, the one that launched it included.
+  const listenForUrls = (found: (url: string) => void) => {
+    let stopped = false
+    let unlisten: (() => void) | undefined
+    const deliver = (urls: string[] | null) => {
+      if (!stopped) for (const url of urls ?? []) found(url)
+    }
+    void bridge.deepLinks
+      .current()
+      .then(deliver)
+      .catch(() => undefined)
+    void bridge.deepLinks
+      .listen(deliver)
+      .then((stop) => {
+        if (stopped) stop()
+        else unlisten = stop
+      })
+      .catch(() => undefined)
+    return () => {
+      stopped = true
+      unlisten?.()
+    }
   }
   const host: AppHost = {
     kind: "app",
@@ -489,6 +537,28 @@ export function createAppHost(
                 SHELL_COMMANDS.macAccessDisconnect,
                 { id, chat }
               ),
+            pair: () => bridge.invoke<string>(SHELL_COMMANDS.macAccessPair),
+            unpair: (id) =>
+              bridge.invoke<ShellMacAccess>(SHELL_COMMANDS.macAccessUnpair, {
+                id,
+              }),
+          }
+        : undefined,
+    approvals:
+      status.os === "ios"
+        ? {
+            macs: () => bridge.invoke(SHELL_COMMANDS.approvalsMacs),
+            pair: (link) =>
+              bridge.invoke(SHELL_COMMANDS.approvalsPair, { link }),
+            remove: (id) =>
+              bridge.invoke(SHELL_COMMANDS.approvalsRemove, { id }),
+            questions: () => bridge.invoke(SHELL_COMMANDS.approvalsQuestions),
+            answer: (question, yes) =>
+              bridge.invoke(SHELL_COMMANDS.approvalsAnswer, { question, yes }),
+            listenForMacs: (found) =>
+              listenForUrls((url) => {
+                if (url.startsWith(PAIR_MAC_LINK)) found(url)
+              }),
           }
         : undefined,
     settingsWindow:
@@ -562,14 +632,7 @@ export function createAppHost(
         if (stopped) stop()
         else unlisten.push(stop)
       }
-      void bridge.deepLinks
-        .current()
-        .then(deliver)
-        .catch(() => undefined)
-      void bridge.deepLinks
-        .listen(deliver)
-        .then(keep)
-        .catch(() => undefined)
+      keep(listenForUrls((url) => deliver([url])))
       // A tap opens its Session as the link naming it would.
       void bridge
         .pluginListener(

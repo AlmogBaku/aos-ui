@@ -14,12 +14,14 @@ import type { WorkspaceAdapter } from "@/runtime-adapters/contracts"
 
 import type { SettingsGroup } from "./app-notification-settings"
 import { MacAgents } from "./mac-access-agents"
+import { MacPhones } from "./mac-access-phones"
 import { MacPermissions, useMacAccess } from "./mac-access-permissions"
 
 /**
  * Settings › Computer use: the switch that lets agents ask to use it.
  * While it is on, the two permissions macOS has to give AOS, each with its own
- * Allow, and once both are given, the agents that connected.
+ * Allow, and once both are given, the agents that connected and the iPhones
+ * that may answer them.
  */
 export function MacAccessSettings({
   access,
@@ -63,6 +65,7 @@ export function MacAccessSettings({
     permit,
     refresh,
     disconnect,
+    unpair,
   } = useMacAccess(access)
   const id = useId()
   const agentsShown = status?.enabled === true && permitted
@@ -132,6 +135,19 @@ export function MacAccessSettings({
               rowClassName={rowClassName}
             />
           </Group>
+          {status.url === null ? null : (
+            <Group heading={copy.phones.heading}>
+              <MacPhones
+                phones={status.phones}
+                access={access}
+                busy={busy}
+                onPaired={refresh}
+                remove={unpair}
+                dictionary={dictionary}
+                rowClassName={rowClassName}
+              />
+            </Group>
+          )}
           <Group label={copy.terminal}>
             <CopyRow
               label={copy.terminal}

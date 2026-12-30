@@ -459,3 +459,24 @@ it("says when agents cannot reach this Mac", async () => {
   expect(await screen.findByText(words.noTailscale)).toBeVisible()
   expect(screen.queryByText(words.agents.add)).toBeNull()
 })
+
+it("pairs an iPhone with a code that goes once it was used, and removes it", async () => {
+  const user = userEvent.setup()
+  const { shell } = settingsWindow({
+    initialTab: "computer",
+    shell: fakeShell({ macAccess: { enabled: true } }),
+  })
+  const words = en.nativeApp.macAccess.phones
+  await user.click(await screen.findByRole("button", { name: words.start }))
+  expect(await screen.findByRole("img", { name: words.code })).toBeVisible()
+  expect(
+    await screen.findByText("Dana's iPhone", {}, { timeout: 2500 })
+  ).toBeVisible()
+  expect(screen.queryByRole("img", { name: words.code })).toBeNull()
+  await user.click(screen.getByRole("button", { name: words.remove }))
+  await waitFor(() => expect(screen.queryByText("Dana's iPhone")).toBeNull())
+  expect(shell.calls.at(-1)).toEqual({
+    command: SHELL_COMMANDS.macAccessUnpair,
+    args: { id: "phone-1" },
+  })
+})

@@ -36,12 +36,15 @@ use tokio::{
     time::Instant,
 };
 
-use crate::mac_access::{secret, FindView, MacAccess, Server, ViewServer, LIMIT, USAGE};
+use crate::{
+    mac_access::{secret, FindView, MacAccess, Question, Server, ViewServer, LIMIT, USAGE},
+    mac_phones::MacPhones,
+};
 
 /// How long a code from Settings works.
-const CODE: Duration = Duration::from_secs(10 * 60);
+pub const CODE: Duration = Duration::from_secs(10 * 60);
 /// Wrong codes that end every waiting one. A person starts again with Connect.
-const GUESSES: u32 = 20;
+pub const GUESSES: u32 = 20;
 const NAME_MAX: usize = 60;
 
 /// A connected agent, as the app config directory keeps it.
@@ -117,7 +120,7 @@ pub struct MacAgents {
     hours: AtomicU64,
 }
 
-fn hash(secret: &str) -> String {
+pub fn hash(secret: &str) -> String {
     Sha256::digest(secret.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -126,7 +129,7 @@ fn hash(secret: &str) -> String {
 
 /// A code to read and paste, `K7QM-3XRD`: 40 random bits, too many to guess
 /// in its ten minutes.
-fn short_code() -> Result<String, String> {
+pub fn short_code() -> Result<String, String> {
     const LETTERS: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let random = secret()?;
     let mut code: String = random
@@ -146,8 +149,8 @@ pub fn now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// An agent's name in one short line: it stands in the question.
-fn plain(name: &str) -> String {
+/// An agent's or a phone's name in one short line: it stands in the question.
+pub fn plain(name: &str) -> String {
     let words: Vec<&str> = name.split_whitespace().collect();
     let line: String = words
         .join(" ")
@@ -348,6 +351,13 @@ impl MacAgents {
         inner.connected.iter().any(|c| c.access.left().is_some())
     }
 
+    /// The questions that wait, each with the agent that asks.
+    pub fn questions(&self) -> Vec<(Arc<MacAccess>, Question)> {
+        let inner = self.inner();
+        let waiting = |c: &Connected| Some((c.access.clone(), c.access.question()?));
+        inner.connected.iter().filter_map(waiting).collect()
+    }
+
     fn with_view(&self, view: &str) -> Option<Arc<MacAccess>> {
         let inner = self.inner();
         let found = inner.connected.iter().find(|c| c.access.shows(view))?;
@@ -539,8 +549,13 @@ fn read_name(message: &[u8], mut at: usize) -> Option<(String, usize)> {
 }
 
 /// Serves each agent its tools at `/mcp`, and swaps codes for keys at
-/// `/connect`. Dropping it closes the open connections too.
-pub async fn serve(agents: Arc<MacAgents>, listener: TcpListener) -> std::io::Result<()> {
+/// `/connect`, and phones the questions at `/phone`. Dropping it closes the
+/// open connections too.
+pub async fn serve(
+    agents: Arc<MacAgents>,
+    phones: Arc<MacPhones>,
+    listener: TcpListener,
+) -> std::io::Result<()> {
     let all = agents.clone();
     let find: FindView = Arc::new(move |view| all.with_view(view));
     // It keeps no sessions, so callers without a key leave nothing behind.
@@ -557,6 +572,7 @@ pub async fn serve(agents: Arc<MacAgents>, listener: TcpListener) -> std::io::Re
         .fallback(mcp)
         .layer(Extension(view))
         .with_state(agents)
+        .merge(phones.routes())
         .into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app).await
 }

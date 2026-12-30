@@ -2,8 +2,8 @@
 //! tools on, once the person allows it.
 //!
 //! Every call that reaches the Mac needs a live **grant**. The first call
-//! without one asks the person, with a dialog here or `mac allow` in a
-//! terminal, and waits for the answer. Access ends [`IDLE`] after the agent's
+//! without one asks the person, with a dialog here, on a paired iPhone
+//! (`mac_phones.rs`) or `mac allow` in a terminal, and waits for the answer. Access ends [`IDLE`] after the agent's
 //! last call, a set number of hours after the yes however busy the agent is, and at once on
 //! Stop. Nothing about it is kept on disk, so a restart ends it too.
 //!
@@ -110,6 +110,15 @@ struct Drivers {
     view: AsyncMutex<Option<Arc<Client>>>,
 }
 
+/// The question that waits for the person.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    /// Random, so a yes to one never answers another.
+    pub id: String,
+    /// How long a yes can last.
+    pub hours: u64,
+}
+
 /// One agent's use of this Mac.
 pub struct MacAccess {
     /// The agent's name.
@@ -117,6 +126,8 @@ pub struct MacAccess {
     /// When it last used the Mac, in Unix seconds, or 0.
     used: AtomicU64,
     phase: watch::Sender<Phase>,
+    /// The id of the newest question, once the person sees it.
+    question: Mutex<Option<String>>,
     target: Mutex<Target>,
     /// The newest view; an older one in the chat stops asking for pictures.
     /// The secret of the newest view, which gets pictures and Stop with it.
@@ -152,6 +163,7 @@ impl MacAccess {
             used: AtomicU64::new(0),
             phase: watch::Sender::new(Phase::Closed),
             hours: AtomicU64::new(LIMIT),
+            question: Mutex::default(),
             target: Mutex::default(),
             shown: Mutex::default(),
             drivers: Drivers::default(),
@@ -180,6 +192,27 @@ impl MacAccess {
 
     pub fn is_asking(&self) -> bool {
         *self.phase.borrow() == Phase::Asking
+    }
+
+    /// What a paired phone shows, while it waits.
+    pub fn question(&self) -> Option<Question> {
+        let id = lock(&self.question).clone().filter(|_| self.is_asking())?;
+        Some(Question {
+            id,
+            hours: self.hours(),
+        })
+    }
+
+    /// Answers the question `id`; `false` when it no longer waits.
+    pub fn settle(self: &Arc<Self>, id: &str, yes: bool) -> bool {
+        if self.question().is_none_or(|question| question.id != id) {
+            return false;
+        }
+        if yes {
+            self.allow();
+            return true;
+        }
+        self.deny()
     }
 
     /// Opens access. While it is open, another yes starts its time again.
@@ -295,7 +328,7 @@ impl MacAccess {
         });
         if asks {
             let access = self.clone();
-            tokio::spawn(async move { access.question().await });
+            tokio::spawn(async move { access.ask_person().await });
         }
         let settled = phase.wait_for(|phase| *phase != Phase::Asking).await;
         match settled.map(|phase| *phase) {
@@ -306,8 +339,9 @@ impl MacAccess {
         }
     }
 
-    /// One question, until the dialog, the terminal or the clock settles it.
-    async fn question(self: Arc<Self>) {
+    /// One question, until the dialog, a phone, the terminal or the clock
+    /// settles it.
+    async fn ask_person(self: Arc<Self>) {
         // A yes that macOS then refuses would only confuse the person.
         if !(self.ready)().await {
             self.phase.send_if_modified(|phase| {
@@ -322,10 +356,11 @@ impl MacAccess {
         // macOS answers a process once: a driver started before it allowed AOS
         // would go on being refused.
         self.end_drivers().await;
+        *lock(&self.question) = secret().ok();
         let mut phase = self.phase.subscribe();
         tokio::select! {
             yes = (self.ask)(self.hours()) => {
-                // The terminal may have answered in the same moment.
+                // A phone or the terminal may have answered in the same moment.
                 if self.is_asking() {
                     if yes { self.allow(); } else { self.deny(); }
                 }

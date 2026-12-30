@@ -513,6 +513,25 @@ export type Dictionary = {
     /** The names put above each turn when several are copied. */
     copiedTurns: { user: string; assistant: string }
     /** Settings › General on a Mac: agents using this Mac. */
+    approvals: {
+      /** `{agent}` and `{mac}` are names. */
+      title: string
+      /** `{time}` is one of `hours`. */
+      body: string
+      hours: Record<1 | 2 | 4 | 8, string>
+      allow: string
+      deny: string
+      locked: string
+      answerFailed: string
+      pairTitle: string
+      pairBody: string
+      pair: string
+      cancel: string
+      pairFailed: string
+      macs: string
+      macsHint: string
+      remove: string
+    }
     macAccess: {
       heading: string
       allow: string
@@ -537,6 +556,17 @@ export type Dictionary = {
         unused: string
         /** It has its key and never reached this Mac with it. */
         disconnected: string
+        failed: string
+      }
+      phones: {
+        heading: string
+        pair: string
+        hint: string
+        start: string
+        scan: string
+        code: string
+        cancel: string
+        remove: string
         failed: string
       }
       terminal: string

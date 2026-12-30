@@ -11,6 +11,7 @@ import type {
   MacAccessHours,
   MacPermission,
   ShellMacAccess,
+  ShellMacQuestion,
   ShellUpdate,
   ShellUpdateStatus,
   ShellUpdateEvent,
@@ -74,6 +75,7 @@ export function fakeShell({
   update = null,
   automatic = true,
   macAccess = {},
+  macQuestions = [],
   macAllows = true,
   checks = [],
   signInSheet = true,
@@ -105,6 +107,8 @@ export function fakeShell({
   automatic?: boolean
   /** What `mac_access_status` answers; `mac_access_set` changes `enabled`. */
   macAccess?: Partial<ShellMacAccess>
+  /** iOS: what agents ask of the paired Macs. */
+  macQuestions?: ShellMacQuestion[]
   /** Whether the person allows what macOS asks, as soon as it asks. */
   macAllows?: boolean
   /** Releases later checks answer in turn, after `update`; the last repeats. */
@@ -135,6 +139,7 @@ export function fakeShell({
     name: "danas-mac",
     url: "http://100.64.0.7:4180/mcp",
     agents: [],
+    phones: [],
     permissions: { control: true, screen: true },
     hours: 4,
     terminal: "'/Applications/AOS.app/Contents/MacOS/aos' mac allow",
@@ -288,8 +293,28 @@ export function fakeShell({
             agents: mac.agents.filter(({ id }) => id !== named.id),
           }
           return mac as T
+        case SHELL_COMMANDS.macAccessPair:
+          // The iPhone scans it at once.
+          mac = {
+            ...mac,
+            phones: [...mac.phones, { id: "phone-1", name: "Dana's iPhone" }],
+          }
+          return "aos://pair-mac/?code=one-time-code" as T
+        case SHELL_COMMANDS.macAccessUnpair:
+          mac = {
+            ...mac,
+            phones: mac.phones.filter(({ id }) => id !== named.id),
+          }
+          return mac as T
         case SHELL_COMMANDS.macAccessStatus:
           return mac as T
+        case SHELL_COMMANDS.approvalsQuestions:
+          return macQuestions as T
+        case SHELL_COMMANDS.approvalsAnswer:
+          macQuestions = macQuestions.filter(({ id }) => id !== named.question)
+          return undefined as T
+        case SHELL_COMMANDS.approvalsPair:
+          return [{ id: "mac-1", name: "Studio" }] as T
         case SHELL_COMMANDS.tailscaleStart:
         case SHELL_COMMANDS.tailscaleStatus:
         case SHELL_COMMANDS.tailscaleDeviceServers:

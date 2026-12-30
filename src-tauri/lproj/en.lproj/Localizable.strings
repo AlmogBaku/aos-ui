@@ -68,3 +68,6 @@
 "mac.guide.done.hint" = "You can go back to AOS.";
 "mac.guide.icon" = "AOS app icon. Drag it into the list.";
 "mac.guide.close" = "Close";
+
+/* What Face ID is asked for (approvals.rs). */
+"phone.reason" = "Let {agent} use {mac}";

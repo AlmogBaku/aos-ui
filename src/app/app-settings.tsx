@@ -13,6 +13,7 @@ import {
   AppNotificationSettings,
   type SettingsGroup,
 } from "./app-notification-settings"
+import { PairedMacs } from "./mac-approvals"
 import { GatewayTailnetRow } from "./gateway-tailnet-row"
 import { ServerAddressSettings } from "./server-address-settings"
 
@@ -87,6 +88,13 @@ export function AppSettings({
             />
           </button>
         </Group>
+      ) : null}
+      {host.approvals ? (
+        <PairedMacs
+          approvals={host.approvals}
+          dictionary={dictionary}
+          group={Group}
+        />
       ) : null}
       <AppNotificationSettings
         dictionary={dictionary}

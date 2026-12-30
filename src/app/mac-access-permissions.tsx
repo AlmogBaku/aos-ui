@@ -94,6 +94,10 @@ export function useMacAccess(access: AppMacAccess) {
     (id: string, chat: boolean) => save(access.disconnect(id, chat)),
     [access, save]
   )
+  const unpair = useCallback(
+    (id: string) => save(access.unpair(id)),
+    [access, save]
+  )
 
   return {
     status,
@@ -105,6 +109,7 @@ export function useMacAccess(access: AppMacAccess) {
     permit,
     refresh,
     disconnect,
+    unpair,
   }
 }
 

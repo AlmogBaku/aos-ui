@@ -27,6 +27,12 @@ fn agents(yes: bool) -> Arc<MacAgents> {
 }
 
 impl MacAgents {
+    /// An agent that connected, for the tests of `mac_phones.rs`.
+    pub async fn join_for_test(&self, name: &str) -> Arc<MacAccess> {
+        self.join(name, name).await;
+        self.inner().connected[0].access.clone()
+    }
+
     async fn join(&self, id: &str, name: &str) -> String {
         let code = self.invite(id, name).unwrap();
         self.redeem(&code, HOME).await.unwrap()
@@ -177,7 +183,14 @@ async fn serving(
 ) -> (SocketAddr, tokio::task::JoinHandle<std::io::Result<()>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    (address, tokio::spawn(serve(agents.clone(), listener)))
+    (
+        address,
+        tokio::spawn(serve(
+            agents.clone(),
+            MacPhones::new(agents.clone(), || false),
+            listener,
+        )),
+    )
 }
 
 async fn send(address: SocketAddr, path: &str, headers: &str, body: &str) -> String {

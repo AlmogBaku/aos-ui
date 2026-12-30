@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mac-access-unpair"
+description = "Enables the mac_access_unpair command without any pre-configured scope."
+commands.allow = ["mac_access_unpair"]
+
+[[permission]]
+identifier = "deny-mac-access-unpair"
+description = "Denies the mac_access_unpair command without any pre-configured scope."
+commands.deny = ["mac_access_unpair"]
