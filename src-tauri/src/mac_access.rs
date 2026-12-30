@@ -356,6 +356,9 @@ impl MacAccess {
         // `--direct`: it works as this app, with the macOS permissions given
         // to AOS, and opens no socket another program could use them through.
         command.args(["mcp", "--direct"]).args(arguments);
+        // macOS asks once more at an app's first picture, and again about every
+        // 30 days. Without this the driver takes no picture until it was asked.
+        command.env("CUA_DRIVER_ALLOW_CAPTURE_CONSENT_ALERT", "1");
         let (transport, _) = TokioChildProcess::builder(command)
             .stderr(Stdio::null())
             .spawn()
