@@ -1,0 +1,271 @@
+/*
+ * Onboarding on iOS: agents at work above, the step within the thumb's reach
+ * below. The picture takes the room the step leaves.
+ */
+
+.stage {
+  --settle: cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden auto;
+  padding-block: env(safe-area-inset-top, 0px)
+    max(1rem, env(safe-area-inset-bottom, 0px));
+  background: radial-gradient(
+      36rem 26rem at 50% -4rem,
+      color-mix(in oklab, var(--primary) 26%, transparent),
+      transparent
+    )
+    var(--background);
+}
+
+.picture {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  /* From the top, so the cards stay put while the steps below change size. */
+  place-items: start center;
+  padding: clamp(1.25rem, 9dvh, 7rem) 1.25rem 1.25rem;
+  mask-image: linear-gradient(#000 calc(100% - 2.5rem), transparent);
+  transition:
+    opacity 500ms,
+    filter 500ms,
+    scale 900ms var(--settle);
+}
+
+.panel {
+  flex: none;
+  width: 100%;
+  max-width: 28rem;
+  margin-inline: auto;
+  padding-inline: 1.5rem;
+  transition: opacity 250ms;
+}
+
+/* A step to do: the agents wait behind it. */
+.stage[data-step="tailscale"] .picture {
+  opacity: 0.5;
+  filter: blur(3px);
+  scale: 0.93;
+}
+
+/* A server is being reached: they come back. */
+.stage[data-reaching] .picture,
+.stage[data-leaving] .picture {
+  opacity: 1;
+  filter: none;
+  scale: 1;
+}
+
+/* Typing: the field leads, and the keyboard takes the picture's room. */
+.stage[data-step="address"] .picture {
+  display: none;
+}
+
+.stage[data-step="address"] .panel {
+  padding-block-start: 2.5rem;
+}
+
+.panel[inert] {
+  opacity: 0;
+}
+
+.cards {
+  display: grid;
+  gap: 0.625rem;
+  width: 100%;
+  max-width: 22rem;
+  transition: translate 1000ms cubic-bezier(0.7, 0, 0.2, 1);
+}
+
+/* Connected: up to where the workspace's list stands. */
+.stage[data-leaving] .cards {
+  translate: 0 -3rem;
+}
+
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.875rem;
+  border-radius: 1rem;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+  background: var(--card);
+  box-shadow: 0 0.75rem 1.75rem -0.75rem
+    color-mix(in oklab, var(--primary) 32%, transparent);
+}
+
+:global(.dark) .card {
+  box-shadow: 0 0.75rem 1.5rem -0.75rem oklch(0 0 0 / 60%);
+}
+
+.card strong {
+  display: block;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.answers {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 600ms var(--settle),
+    opacity 200ms;
+}
+
+.answers > div {
+  display: flex;
+  gap: 0.5rem;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.answers b,
+.answers i {
+  margin-block-start: 0.625rem;
+  padding: 0.375rem 0.875rem;
+  border-radius: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-style: normal;
+}
+
+.answers b {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+.answers i {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+.cards[data-answered] .answers {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition-delay: 0ms, 250ms;
+}
+
+/* What the workspace arrives on. */
+.cover {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  visibility: hidden;
+  background: var(--background);
+}
+
+/* An iPad: one group in the middle, not the screen's two ends. */
+@media (min-width: 40rem) and (min-height: 50rem) {
+  .stage {
+    justify-content: center;
+  }
+
+  .stage .picture {
+    flex: none;
+    height: 26rem;
+    padding-block: 2rem;
+  }
+}
+
+@media (max-height: 34rem) {
+  .picture {
+    display: none;
+  }
+
+  .panel {
+    margin-block: auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card {
+    animation: arrive 800ms var(--settle) backwards;
+  }
+
+  .card:nth-child(2) {
+    animation-delay: 90ms;
+  }
+
+  .card:nth-child(3) {
+    animation-delay: 180ms;
+  }
+
+  /* The finger that answers: Send gives way just before the card closes. */
+  .answers b {
+    animation: press 3200ms linear infinite;
+  }
+
+  .cards[data-answered] .answers b {
+    animation: none;
+  }
+
+  .line {
+    display: block;
+    animation: words 400ms var(--settle);
+  }
+
+  .working {
+    animation: work 1.6s ease-in-out infinite alternate;
+  }
+
+  .step {
+    animation: step 520ms var(--settle);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picture,
+  .panel,
+  .cards,
+  .answers {
+    transition: none;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 2.5rem;
+    scale: 0.95;
+  }
+}
+
+@keyframes press {
+  0%,
+  88% {
+    scale: 1;
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent);
+  }
+  94% {
+    scale: 0.9;
+  }
+  100% {
+    scale: 1;
+    box-shadow: 0 0 0 0.625rem transparent;
+  }
+}
+
+@keyframes words {
+  from {
+    opacity: 0;
+    translate: 0 0.25rem;
+  }
+}
+
+@keyframes work {
+  to {
+    opacity: 0.55;
+  }
+}
+
+@keyframes step {
+  from {
+    opacity: 0.2;
+    filter: blur(5px);
+    translate: 0 0.75rem;
+  }
+}

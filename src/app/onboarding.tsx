@@ -2,7 +2,6 @@ import {
   type ComponentProps,
   useEffect,
   useId,
-  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -57,7 +56,7 @@ export type OnboardingHost = Pick<
 type Choice = "tailscale" | "device" | "address"
 
 /**
- * Onboarding, shown while no deployment address is stored: how this
+ * Onboarding on a Mac (`PhoneOnboarding` on iOS), shown while no deployment address is stored: how this
  * device reaches the deployment. Through the app's built-in Tailscale node
  * (sign in, then pick a gateway), with a plain address, and, when the device
  * already has its own Tailscale connection, through that one first. Every
@@ -321,9 +320,8 @@ function TailscaleSignIn({
 }
 
 /**
- * "Use your Tailscale connection": the device's own Tailscale. On macOS its
- * servers come from the Tailscale app; on iOS the gateway's name is typed. A
- * refused connect offers the built-in node instead.
+ * "Use your Tailscale connection": the servers of the Mac's own Tailscale app.
+ * A refused connect offers the built-in node instead.
  */
 function DeviceTailscale({
   locale,
@@ -340,24 +338,12 @@ function DeviceTailscale({
   onBack: () => void
   onOtherTailnet: () => void
 }) {
-  const deviceServers = host.tailscale.deviceServers
   const connect = (address: string) => host.connect(address, "device")
-  if (!deviceServers)
-    return (
-      <GatewayNameScreen
-        locale={locale}
-        copy={copy}
-        connect={connect}
-        onConnected={onConnected}
-        onBack={onBack}
-        onOtherTailnet={onOtherTailnet}
-      />
-    )
   return (
     <DeviceServers
       locale={locale}
       copy={copy}
-      read={deviceServers}
+      read={host.tailscale.deviceServers ?? host.tailscale.status}
       connect={connect}
       onConnected={onConnected}
       onBack={onBack}
@@ -714,107 +700,5 @@ function Disclosure({
       />
       {children}
     </button>
-  )
-}
-
-/**
- * iOS, the device's own Tailscale: the app cannot list the tailnet, so the
- * gateway's name is typed.
- */
-function GatewayNameScreen({
-  locale,
-  copy,
-  connect,
-  onConnected,
-  onBack,
-  onOtherTailnet,
-}: {
-  locale: Locale
-  copy: Copy
-  connect: (address: string) => Promise<ConnectResult>
-  onConnected: (result: ConnectResult) => void
-  onBack: () => void
-  onOtherTailnet: () => void
-}) {
-  const text = copy.onboarding.servers
-  const fieldId = useId()
-  const errorId = useId()
-  const field = useRef<HTMLInputElement>(null)
-  const [name, setName] = useState("")
-  const [checking, setChecking] = useState(false)
-  const [error, setError] = useState<ConnectError>()
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    const trimmed = name.trim()
-    if (checking || !trimmed) return
-    setChecking(true)
-    setError(undefined)
-    let result: ConnectResult
-    try {
-      result = await connect(gatewayAddress(trimmed))
-    } catch (refusal) {
-      setChecking(false)
-      setError(asConnectError(refusal))
-      field.current?.focus()
-      return
-    }
-    setChecking(false)
-    onConnected(result)
-  }
-
-  return (
-    <NativeScreen locale={locale} title={text.nameTitle} focusTitle>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        {text.nameBody}
-      </p>
-      <form className="mt-5" onSubmit={(event) => void submit(event)}>
-        <label className="text-sm font-medium" htmlFor={fieldId}>
-          {text.nameLabel}
-        </label>
-        <Input
-          ref={field}
-          id={fieldId}
-          className="mt-2"
-          type="text"
-          inputMode="url"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          dir="ltr"
-          required
-          placeholder="aos.tail1234.ts.net"
-          value={name}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
-          onChange={(event) => setName(event.target.value)}
-        />
-        {error ? (
-          <ConnectErrorMessage id={errorId} copy={copy} error={error}>
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-3"
-              onClick={onOtherTailnet}
-            >
-              {copy.onboarding.choices.otherTailnet}
-            </Button>
-          </ConnectErrorMessage>
-        ) : null}
-        <div className="mt-5 flex flex-wrap gap-2">
-          <Button type="submit" disabled={checking}>
-            {checking ? copy.address.checking : text.connect}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={checking}
-            onClick={onBack}
-          >
-            {copy.onboarding.back}
-          </Button>
-        </div>
-      </form>
-    </NativeScreen>
   )
 }

@@ -27,6 +27,7 @@ import type { ApplicationConfiguration } from "@shared/runtime-config"
 import { MacAccessOnboarding } from "./mac-access-onboarding"
 import { NativeScreen } from "./native-screen"
 import { Onboarding, type OnboardingHost } from "./onboarding"
+import { PhoneOnboarding } from "./onboarding-phone"
 import { OnboardingStage, type StagePicture } from "./onboarding-stage"
 import {
   LaunchFailureScreen,
@@ -234,12 +235,20 @@ export function NativeAppStart({
       <DocumentLocale locale={locale} />
       {stage.stage === "starting" || (stage.stage === "address" && !host) ? (
         <LaunchWaitingScreen locale={locale} dictionary={dictionary} />
+      ) : stage.stage === "address" && host?.os === "ios" && onboardingHost ? (
+        <PhoneOnboarding
+          locale={locale}
+          dictionary={dictionary}
+          host={onboardingHost}
+          leaving={leaving !== undefined}
+          onConnected={setLeaving}
+          onLeft={left}
+        />
       ) : (stage.stage === "address" || stage.stage === "mac-access") &&
         host &&
         onboardingHost ? (
         <OnboardingStage
           locale={locale}
-          mac={host.os === "macos"}
           picture={picture}
           words={dictionary.nativeApp.macAccess.onboarding.picture}
           leaving={leaving !== undefined}

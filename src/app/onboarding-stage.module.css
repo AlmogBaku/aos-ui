@@ -1,7 +1,7 @@
 /*
- * Onboarding's picture: on a Mac a small one that wakes as a server answers,
- * elsewhere the AOS mark coming together. Everything in the small Mac is sized
- * in `em` of its own screen, so it is one drawing at any width.
+ * The Mac's onboarding picture: a small Mac that wakes as a server answers.
+ * Everything in it is sized in `em` of its own screen, so it is one drawing at
+ * any width.
  */
 
 .mac {
@@ -254,75 +254,6 @@
   transition-delay: 700ms;
 }
 
-/*
- * The mark in its four pieces, each a window onto the one logo file: the top
- * arm, the two lower ones, and the core.
- */
-.mark {
-  --size: 6.5rem;
-  --core: radial-gradient(
-    circle at 50.1% 49.5%,
-    #000 calc(var(--size) * 0.219),
-    transparent calc(var(--size) * 0.22)
-  );
-  --arms: radial-gradient(
-    circle at 50.1% 49.5%,
-    transparent calc(var(--size) * 0.219),
-    #000 calc(var(--size) * 0.22)
-  );
-  position: relative;
-  width: var(--size);
-  aspect-ratio: 807 / 890;
-}
-
-.piece {
-  position: absolute;
-  inset: 0;
-  transition:
-    translate 700ms cubic-bezier(0.3, 1.45, 0.5, 1),
-    opacity 500ms;
-}
-
-.piece img {
-  width: 100%;
-  height: 100%;
-  -webkit-mask-image: var(--arms);
-  mask-image: var(--arms);
-}
-
-.piece:nth-child(1) img {
-  clip-path: inset(0 0 69.5% 0);
-}
-
-.piece:nth-child(2) img {
-  clip-path: inset(30.5% 49.75% 0 0);
-}
-
-.piece:nth-child(3) img {
-  clip-path: inset(30.5% 0 0 50.25%);
-}
-
-.core img {
-  -webkit-mask-image: var(--core);
-  mask-image: var(--core);
-}
-
-.mark:not([data-awake]) .piece:not(.core) {
-  opacity: 0.35;
-}
-
-.mark:not([data-awake]) .piece:nth-child(1) {
-  translate: 0 -9%;
-}
-
-.mark:not([data-awake]) .piece:nth-child(2) {
-  translate: -8% 5%;
-}
-
-.mark:not([data-awake]) .piece:nth-child(3) {
-  translate: 8% 5%;
-}
-
 .panel {
   transition: opacity 250ms;
 }
@@ -349,10 +280,6 @@
     animation: ripple 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
   }
 
-  .mark[data-reaching]:not([data-awake]) .core {
-    animation: beat 600ms ease-in-out infinite alternate;
-  }
-
   .step {
     animation: step 520ms cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -360,7 +287,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mac *,
-  .mark *,
   .panel {
     transition: none;
   }
@@ -380,12 +306,6 @@
   to {
     opacity: 0;
     scale: 4.5;
-  }
-}
-
-@keyframes beat {
-  to {
-    scale: 1.14;
   }
 }
 

@@ -11,6 +11,7 @@ import type { Dictionary } from "@/lib/i18n/dictionary"
 import { cn } from "@/lib/utils"
 
 import { NativeScreenFrame } from "./native-screen"
+import { finished, reducedMotion } from "./onboarding-motion"
 import styles from "./onboarding-stage.module.css"
 
 /** What onboarding's picture shows. */
@@ -27,19 +28,15 @@ export type StagePicture = {
 
 type Words = Dictionary["nativeApp"]["macAccess"]["onboarding"]["picture"]
 
-const reducedMotion = () =>
-  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
-
 /**
  * Onboarding's window: its steps beside one picture that stays from the first
- * step to the last and changes as they are taken. On a Mac the picture is a
- * small Mac, showing what the person is asked to allow; elsewhere it is the
- * AOS mark. The picture is decoration: every step says the same in words.
+ * step to the last and changes as they are taken: a small Mac, showing what
+ * the person is asked to allow. iOS has its own (`PhoneOnboarding`). The
+ * picture is decoration: every step says the same in words.
  * With `leaving` the window moves into the picture, then `onLeft` runs.
  */
 export function OnboardingStage({
   locale,
-  mac,
   picture,
   words,
   leaving,
@@ -47,7 +44,6 @@ export function OnboardingStage({
   children,
 }: {
   locale: Locale
-  mac: boolean
   picture: StagePicture
   words: Words
   leaving: boolean
@@ -61,15 +57,13 @@ export function OnboardingStage({
   useEffect(() => {
     if (!leaving) return
     let active = true
-    void openOut(screen.current, drawing.current, cover.current, mac).then(
-      () => {
-        if (active) onLeft()
-      }
-    )
+    void openOut(screen.current, drawing.current, cover.current).then(() => {
+      if (active) onLeft()
+    })
     return () => {
       active = false
     }
-  }, [leaving, mac, onLeft])
+  }, [leaving, onLeft])
 
   return (
     <>
@@ -77,35 +71,19 @@ export function OnboardingStage({
         className="@container h-dvh overflow-x-clip overflow-y-auto bg-background"
         dir={locale === "he" ? "rtl" : "ltr"}
       >
-        <div
-          className={cn(
-            "mx-auto flex min-h-dvh flex-col items-center justify-center gap-8 px-6 py-12",
-            mac &&
-              "@4xl:grid @4xl:max-w-6xl @4xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] @4xl:gap-16 @4xl:px-12"
-          )}
-        >
+        <div className="mx-auto flex min-h-dvh flex-col items-center justify-center gap-8 px-6 py-12 @4xl:grid @4xl:max-w-6xl @4xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] @4xl:gap-16 @4xl:px-12">
           <div
             ref={drawing}
             aria-hidden="true"
-            className={cn(
-              "relative z-1 flex flex-col items-center",
-              mac &&
-                "w-full max-w-sm @4xl:order-last @4xl:max-w-none [@media(max-height:44rem)]:max-w-56"
-            )}
+            className="relative z-1 flex w-full max-w-sm flex-col items-center @4xl:order-last @4xl:max-w-none [@media(max-height:44rem)]:max-w-56"
           >
-            {mac ? (
-              <SmallMac picture={picture} words={words} screen={screen} />
-            ) : (
-              <Mark picture={picture} mark={screen} />
-            )}
+            <SmallMac picture={picture} words={words} screen={screen} />
           </div>
           <div
             className={cn(styles.panel, "w-full max-w-md")}
             inert={leaving ? true : undefined}
           >
-            <NativeScreenFrame value={mac ? "beside" : "below"}>
-              {children}
-            </NativeScreenFrame>
+            <NativeScreenFrame value="beside">{children}</NativeScreenFrame>
           </div>
         </div>
       </main>
@@ -116,31 +94,24 @@ export function OnboardingStage({
 
 /**
  * Moves in on the picture until `screen` fills the window, and fades to the
- * workspace's background on the way. The mark, which has no screen, only
- * comes a little closer once its pieces have met.
+ * workspace's background on the way.
  */
 async function openOut(
   screen: HTMLElement | null,
   picture: HTMLElement | null,
-  cover: HTMLElement | null,
-  mac: boolean
+  cover: HTMLElement | null
 ) {
   if (!screen || !picture || !cover?.animate || reducedMotion()) return
   const from = screen.getBoundingClientRect()
   const around = picture.getBoundingClientRect()
   const x = from.left + from.width / 2
   const y = from.top + from.height / 2
-  const scale = mac
-    ? Math.max(window.innerWidth / from.width, window.innerHeight / from.height)
-    : 1.25
-  const move = mac
-    ? `translate(${window.innerWidth / 2 - x}px, ${window.innerHeight / 2 - y}px)`
-    : "translate(0px, 0px)"
-  const timing = {
-    duration: mac ? 900 : 500,
-    delay: mac ? 0 : 650,
-    fill: "forwards",
-  } as const
+  const scale = Math.max(
+    window.innerWidth / from.width,
+    window.innerHeight / from.height
+  )
+  const move = `translate(${window.innerWidth / 2 - x}px, ${window.innerHeight / 2 - y}px)`
+  const timing = { duration: 900, delay: 0, fill: "forwards" } as const
   picture.style.transformOrigin = `${x - around.left}px ${y - around.top}px`
   picture.animate(
     [
@@ -152,18 +123,12 @@ async function openOut(
   const fading = cover.animate(
     [
       { visibility: "visible", opacity: 0 },
-      { visibility: "visible", opacity: 0, offset: mac ? 0.6 : 0 },
+      { visibility: "visible", opacity: 0, offset: 0.6 },
       { visibility: "visible", opacity: 1 },
     ],
     timing
   )
-  // A window out of sight may not run its animations; it opens all the same.
-  await Promise.race([
-    fading.finished.catch(() => undefined),
-    new Promise((resolve) =>
-      setTimeout(resolve, timing.delay + timing.duration + 250)
-    ),
-  ])
+  await finished(fading, timing)
 }
 
 function SmallMac({
@@ -298,36 +263,5 @@ function Pointer({
     >
       <path d="M2 1v19l5-4.5 3.2 7.6 3.6-1.5-3.2-7.4H17z" />
     </svg>
-  )
-}
-
-/** The AOS mark, apart until a server answers. */
-function Mark({
-  picture: { awake, reaching },
-  mark,
-}: {
-  picture: StagePicture
-  mark: React.Ref<HTMLDivElement>
-}) {
-  return (
-    <>
-      <div
-        ref={mark}
-        className={styles.mark}
-        data-awake={awake || undefined}
-        data-reaching={reaching || undefined}
-      >
-        {[0, 1, 2, 3].map((piece) => (
-          <span
-            key={piece}
-            className={cn(styles.piece, piece === 3 && styles.core)}
-          >
-            <img src="/logo-light.svg" alt="" className="dark:hidden" />
-            <img src="/logo-dark.svg" alt="" className="hidden dark:block" />
-          </span>
-        ))}
-      </div>
-      <span className="aos-wordmark mt-5 text-base">AOS</span>
-    </>
   )
 }

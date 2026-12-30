@@ -23,7 +23,7 @@ export type SignInHost = Pick<AppHost, "tailscale" | "openExternal">
  * (iOS, which keeps the person's Safari sign-ins), otherwise, or when the
  * sheet cannot open, in the browser.
  */
-function openSignInPage(host: SignInHost, url: string) {
+export function openSignInPage(host: SignInHost, url: string) {
   const sheet = host.tailscale.signInSheet
   if (!sheet) {
     host.openExternal(url)

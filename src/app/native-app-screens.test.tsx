@@ -30,6 +30,7 @@ import { useFakeClock } from "../../test/support/fake-clock"
 import { AppUpdateSettings, useAppUpdate } from "./app-update"
 import { AppSignInWatch, NativeAppStart } from "./native-app"
 import { Onboarding } from "./onboarding"
+import { PhoneOnboarding } from "./onboarding-phone"
 import { ServerAddressScreen } from "./server-address-screen"
 import { ServerAddressSettings } from "./server-address-settings"
 import { UpdateAppScreen } from "./update-app-screen"
@@ -140,18 +141,27 @@ function onboarding(
   const launch = shellStatus({ storedOrigin: null, mode: null, ...status })
   const shell = fakeShell({ status: launch, ...shellOptions })
   const onConnected = vi.fn()
+  const props = {
+    locale: "en",
+    dictionary: en,
+    host: createAppHost(shell.bridge, launch),
+    onConnected,
+    pollInterval: 100,
+  } as const
   render(
-    <Onboarding
-      locale="en"
-      dictionary={en}
-      host={createAppHost(shell.bridge, launch)}
-      onConnected={onConnected}
-      pollInterval={100}
-    />
+    launch.os === "ios" ? (
+      <PhoneOnboarding {...props} leaving={false} onLeft={vi.fn()} />
+    ) : (
+      <Onboarding {...props} />
+    )
   )
   const commands = () => shell.calls.map(({ command }) => command)
   return { shell, onConnected, commands }
 }
+
+const phone = onboardingCopy.phone
+const tap = (name: string | RegExp) =>
+  userEvent.setup().click(screen.getByRole("button", { name }))
 
 const radios = () => screen.getAllByRole("radio")
 const choose = (name: string) => {
@@ -240,7 +250,7 @@ describe("onboarding", () => {
       const sheetCommands = () =>
         commands().filter((command) => command.startsWith("tailscale_sign_in"))
 
-      choose(ways.tailscale)
+      fireEvent.click(screen.getByRole("button", { name: phone.tailscale }))
       await act(() => clock.advance(100))
       expect(sheetCommands()).toEqual(["tailscale_sign_in_open"])
       expect(shell.openedUrls, "Safari only when no sheet showed").toEqual(
@@ -368,28 +378,69 @@ describe("onboarding", () => {
     }
   )
 
-  it("asks for the gateway's name on iOS, where the device's servers cannot be listed", async () => {
-    const user = userEvent.setup()
-    const connect = vi.fn(async () => CONNECTED)
-    const { commands } = onboarding(
-      { os: "ios", deviceTailscale: true },
-      { connect }
+  it("on iOS connects the server that is tapped, and says why when it cannot", async () => {
+    let refused = true
+    const connect = vi.fn(async () => {
+      if (refused) throw { code: "no_identity", detail: "synthetic" }
+      return CONNECTED
+    })
+    const { onConnected } = onboarding(
+      { os: "ios" },
+      {
+        connect,
+        tailscale: running([server("build-box", false), server("aos", true)]),
+      }
     )
 
-    choose(ways.device)
-    await user.type(
-      screen.getByLabelText(onboardingCopy.servers.nameLabel),
-      "aos.tail1234.ts.net"
+    await tap(phone.tailscale)
+    await screen.findByRole("heading", { name: phone.foundTitle })
+    expect(screen.queryByRole("button", { name: /^build-box/u })).toBeNull()
+
+    await tap(/^aos/u)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      copy.errors.no_identity
     )
-    await user.click(
-      screen.getByRole("button", { name: onboardingCopy.servers.connect })
-    )
-    expect(connect).toHaveBeenCalledWith(
+    expect(onConnected).not.toHaveBeenCalled()
+
+    refused = false
+    await tap(/^aos/u)
+    expect(connect).toHaveBeenLastCalledWith(
       "https://aos.tail1234.ts.net",
-      "device"
+      "tailscale"
     )
-    expect(commands()).not.toContain("tailscale_device_servers")
+    await vi.waitFor(() => expect(onConnected).toHaveBeenCalledWith(CONNECTED))
   })
+
+  it("on iOS finds a server that came online after the first look", async () => {
+    let servers: TailnetServer[] = []
+    onboarding({ os: "ios" }, { tailscale: () => running(servers) })
+
+    await tap(phone.tailscale)
+    await screen.findByRole("heading", { name: phone.noneTitle })
+    servers = [server("aos", true), server("aos-staging", true)]
+    await tap(phone.lookAgain)
+
+    await screen.findByRole("heading", { name: phone.chooseTitle })
+    expect(screen.getByRole("button", { name: /^aos-staging/u })).toBeVisible()
+  })
+
+  it.each([
+    { typed: "aos.tail1234.ts.net", deviceTailscale: true, mode: "device" },
+    { typed: "aos.tail1234.ts.net", deviceTailscale: false, mode: "address" },
+    { typed: "aos.example", deviceTailscale: true, mode: "address" },
+  ])(
+    "on iOS connects the typed $typed as $mode when the device's own Tailscale is $deviceTailscale",
+    async ({ typed, deviceTailscale, mode }) => {
+      const connect = vi.fn(async () => CONNECTED)
+      onboarding({ os: "ios", deviceTailscale }, { connect })
+
+      await tap(phone.address)
+      await userEvent.setup().type(screen.getByRole("textbox"), typed)
+      await tap(copy.address.submit)
+
+      expect(connect).toHaveBeenCalledWith(`https://${typed}`, mode)
+    }
+  )
 })
 
 /** The launch's theme provider reads the system appearance. */
@@ -427,14 +478,19 @@ describe("letting agents use this Mac, at the end of onboarding", () => {
       />
     )
     const user = userEvent.setup()
-    await user.click(
-      await screen.findByRole("radio", { name: onboardingCopy.choices.address })
-    )
-    await user.click(
-      screen.getByRole("button", { name: onboardingCopy.continue })
-    )
-    await user.type(screen.getByLabelText(copy.address.label), CONNECTED.origin)
-    await user.click(screen.getByRole("button", { name: copy.address.submit }))
+    if (os === "ios") {
+      await screen.findByRole("heading", { name: phone.title })
+      await tap(phone.address)
+    } else {
+      await user.click(
+        await screen.findByRole("radio", {
+          name: onboardingCopy.choices.address,
+        })
+      )
+      await tap(onboardingCopy.continue)
+    }
+    await user.type(screen.getByRole("textbox"), CONNECTED.origin)
+    await tap(copy.address.submit)
     return { user, onReady, shell }
   }
 
@@ -530,17 +586,12 @@ describe("changing an unreachable address at launch", () => {
     return { forget, onReady }
   }
 
-  /** Onboarding's typed address, submitted. */
+  /** iOS onboarding's typed address, submitted. */
   async function connectTo(address: string) {
-    const user = userEvent.setup()
-    await user.click(
-      await screen.findByRole("radio", { name: onboardingCopy.choices.address })
-    )
-    await user.click(
-      screen.getByRole("button", { name: onboardingCopy.continue })
-    )
-    await user.type(screen.getByLabelText(copy.address.label), address)
-    await user.click(screen.getByRole("button", { name: copy.address.submit }))
+    await screen.findByRole("heading", { name: phone.title })
+    await tap(phone.address)
+    await userEvent.setup().type(screen.getByRole("textbox"), address)
+    await tap(copy.address.submit)
   }
 
   it("on the Mac, forgets the address, which restarts the app", async () => {
