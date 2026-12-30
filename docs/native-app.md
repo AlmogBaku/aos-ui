@@ -459,6 +459,8 @@ nothing else to install.
    Settings (`src-tauri/src/mac_guide.rs`) points at its switch, or, when AOS is
    not in the list, shows how to drag its icon in. The row shows **Allowed**
    once macOS does.
+   At an agent's first picture, and again about every 30 days, macOS also asks
+   whether AOS may capture the screen directly; allow that too.
 3. In Settings, **Computer use**, choose an agent beside **Connect an agent** and
    press **Connect**. AOS opens a chat that asks the agent to add this Mac to
    its MCP servers. Its row shows **Connected** once it has.

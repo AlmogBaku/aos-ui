@@ -33,7 +33,8 @@ use crate::{
     MAIN_WINDOW,
 };
 
-const PORT: u16 = 4180;
+/// A debug build has its own, so it runs beside the installed app.
+const PORT: u16 = if cfg!(debug_assertions) { 4181 } else { 4180 };
 /// How often it looks for the Tailscale address while it has none, and tells
 /// the updater that the app is in use.
 const TICK: Duration = Duration::from_secs(10);
