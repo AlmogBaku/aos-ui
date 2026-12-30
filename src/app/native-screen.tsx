@@ -13,10 +13,10 @@ import styles from "./onboarding-stage.module.css"
 
 /**
  * Where a native screen stands: alone, as a card in the middle of the window,
- * or as a step of onboarding, `beside` its picture or `below` the large mark
+ * or as a step of the Mac's onboarding, `beside` its picture
  * (`OnboardingStage`).
  */
-const FrameContext = createContext<"alone" | "beside" | "below">("alone")
+const FrameContext = createContext<"alone" | "beside">("alone")
 export const NativeScreenFrame = FrameContext.Provider
 
 /**
@@ -44,8 +44,7 @@ export function NativeScreen({
   useEffect(() => {
     if (focusTitle) heading.current?.focus()
   }, [focusTitle, title])
-  const frame = useContext(FrameContext)
-  const alone = frame === "alone"
+  const alone = useContext(FrameContext) === "alone"
   const screen = (
     <section
       // A step of onboarding enters as itself.
@@ -59,28 +58,26 @@ export function NativeScreen({
       aria-labelledby="native-screen-title"
       dir={locale === "he" ? "rtl" : "ltr"}
     >
-      {frame === "below" ? null : (
-        <div className="mb-7 flex items-center gap-3">
-          {/* The app's theme, not the system's, picks the logo's colours. */}
-          <span className="flex size-11 items-center justify-center overflow-hidden rounded-2xl bg-secondary">
-            <img
-              src="/logo-light.svg"
-              alt=""
-              width={40}
-              height={40}
-              className="size-10 object-contain dark:hidden"
-            />
-            <img
-              src="/logo-dark.svg"
-              alt=""
-              width={40}
-              height={40}
-              className="hidden size-10 object-contain dark:block"
-            />
-          </span>
-          <span className="aos-wordmark text-base">AOS</span>
-        </div>
-      )}
+      <div className="mb-7 flex items-center gap-3">
+        {/* The app's theme, not the system's, picks the logo's colours. */}
+        <span className="flex size-11 items-center justify-center overflow-hidden rounded-2xl bg-secondary">
+          <img
+            src="/logo-light.svg"
+            alt=""
+            width={40}
+            height={40}
+            className="size-10 object-contain dark:hidden"
+          />
+          <img
+            src="/logo-dark.svg"
+            alt=""
+            width={40}
+            height={40}
+            className="hidden size-10 object-contain dark:block"
+          />
+        </span>
+        <span className="aos-wordmark text-base">AOS</span>
+      </div>
       <h1
         ref={heading}
         id="native-screen-title"

@@ -368,7 +368,9 @@ tailnet's online nodes through the Tailscale app's local API, found the way
 the `tailscale` command finds it, and probes them as above; on iOS the person
 types the server's name.
 
-1. On first launch the app shows onboarding. In the `address` mode the
+1. On first launch the app shows onboarding. On iOS it offers the built-in
+   Tailscale sign-in or a typed address; a typed `.ts.net` name uses the
+   `device` mode when the device is on a tailnet. In the `address` mode the
    operator enters the `https://` address they open AOS at in a browser.
 2. The shell validates the address: it must be a bare origin, serve
    `/runtime-config.json` in `aos` mode, and answer `GET /api/v1/runtime`. A

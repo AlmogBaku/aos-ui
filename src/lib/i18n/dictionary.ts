@@ -494,9 +494,36 @@ export type Dictionary = {
         noneTitle: string
         noneBody: string
         /** iOS, the device's own Tailscale connection: the name is typed. */
-        nameTitle: string
-        nameBody: string
-        nameLabel: string
+      }
+      phone: {
+        title: string
+        body: string
+        tailscale: string
+        address: string
+        signInBody: string
+        foundTitle: string
+        chooseTitle: string
+        noneTitle: string
+        noneBody: string
+        signedInAs: string
+        otherAccount: string
+        open: string
+        opening: string
+        lookAgain: string
+        looking: string
+        addressTitle: string
+        addressBody: string
+        picture: {
+          research: string
+          reading: string
+          inbox: string
+          question: string
+          send: string
+          notYet: string
+          sent: string
+          builder: string
+          passed: string
+        }
       }
     }
     /**
