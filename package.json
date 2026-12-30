@@ -24,7 +24,8 @@
     "test:watch": "vitest --project !gate",
     "test:e2e": "playwright test",
     "tauri": "tauri",
-    "app:mac:dev": "tauri dev --no-dev-server",
+    "app:mac:dev": "tauri dev --no-dev-server --config src-tauri/tauri.dev.json",
+    "app:mac:test": "tauri build --debug --bundles app --config src-tauri/tauri.dev.json",
     "app:mac": "tauri build --bundles app",
     "app:ios:init": "tauri ios init && bash scripts/ios-after-init.sh",
     "app:ios:dev": "tauri ios dev --no-dev-server"
