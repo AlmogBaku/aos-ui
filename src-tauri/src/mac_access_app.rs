@@ -1,14 +1,11 @@
 //! `mac_agents.rs` in the app: the switch and the agents in Settings, the
-//! address on the tailnet, the macOS permissions (`mac_helper.rs`), the dialog, and
-//! `mac …` from a terminal.
+//! address on the tailnet, the macOS permissions (`mac_helper.rs`) and the dialog.
 //!
 //! Off until the operator turns it on. It listens only on this Mac's own
 //! Tailscale address, never on every interface.
 
 use std::{
-    io::{Read, Write},
     net::{IpAddr, SocketAddr},
-    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
@@ -16,13 +13,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::{async_runtime::JoinHandle, AppHandle, Manager, Runtime, State, WebviewWindow};
-use tokio::{
-    net::{TcpListener, UnixListener},
-    process::Child,
-};
+use tokio::{net::TcpListener, process::Child};
 
 use crate::{
-    mac_access::{MacAccess, LIMIT, LIMITS, USAGE},
+    mac_access::{MacAccess, LIMIT, LIMITS},
     mac_agents::{self, Agent, AgentStatus, MacAgents},
     mac_helper::{self, MacPermission, MacPermissions},
     mac_phones::{MacPhones, Phone, PhoneStatus},
@@ -41,7 +35,6 @@ const PORT: u16 = if cfg!(debug_assertions) { 4181 } else { 4180 };
 const TICK: Duration = Duration::from_secs(10);
 /// The switch, the time limit, the agents and the phones, in the app config directory.
 const FILE: &str = "mac-access.json";
-const SOCKET: &str = "mac.sock";
 /// Held from reading the file to writing it: a command and an agent that
 /// connects can change it at once.
 static STORE: Mutex<()> = Mutex::new(());
@@ -81,8 +74,6 @@ pub struct MacAccessStatus {
     phones: Vec<PhoneStatus>,
     permissions: MacPermissions,
     hours: u64,
-    /// What a terminal runs to answer.
-    terminal: String,
 }
 
 /// `ShellMacInvite` in `src/host/shell-contract.ts`: what one agent needs to
@@ -177,7 +168,6 @@ fn server_name(computer: Option<&str>, host: &str) -> String {
 }
 
 async fn status_of(stored: Stored, state: &MacAccessApp) -> MacAccessStatus {
-    let program = std::env::current_exe().unwrap_or_default();
     MacAccessStatus {
         name: server_name(device_name().as_deref(), &device_host_name()),
         url: base_url().await.map(|base| format!("{base}/mcp")),
@@ -186,7 +176,6 @@ async fn status_of(stored: Stored, state: &MacAccessApp) -> MacAccessStatus {
         enabled: stored.enabled,
         hours: stored.hours,
         permissions: mac_helper::permissions().await,
-        terminal: format!("'{}' mac allow", program.display()),
     }
 }
 
@@ -247,7 +236,7 @@ pub async fn mac_access_set<R: Runtime>(
         state.agents.stop_all().await;
         state.phones.cancel();
         if enabled {
-            run(&app, &dir);
+            run(&app);
         }
     }
     Ok(told(window.label(), status_of(now, &state).await))
@@ -423,11 +412,11 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         Box::new(move |phones| change(&file, |now| now.phones = phones.to_vec()).map(|_| ())),
     );
     if stored.enabled {
-        run(app, &dir);
+        run(app);
     }
 }
 
-fn run<R: Runtime>(app: &AppHandle<R>, dir: &Path) {
+fn run<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<MacAccessApp>();
     let agents = state.agents.clone();
     let tailnet = {
@@ -443,20 +432,6 @@ fn run<R: Runtime>(app: &AppHandle<R>, dir: &Path) {
             }
         }
     };
-    let terminal = {
-        let (agents, socket) = (agents.clone(), dir.join(SOCKET));
-        async move {
-            // Left behind by a run that did not end cleanly.
-            let _ = std::fs::remove_file(&socket);
-            if let Ok(listener) = UnixListener::bind(&socket) {
-                use std::os::unix::fs::PermissionsExt;
-                let owner_only = std::fs::Permissions::from_mode(0o600);
-                if std::fs::set_permissions(&socket, owner_only).is_ok() {
-                    mac_agents::serve_terminal(agents, listener).await;
-                }
-            }
-        }
-    };
     let app_handle = app.clone();
     let busy = async move {
         loop {
@@ -469,43 +444,7 @@ fn run<R: Runtime>(app: &AppHandle<R>, dir: &Path) {
     };
     let mut running = lock(&state.running);
     running.push(tauri::async_runtime::spawn(tailnet));
-    running.push(tauri::async_runtime::spawn(terminal));
     running.push(tauri::async_runtime::spawn(busy));
-}
-
-/// `<app> mac allow|deny [agent]|stop|status` in a terminal: asks the running app and
-/// answers the exit code.
-pub fn terminal(identifier: &str, words: &[String]) -> i32 {
-    if words.is_empty() {
-        eprintln!("{USAGE}");
-        return 2;
-    }
-    let line = words.join(" ").replace('\n', " ");
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let socket = home
-        .join("Library/Application Support")
-        .join(identifier)
-        .join(SOCKET);
-    let asked = UnixStream::connect(socket).and_then(|mut stream| {
-        writeln!(stream, "{line}")?;
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer)?;
-        Ok(answer)
-    });
-    match asked {
-        Ok(answer) => {
-            println!("{answer}");
-            0
-        }
-        Err(_) => {
-            eprintln!(
-                "AOS is not open, or \"Let agents ask to use this Mac\" is off in its Settings."
-            );
-            1
-        }
-    }
 }
 
 #[cfg(test)]
@@ -548,7 +487,6 @@ mod tests {
             }],
             permissions: MacPermissions::default(),
             hours: LIMIT,
-            terminal: String::new(),
         };
         let workspace = told(MAIN_WINDOW, status());
         assert!(workspace.agents.is_empty() && workspace.phones.is_empty());

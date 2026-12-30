@@ -262,7 +262,7 @@ export type ShellUpdateEvent =
  * agents may ask to use this Mac, and which connected. `url` is null
  * while this Mac is not on Tailscale. Turning it off ends what they are
  * doing and keeps them. No command allows a request: only the shell's own
- * dialog, a paired iPhone and a terminal on this Mac do.
+ * dialog and a paired iPhone do.
  *
  * `mac_access_invite({ id, name })` makes what one agent connects with, and
  * `mac_access_disconnect({ id, chat })` cancels its key; `chat` shows the
@@ -317,8 +317,6 @@ export type ShellMacAccess = {
   permissions: Record<MacPermission, boolean>
   /** How long one yes can last. */
   hours: MacAccessHours
-  /** The command that answers a request from a terminal. */
-  terminal: string
 }
 
 /** iOS: a Mac this iPhone answers for (`src-tauri/src/approvals.rs`). */

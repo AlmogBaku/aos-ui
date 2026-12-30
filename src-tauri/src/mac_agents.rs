@@ -31,13 +31,12 @@ use rmcp::transport::streamable_http_server::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::{TcpListener, UdpSocket, UnixListener},
+    net::{TcpListener, UdpSocket},
     time::Instant,
 };
 
 use crate::{
-    mac_access::{secret, FindView, MacAccess, Question, Server, ViewServer, LIMIT, USAGE},
+    mac_access::{secret, FindView, MacAccess, Question, Server, ViewServer, LIMIT},
     mac_phones::MacPhones,
 };
 
@@ -389,68 +388,6 @@ impl MacAgents {
         }
         Some(mcp)
     }
-
-    /// One line from `mac` in a terminal, and its answer. `allow` and `deny`
-    /// take an agent's name; without one they answer whoever is asking.
-    async fn command_line(&self, line: &str) -> String {
-        let (word, name) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
-        let all: Vec<Arc<MacAccess>> = self
-            .inner()
-            .connected
-            .iter()
-            .map(|c| c.access.clone())
-            .collect();
-        let names = || {
-            let names: Vec<&str> = all.iter().map(|access| access.name()).collect();
-            names.join(", ")
-        };
-        let named = |access: &&Arc<MacAccess>| {
-            name.is_empty() || access.name().to_lowercase() == name.trim().to_lowercase()
-        };
-        match word {
-            "allow" | "deny" => {
-                let mut chosen: Vec<_> = all.iter().filter(named).collect();
-                if name.is_empty() && chosen.iter().any(|access| access.is_asking()) {
-                    chosen.retain(|access| access.is_asking());
-                }
-                match chosen[..] {
-                    [] if all.is_empty() => {
-                        "No agent is connected. Connect one in AOS, Settings, Computer use.".into()
-                    }
-                    [] => format!("No such agent. Connected: {}", names()),
-                    [one] => one.command_line(word).await,
-                    _ if word == "deny" && name.is_empty() => {
-                        let mut answers = Vec::new();
-                        for access in chosen {
-                            answers.push(access.command_line(word).await);
-                        }
-                        answers.join("\n")
-                    }
-                    _ => format!(
-                        "Which agent? Add its name: mac {word} <name>. Connected: {}",
-                        names()
-                    ),
-                }
-            }
-            "stop" => {
-                for access in &all {
-                    access.stop().await;
-                }
-                "Stopped. No agent can use this Mac.".into()
-            }
-            "status" => {
-                let mut answers = Vec::new();
-                for access in &all {
-                    answers.extend(access.status());
-                }
-                if answers.is_empty() {
-                    answers.push("No agent can use this Mac.".into());
-                }
-                answers.join("\n")
-            }
-            _ => USAGE.into(),
-        }
-    }
 }
 
 /// A machine's short name on the tailnet, or its address.
@@ -613,22 +550,6 @@ async fn mcp(
             .into_response();
     };
     service.handle(request).await.map(Body::new)
-}
-
-/// Answers `mac …` from a terminal on this Mac. Only this user can open the
-/// socket: its folder and the socket are theirs alone.
-pub async fn serve_terminal(agents: Arc<MacAgents>, socket: UnixListener) {
-    while let Ok((stream, _)) = socket.accept().await {
-        let agents = agents.clone();
-        tokio::spawn(async move {
-            let (read, mut write) = stream.into_split();
-            let mut line = String::new();
-            if BufReader::new(read).read_line(&mut line).await.is_ok() {
-                let answer = agents.command_line(&line).await;
-                let _ = write.write_all(answer.as_bytes()).await;
-            }
-        });
-    }
 }
 
 #[cfg(test)]

@@ -2,10 +2,10 @@
 //! tools on, once the person allows it.
 //!
 //! Every call that reaches the Mac needs a live **grant**. The first call
-//! without one asks the person, with a dialog here, on a paired iPhone
-//! (`mac_phones.rs`) or `mac allow` in a terminal, and waits for the answer. Access ends [`IDLE`] after the agent's
-//! last call, a set number of hours after the yes however busy the agent is, and at once on
-//! Stop. Nothing about it is kept on disk, so a restart ends it too.
+//! without one asks the person, with a dialog here and on a paired iPhone
+//! (`mac_phones.rs`), and waits for the answer. Access ends [`IDLE`] after the
+//! agent's last call, a set number of hours after the yes however busy the
+//! agent is, and at once on Stop. Nothing about it is kept on disk, so a restart ends it too.
 //!
 //! `show_screen` opens a view in the chat (an MCP App, `mac_access.html`) that
 //! shows the window the agent works in, also when other windows cover it. The
@@ -339,8 +339,7 @@ impl MacAccess {
         }
     }
 
-    /// One question, until the dialog, a phone, the terminal or the clock
-    /// settles it.
+    /// One question, until the dialog, a phone or the clock settles it.
     async fn ask_person(self: Arc<Self>) {
         // A yes that macOS then refuses would only confuse the person.
         if !(self.ready)().await {
@@ -360,7 +359,7 @@ impl MacAccess {
         let mut phase = self.phase.subscribe();
         tokio::select! {
             yes = (self.ask)(self.hours()) => {
-                // A phone or the terminal may have answered in the same moment.
+                // A phone may have answered in the same moment.
                 if self.is_asking() {
                     if yes { self.allow(); } else { self.deny(); }
                 }
@@ -487,47 +486,7 @@ impl MacAccess {
         frame["left"] = left.as_secs().into();
         frame
     }
-
-    /// `allow` or `deny` from a terminal, and its answer.
-    pub async fn command_line(self: &Arc<Self>, word: &str) -> String {
-        let name = &self.name;
-        match word {
-            "allow" if !(self.ready)().await => {
-                "macOS does not let AOS use this Mac's apps yet. Open AOS, Settings, Computer use."
-                    .into()
-            }
-            "allow" => {
-                self.allow();
-                format!(
-                    "Allowed {name} for {} at most. Ends after 15 minutes without use, or with: mac stop",
-                    match self.hours() {
-                        1 => "1 hour".into(),
-                        hours => format!("{hours} hours"),
-                    }
-                )
-            }
-            _ if self.deny() => format!("Denied {name}."),
-            _ => format!("{name} is not asking."),
-        }
-    }
-
-    /// What `mac status` says of this agent, if there is anything to say.
-    pub fn status(&self) -> Option<String> {
-        let name = &self.name;
-        if self.left().is_some() {
-            return Some(format!("{name} can use this Mac, {}.", self.time_left()));
-        }
-        self.is_asking()
-            .then(|| format!("{name} asks to use this Mac. Answer with: mac allow, or mac deny"))
-    }
-
-    fn time_left(&self) -> String {
-        let seconds = self.left().unwrap_or_default().as_secs();
-        format!("{}:{:02} left", seconds / 60, seconds % 60)
-    }
 }
-
-pub const USAGE: &str = "Usage: mac allow [agent] | deny [agent] | stop | status";
 
 fn command(driver: &Path) -> Command {
     let mut command = Command::new(driver);

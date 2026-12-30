@@ -142,7 +142,6 @@ export function fakeShell({
     phones: [],
     permissions: { control: true, screen: true },
     hours: 4,
-    terminal: "'/Applications/AOS.app/Contents/MacOS/aos' mac allow",
     ...macAccess,
   }
   let nodeName: TailscaleNodeName = {

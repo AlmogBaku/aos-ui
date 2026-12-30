@@ -60,12 +60,6 @@ pub(crate) const MAIN_WINDOW: &str = "main";
 #[cfg_attr(not(desktop), allow(dead_code))]
 pub(crate) const SETTINGS_WINDOW: &str = "settings";
 
-/// `mac …` in a terminal, answered by the running app (`mac_access_app.rs`).
-#[cfg(target_os = "macos")]
-pub fn mac_terminal(words: &[String]) -> i32 {
-    mac_access_app::terminal(&context().config().identifier, words)
-}
-
 /// `mac-helper …`, which the app runs itself (`mac_helper.rs`).
 #[cfg(target_os = "macos")]
 pub fn mac_helper(words: &[String]) -> i32 {

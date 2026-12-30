@@ -1,12 +1,10 @@
 import { useEffect, useId, type ComponentType, type ReactNode } from "react"
 
-import { Button } from "@/components/ui/button"
 import {
   MAC_ACCESS_HOURS,
   type AppMacAccess,
   type MacAccessHours,
 } from "@/host"
-import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 
 import type { Locale } from "@/lib/i18n/config"
@@ -148,50 +146,8 @@ export function MacAccessSettings({
               />
             </Group>
           )}
-          <Group label={copy.terminal}>
-            <CopyRow
-              label={copy.terminal}
-              hint={copy.terminalHint}
-              text={status.terminal}
-              copy={copy}
-              className={rowClassName}
-            />
-          </Group>
         </>
       ) : null}
     </>
-  )
-}
-
-function CopyRow({
-  label,
-  hint,
-  text,
-  copy,
-  className,
-}: {
-  label: string
-  hint: ReactNode
-  text: string
-  copy: { copy: string; copied: string }
-  className: string
-}) {
-  const { isCopied, copyToClipboard } = useCopyToClipboard()
-  const id = useId()
-  return (
-    <div className={className}>
-      <div>
-        <p id={id}>{label}</p>
-        <p className="text-[0.6875rem] text-muted-foreground">{hint}</p>
-      </div>
-      <Button
-        size="sm"
-        variant="outline"
-        aria-describedby={id}
-        onClick={() => copyToClipboard(text)}
-      >
-        <span role="status">{isCopied ? copy.copied : copy.copy}</span>
-      </Button>
-    </div>
   )
 }

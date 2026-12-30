@@ -91,7 +91,6 @@ async fn calls_that_wait_together_share_one_question() {
 async fn the_person_is_not_asked_before_macos_allows_it() {
     let mac = mac_that_is(false, Person::Yes);
     assert!(mac.call("computer").await.contains("Computer use"));
-    mac.access.command_line("allow").await;
     assert_eq!(mac.access.left(), None);
     assert_eq!((mac.asked.load(SeqCst), mac.reached.load(SeqCst)), (0, 0));
 }
@@ -102,22 +101,6 @@ async fn no_answer_is_not_a_yes() {
     assert!(mac.call("computer").await.contains(NO_ANSWER));
     assert_eq!(mac.reached.load(SeqCst), 0);
     assert_eq!(mac.access.left(), None);
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_terminal_answers_a_waiting_question() {
-    for (line, allowed) in [("allow", true), ("deny", false)] {
-        let mac = mac(Person::Away);
-        let answer = async {
-            while !mac.access.is_asking() {
-                tokio::task::yield_now().await;
-            }
-            mac.access.command_line(line).await
-        };
-        let (call, _) = tokio::join!(mac.call("show_screen"), answer);
-        assert_eq!(call.contains("can watch"), allowed, "{line}: {call}");
-        assert_eq!(mac.access.left().is_some(), allowed);
-    }
 }
 
 #[tokio::test(start_paused = true)]

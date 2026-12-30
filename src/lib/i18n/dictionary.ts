@@ -569,10 +569,6 @@ export type Dictionary = {
         remove: string
         failed: string
       }
-      terminal: string
-      terminalHint: string
-      copy: string
-      copied: string
       control: string
       controlHint: string
       screen: string

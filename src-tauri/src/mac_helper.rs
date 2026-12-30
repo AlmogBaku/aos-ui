@@ -3,7 +3,7 @@
 //!
 //! macOS answers a process about its permissions once and keeps the answer,
 //! so only a new process sees that one was just given. The question is a
-//! process too, because ending it takes the dialog away when a terminal
+//! process too, because ending it takes the dialog away when a phone
 //! answered first. All of them carry the app's name and icon.
 
 use std::process::Stdio;

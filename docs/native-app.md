@@ -490,9 +490,7 @@ use your Mac.
   others go on. AOS then opens a chat that asks the agent to remove this Mac from its setup; the key is dead whether or not it does.
 - **Permission.** The first call opens a dialog on the Mac that names the agent
   and waits 110 seconds. No answer allows nothing, and the next call asks again.
-  `<app> mac allow` in a terminal on the Mac answers it too. `<app> mac allow
-  <agent>` opens access before that agent asks; `deny`, `stop` and `status` are
-  the other words. One yes is for one agent, in all its sessions. It ends after
+  One yes is for one agent, in all its sessions. It ends after
   15 minutes without an action, and at the latest at the **Time limit for one
   permission** in Settings: 1, 2, 4 (the default) or 8 hours, however busy the
   agent is. Watching is not an action. A shorter limit applies at once, a longer
@@ -503,7 +501,9 @@ use your Mac.
   Mac directly over Tailscale, never through the gateway. It signs each yes with
   a key that stays in its Secure Enclave, for that one question, agent and time
   limit (`src-tauri/src/mac_phones.rs`). While this Mac is locked, a yes is
-  refused. **Remove** ends it for that iPhone.
+  refused. The iPhone shows the question while AOS is open on it, and asks for
+  Face ID (or the passcode) before it signs (`src-tauri/src/approvals.rs`).
+  **Remove**, in Settings on either device, ends it.
 - **Watching.** The agent's `show_screen` opens a view in the chat with a live
   picture of the window it works in, covered or not, and **Stop**. The view
   only shows; to take over, stop the agent and use the app.

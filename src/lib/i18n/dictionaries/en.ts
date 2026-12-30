@@ -561,7 +561,7 @@ export const en = {
       hours: { 1: "1 hour", 2: "2 hours", 4: "4 hours", 8: "8 hours" },
       allow: "Allow",
       deny: "Don’t Allow",
-      locked: "This Mac is locked. Unlock it to allow the agent.",
+      locked: "The Mac is locked. Unlock it to allow the agent.",
       answerFailed: "The answer did not reach the Mac. Try again.",
       pairTitle: "Pair with {mac}?",
       pairBody:
@@ -608,10 +608,6 @@ export const en = {
         failed:
           "AOS could not make a code. If an agent is using this Mac, stop it and try again.",
       },
-      terminal: "Allow from a terminal",
-      terminalHint: "For when you are not at this Mac.",
-      copy: "Copy",
-      copied: "Copied",
       control: "Control your apps",
       controlHint: "So an agent can click and type in them.",
       screen: "See your screen",
