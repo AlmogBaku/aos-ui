@@ -8,6 +8,9 @@
 # (tauri-cli 2.12.6, src/mobile/ios/mod.rs), and XcodeGen only runs at
 # `ios init`, so the project is regenerated here to pick them up.
 #
+# Copies the app's icons (src-tauri/icons/ios) over the default ones that
+# `tauri ios init` writes.
+#
 # Sets the push entitlement, aps-environment, in the generated target's
 # entitlements file: `development` unless AOS_UI_APS_ENVIRONMENT names
 # `production`. An App Store or TestFlight export re-signs it as
@@ -39,6 +42,9 @@ for lang in en he; do
   cp -R "$root/src-tauri/lproj/$lang.lproj" "$target/$lang.lproj"
 done
 echo "en.lproj and he.lproj copied into $target"
+
+cp "$root"/src-tauri/icons/ios/*.png "$apple/Assets.xcassets/AppIcon.appiconset/"
+echo "App icons copied into $apple/Assets.xcassets"
 
 if ! command -v xcodegen >/dev/null 2>&1; then
   echo "xcodegen not found on PATH; install it and run this script again." >&2
