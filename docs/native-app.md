@@ -29,9 +29,13 @@ hash, and puts the program and its licence in `src-tauri/cua-driver`
 ```sh
 bun install
 bun run app:mac            # src-tauri/target/release/bundle/macos/
-bun run tauri build --debug --bundles app   # debug build, faster
+bun run app:mac:test       # debug build, faster
 bun run app:mac:dev        # run from source
 ```
+
+The last two are named `AOS Dev` and carry a DEV mark on their icon
+(`src-tauri/tauri.dev.json`), so they are not mistaken for the installed app.
+A test build with a bundle id of its own adds a second `--config`.
 
 Without a signing identity, only the app's binary carries the linker's
 ad-hoc signature and the bundle is not sealed: it runs where it was built, but
