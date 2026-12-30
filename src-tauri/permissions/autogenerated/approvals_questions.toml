@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-approvals-questions"
+description = "Enables the approvals_questions command without any pre-configured scope."
+commands.allow = ["approvals_questions"]
+
+[[permission]]
+identifier = "deny-approvals-questions"
+description = "Denies the approvals_questions command without any pre-configured scope."
+commands.deny = ["approvals_questions"]

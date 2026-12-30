@@ -10,7 +10,7 @@
 //! On macOS the app updates itself, by default automatically, through
 //! `update_check`, `update_install` and `update_set_automatic` (`update.rs`),
 //! and lets an agent use this Mac when the operator allows it
-//! (`mac_access.rs`).
+//! (`mac_access.rs`), which a paired iPhone can do too (`approvals.rs`).
 //!
 //! The app reaches the deployment one of three ways (`connect::Mode`): the
 //! built-in Tailscale node (`tailscale.rs`), through the shell's local HTTP
@@ -20,12 +20,16 @@
 
 mod activity;
 mod address;
+#[cfg(any(test, target_os = "ios"))]
+mod approvals;
 mod connect;
 mod connect_proxy;
 #[cfg(target_os = "macos")]
 mod full_screen;
 #[cfg(target_os = "ios")]
 mod ios;
+#[cfg(target_os = "ios")]
+mod ios_key;
 #[cfg(target_os = "macos")]
 mod mac_access;
 #[cfg(target_os = "macos")]
@@ -36,6 +40,8 @@ mod mac_agents;
 mod mac_guide;
 #[cfg(target_os = "macos")]
 mod mac_helper;
+#[cfg(target_os = "macos")]
+mod mac_phones;
 #[cfg(desktop)]
 mod menu;
 mod save;
@@ -53,12 +59,6 @@ pub(crate) const MAIN_WINDOW: &str = "main";
 /// it; the shell grants it the stored origin beside the workspace window.
 #[cfg_attr(not(desktop), allow(dead_code))]
 pub(crate) const SETTINGS_WINDOW: &str = "settings";
-
-/// `mac …` in a terminal, answered by the running app (`mac_access_app.rs`).
-#[cfg(target_os = "macos")]
-pub fn mac_terminal(words: &[String]) -> i32 {
-    mac_access_app::terminal(&context().config().identifier, words)
-}
 
 /// `mac-helper …`, which the app runs itself (`mac_helper.rs`).
 #[cfg(target_os = "macos")]
@@ -82,6 +82,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update::Updates::default())
         .manage(mac_access_app::MacAccessApp::default());
+    #[cfg(target_os = "ios")]
+    let builder = builder.manage(approvals::Approvals::default());
 
     builder
         .manage(shell::Shell::default())
@@ -176,6 +178,20 @@ pub fn run() {
             mac_access_app::mac_access_invite,
             #[cfg(target_os = "macos")]
             mac_access_app::mac_access_disconnect,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_pair,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_unpair,
+            #[cfg(target_os = "ios")]
+            approvals::approvals_macs,
+            #[cfg(target_os = "ios")]
+            approvals::approvals_pair,
+            #[cfg(target_os = "ios")]
+            approvals::approvals_remove,
+            #[cfg(target_os = "ios")]
+            approvals::approvals_questions,
+            #[cfg(target_os = "ios")]
+            approvals::approvals_answer,
             shell::tailscale_start,
             shell::tailscale_status,
             shell::tailscale_device_servers,

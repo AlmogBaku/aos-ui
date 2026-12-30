@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-approvals-pair"
+description = "Enables the approvals_pair command without any pre-configured scope."
+commands.allow = ["approvals_pair"]
+
+[[permission]]
+identifier = "deny-approvals-pair"
+description = "Denies the approvals_pair command without any pre-configured scope."
+commands.deny = ["approvals_pair"]

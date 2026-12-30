@@ -68,3 +68,12 @@
 "mac.guide.done.hint" = "אפשר לחזור ל-AOS.";
 "mac.guide.icon" = "סמל האפליקציה AOS. יש לגרור אותו לרשימה.";
 "mac.guide.close" = "סגירה";
+
+/* What Face ID is asked for (approvals.rs). */
+"phone.reason" = "לאפשר לסוכן {agent} להשתמש ב-{mac}";
+
+/* An agent asks to use a paired Mac (harness-gw docs/protocol.md, "A Mac's
+   question"): the agent, then the Mac. */
+"push.mac.title.none" = "סוכן מבקש להשתמש ב-Mac שלך";
+"push.mac.title.agent" = "הסוכן \U2068%1$@\U2069 מבקש להשתמש ב-\U2068%2$@\U2069";
+"push.mac.body" = "יש לפתוח את AOS כדי לענות.";

@@ -352,6 +352,8 @@ export function AppLinks({ dictionary }: { dictionary: Dictionary }) {
   return null
 }
 
+export { MacApprovals } from "./mac-approvals"
+
 /** How often the open workspace reads the built-in node's state. */
 const SIGN_IN_WATCH_INTERVAL = 15_000
 

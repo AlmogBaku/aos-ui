@@ -261,12 +261,16 @@ export type ShellUpdateEvent =
  * `mac_access_status()` and `mac_access_set({ enabled })` on macOS: whether
  * agents may ask to use this Mac, and which connected. `url` is null
  * while this Mac is not on Tailscale. Turning it off ends what they are
- * doing and keeps them. No command allows a request: only the shell's own dialog and a
- * terminal on this Mac do.
+ * doing and keeps them. No command allows a request: only the shell's own
+ * dialog and a paired iPhone do.
  *
  * `mac_access_invite({ id, name })` makes what one agent connects with, and
  * `mac_access_disconnect({ id, chat })` cancels its key; `chat` shows the
  * workspace window, where the agent is asked to remove this Mac.
+ *
+ * `mac_access_pair()` answers the link that pairs one iPhone, once, within ten
+ * minutes; it fails while an agent may use this Mac. `mac_access_unpair({ id })`
+ * removes one.
  *
  * `mac_access_permit({ permission, settings })` has macOS ask the person for
  * one permission, or with `settings` opens its page in System Settings.
@@ -292,6 +296,9 @@ export type ShellMacAgent = {
   usedAt: number | null
 }
 
+/** An iPhone that may answer when an agent asks. */
+export type ShellMacPhone = { id: string; name: string }
+
 /** What one agent needs to connect. The code works once, for ten minutes. */
 export type ShellMacInvite = {
   /** Where the code is swapped for the agent's key. */
@@ -305,12 +312,25 @@ export type ShellMacAccess = {
   name: string
   url: string | null
   agents: ShellMacAgent[]
+  phones: ShellMacPhone[]
   /** What macOS lets AOS do now: use other apps, and see their windows. */
   permissions: Record<MacPermission, boolean>
   /** How long one yes can last. */
   hours: MacAccessHours
-  /** The command that answers a request from a terminal. */
-  terminal: string
+}
+
+/** iOS: a Mac this iPhone answers for (`src-tauri/src/approvals.rs`). */
+export type ShellPairedMac = { id: string; name: string }
+
+/** iOS: what an agent asks of a paired Mac. */
+export type ShellMacQuestion = {
+  macId: string
+  mac: string
+  id: string
+  agent: string
+  hours: MacAccessHours
+  /** The Mac is locked, so it takes no yes now. */
+  locked: boolean
 }
 
 /** Command names, as registered in the shell's app manifest. */
@@ -353,6 +373,20 @@ export const SHELL_COMMANDS = {
   macAccessInvite: "mac_access_invite",
   /** `mac_access_disconnect({ id, chat })`, macOS settings window only. */
   macAccessDisconnect: "mac_access_disconnect",
+  /** `mac_access_pair()`, macOS settings window only. */
+  macAccessPair: "mac_access_pair",
+  /** `mac_access_unpair({ id })`, macOS settings window only. */
+  macAccessUnpair: "mac_access_unpair",
+  /** `approvals_macs()`, iOS only, as are the next four. */
+  approvalsMacs: "approvals_macs",
+  /** `approvals_pair({ link })`: the link of a Mac's QR code. */
+  approvalsPair: "approvals_pair",
+  /** `approvals_remove({ id })` */
+  approvalsRemove: "approvals_remove",
+  /** `approvals_questions()`: what waits on every paired Mac. */
+  approvalsQuestions: "approvals_questions",
+  /** `approvals_answer({ question, yes })`: a yes asks for Face ID. */
+  approvalsAnswer: "approvals_answer",
   /** `tailscale_start()`: starts the built-in node; answers its status. */
   tailscaleStart: "tailscale_start",
   /** `tailscale_status()`: the built-in node's state and its tailnet's servers. */
@@ -464,3 +498,6 @@ export const NOTIFICATION_SETTINGS_URLS = {
  * The websocket plugin's `connect` is never granted to the page.
  */
 export const APP_LINK_SCHEME = "aos"
+
+/** How the link of a Mac's QR code starts, which `approvals_pair` takes. */
+export const PAIR_MAC_LINK = "aos://pair-mac/?"

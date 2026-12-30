@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-approvals-remove"
+description = "Enables the approvals_remove command without any pre-configured scope."
+commands.allow = ["approvals_remove"]
+
+[[permission]]
+identifier = "deny-approvals-remove"
+description = "Denies the approvals_remove command without any pre-configured scope."
+commands.deny = ["approvals_remove"]

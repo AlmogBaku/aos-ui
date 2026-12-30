@@ -2,10 +2,10 @@
 //! tools on, once the person allows it.
 //!
 //! Every call that reaches the Mac needs a live **grant**. The first call
-//! without one asks the person, with a dialog here or `mac allow` in a
-//! terminal, and waits for the answer. Access ends [`IDLE`] after the agent's
-//! last call, a set number of hours after the yes however busy the agent is, and at once on
-//! Stop. Nothing about it is kept on disk, so a restart ends it too.
+//! without one asks the person, with a dialog here and on a paired iPhone
+//! (`mac_phones.rs`), and waits for the answer. Access ends [`IDLE`] after the
+//! agent's last call, a set number of hours after the yes however busy the
+//! agent is, and at once on Stop. Nothing about it is kept on disk, so a restart ends it too.
 //!
 //! `show_screen` opens a view in the chat (an MCP App, `mac_access.html`) that
 //! shows the window the agent works in, also when other windows cover it. The
@@ -110,6 +110,15 @@ struct Drivers {
     view: AsyncMutex<Option<Arc<Client>>>,
 }
 
+/// The question that waits for the person.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    /// Random, so a yes to one never answers another.
+    pub id: String,
+    /// How long a yes can last.
+    pub hours: u64,
+}
+
 /// One agent's use of this Mac.
 pub struct MacAccess {
     /// The agent's name.
@@ -117,6 +126,8 @@ pub struct MacAccess {
     /// When it last used the Mac, in Unix seconds, or 0.
     used: AtomicU64,
     phase: watch::Sender<Phase>,
+    /// The id of the newest question, once the person sees it.
+    question: Mutex<Option<String>>,
     target: Mutex<Target>,
     /// The newest view; an older one in the chat stops asking for pictures.
     /// The secret of the newest view, which gets pictures and Stop with it.
@@ -152,6 +163,7 @@ impl MacAccess {
             used: AtomicU64::new(0),
             phase: watch::Sender::new(Phase::Closed),
             hours: AtomicU64::new(LIMIT),
+            question: Mutex::default(),
             target: Mutex::default(),
             shown: Mutex::default(),
             drivers: Drivers::default(),
@@ -180,6 +192,27 @@ impl MacAccess {
 
     pub fn is_asking(&self) -> bool {
         *self.phase.borrow() == Phase::Asking
+    }
+
+    /// What a paired phone shows, while it waits.
+    pub fn question(&self) -> Option<Question> {
+        let id = lock(&self.question).clone().filter(|_| self.is_asking())?;
+        Some(Question {
+            id,
+            hours: self.hours(),
+        })
+    }
+
+    /// Answers the question `id`; `false` when it no longer waits.
+    pub fn settle(self: &Arc<Self>, id: &str, yes: bool) -> bool {
+        if self.question().is_none_or(|question| question.id != id) {
+            return false;
+        }
+        if yes {
+            self.allow();
+            return true;
+        }
+        self.deny()
     }
 
     /// Opens access. While it is open, another yes starts its time again.
@@ -295,7 +328,7 @@ impl MacAccess {
         });
         if asks {
             let access = self.clone();
-            tokio::spawn(async move { access.question().await });
+            tokio::spawn(async move { access.ask_person().await });
         }
         let settled = phase.wait_for(|phase| *phase != Phase::Asking).await;
         match settled.map(|phase| *phase) {
@@ -306,8 +339,8 @@ impl MacAccess {
         }
     }
 
-    /// One question, until the dialog, the terminal or the clock settles it.
-    async fn question(self: Arc<Self>) {
+    /// One question, until the dialog, a phone or the clock settles it.
+    async fn ask_person(self: Arc<Self>) {
         // A yes that macOS then refuses would only confuse the person.
         if !(self.ready)().await {
             self.phase.send_if_modified(|phase| {
@@ -322,10 +355,11 @@ impl MacAccess {
         // macOS answers a process once: a driver started before it allowed AOS
         // would go on being refused.
         self.end_drivers().await;
+        *lock(&self.question) = secret().ok();
         let mut phase = self.phase.subscribe();
         tokio::select! {
             yes = (self.ask)(self.hours()) => {
-                // The terminal may have answered in the same moment.
+                // A phone may have answered in the same moment.
                 if self.is_asking() {
                     if yes { self.allow(); } else { self.deny(); }
                 }
@@ -452,47 +486,7 @@ impl MacAccess {
         frame["left"] = left.as_secs().into();
         frame
     }
-
-    /// `allow` or `deny` from a terminal, and its answer.
-    pub async fn command_line(self: &Arc<Self>, word: &str) -> String {
-        let name = &self.name;
-        match word {
-            "allow" if !(self.ready)().await => {
-                "macOS does not let AOS use this Mac's apps yet. Open AOS, Settings, Computer use."
-                    .into()
-            }
-            "allow" => {
-                self.allow();
-                format!(
-                    "Allowed {name} for {} at most. Ends after 15 minutes without use, or with: mac stop",
-                    match self.hours() {
-                        1 => "1 hour".into(),
-                        hours => format!("{hours} hours"),
-                    }
-                )
-            }
-            _ if self.deny() => format!("Denied {name}."),
-            _ => format!("{name} is not asking."),
-        }
-    }
-
-    /// What `mac status` says of this agent, if there is anything to say.
-    pub fn status(&self) -> Option<String> {
-        let name = &self.name;
-        if self.left().is_some() {
-            return Some(format!("{name} can use this Mac, {}.", self.time_left()));
-        }
-        self.is_asking()
-            .then(|| format!("{name} asks to use this Mac. Answer with: mac allow, or mac deny"))
-    }
-
-    fn time_left(&self) -> String {
-        let seconds = self.left().unwrap_or_default().as_secs();
-        format!("{}:{:02} left", seconds / 60, seconds % 60)
-    }
 }
-
-pub const USAGE: &str = "Usage: mac allow [agent] | deny [agent] | stop | status";
 
 fn command(driver: &Path) -> Command {
     let mut command = Command::new(driver);

@@ -732,7 +732,7 @@ fn local_api_request(
 }
 
 /// The status and body of a raw HTTP/1.x answer.
-fn parse_http_answer(answer: &[u8]) -> Result<(u16, Vec<u8>), String> {
+pub(crate) fn parse_http_answer(answer: &[u8]) -> Result<(u16, Vec<u8>), String> {
     let end = answer
         .windows(4)
         .position(|w| w == b"\r\n\r\n")

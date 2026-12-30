@@ -31,17 +31,19 @@ use rmcp::transport::streamable_http_server::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::{TcpListener, UdpSocket, UnixListener},
+    net::{TcpListener, UdpSocket},
     time::Instant,
 };
 
-use crate::mac_access::{secret, FindView, MacAccess, Server, ViewServer, LIMIT, USAGE};
+use crate::{
+    mac_access::{secret, FindView, MacAccess, Question, Server, ViewServer, LIMIT},
+    mac_phones::MacPhones,
+};
 
 /// How long a code from Settings works.
-const CODE: Duration = Duration::from_secs(10 * 60);
+pub const CODE: Duration = Duration::from_secs(10 * 60);
 /// Wrong codes that end every waiting one. A person starts again with Connect.
-const GUESSES: u32 = 20;
+pub const GUESSES: u32 = 20;
 const NAME_MAX: usize = 60;
 
 /// A connected agent, as the app config directory keeps it.
@@ -117,7 +119,7 @@ pub struct MacAgents {
     hours: AtomicU64,
 }
 
-fn hash(secret: &str) -> String {
+pub fn hash(secret: &str) -> String {
     Sha256::digest(secret.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -126,7 +128,7 @@ fn hash(secret: &str) -> String {
 
 /// A code to read and paste, `K7QM-3XRD`: 40 random bits, too many to guess
 /// in its ten minutes.
-fn short_code() -> Result<String, String> {
+pub fn short_code() -> Result<String, String> {
     const LETTERS: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let random = secret()?;
     let mut code: String = random
@@ -146,8 +148,8 @@ pub fn now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// An agent's name in one short line: it stands in the question.
-fn plain(name: &str) -> String {
+/// An agent's or a phone's name in one short line: it stands in the question.
+pub fn plain(name: &str) -> String {
     let words: Vec<&str> = name.split_whitespace().collect();
     let line: String = words
         .join(" ")
@@ -348,6 +350,13 @@ impl MacAgents {
         inner.connected.iter().any(|c| c.access.left().is_some())
     }
 
+    /// The questions that wait, each with the agent that asks.
+    pub fn questions(&self) -> Vec<(Arc<MacAccess>, Question)> {
+        let inner = self.inner();
+        let waiting = |c: &Connected| Some((c.access.clone(), c.access.question()?));
+        inner.connected.iter().filter_map(waiting).collect()
+    }
+
     fn with_view(&self, view: &str) -> Option<Arc<MacAccess>> {
         let inner = self.inner();
         let found = inner.connected.iter().find(|c| c.access.shows(view))?;
@@ -378,68 +387,6 @@ impl MacAgents {
             let _ = inner.save();
         }
         Some(mcp)
-    }
-
-    /// One line from `mac` in a terminal, and its answer. `allow` and `deny`
-    /// take an agent's name; without one they answer whoever is asking.
-    async fn command_line(&self, line: &str) -> String {
-        let (word, name) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
-        let all: Vec<Arc<MacAccess>> = self
-            .inner()
-            .connected
-            .iter()
-            .map(|c| c.access.clone())
-            .collect();
-        let names = || {
-            let names: Vec<&str> = all.iter().map(|access| access.name()).collect();
-            names.join(", ")
-        };
-        let named = |access: &&Arc<MacAccess>| {
-            name.is_empty() || access.name().to_lowercase() == name.trim().to_lowercase()
-        };
-        match word {
-            "allow" | "deny" => {
-                let mut chosen: Vec<_> = all.iter().filter(named).collect();
-                if name.is_empty() && chosen.iter().any(|access| access.is_asking()) {
-                    chosen.retain(|access| access.is_asking());
-                }
-                match chosen[..] {
-                    [] if all.is_empty() => {
-                        "No agent is connected. Connect one in AOS, Settings, Computer use.".into()
-                    }
-                    [] => format!("No such agent. Connected: {}", names()),
-                    [one] => one.command_line(word).await,
-                    _ if word == "deny" && name.is_empty() => {
-                        let mut answers = Vec::new();
-                        for access in chosen {
-                            answers.push(access.command_line(word).await);
-                        }
-                        answers.join("\n")
-                    }
-                    _ => format!(
-                        "Which agent? Add its name: mac {word} <name>. Connected: {}",
-                        names()
-                    ),
-                }
-            }
-            "stop" => {
-                for access in &all {
-                    access.stop().await;
-                }
-                "Stopped. No agent can use this Mac.".into()
-            }
-            "status" => {
-                let mut answers = Vec::new();
-                for access in &all {
-                    answers.extend(access.status());
-                }
-                if answers.is_empty() {
-                    answers.push("No agent can use this Mac.".into());
-                }
-                answers.join("\n")
-            }
-            _ => USAGE.into(),
-        }
     }
 }
 
@@ -539,8 +486,13 @@ fn read_name(message: &[u8], mut at: usize) -> Option<(String, usize)> {
 }
 
 /// Serves each agent its tools at `/mcp`, and swaps codes for keys at
-/// `/connect`. Dropping it closes the open connections too.
-pub async fn serve(agents: Arc<MacAgents>, listener: TcpListener) -> std::io::Result<()> {
+/// `/connect`, and phones the questions at `/phone`. Dropping it closes the
+/// open connections too.
+pub async fn serve(
+    agents: Arc<MacAgents>,
+    phones: Arc<MacPhones>,
+    listener: TcpListener,
+) -> std::io::Result<()> {
     let all = agents.clone();
     let find: FindView = Arc::new(move |view| all.with_view(view));
     // It keeps no sessions, so callers without a key leave nothing behind.
@@ -557,6 +509,7 @@ pub async fn serve(agents: Arc<MacAgents>, listener: TcpListener) -> std::io::Re
         .fallback(mcp)
         .layer(Extension(view))
         .with_state(agents)
+        .merge(phones.routes())
         .into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app).await
 }
@@ -597,22 +550,6 @@ async fn mcp(
             .into_response();
     };
     service.handle(request).await.map(Body::new)
-}
-
-/// Answers `mac …` from a terminal on this Mac. Only this user can open the
-/// socket: its folder and the socket are theirs alone.
-pub async fn serve_terminal(agents: Arc<MacAgents>, socket: UnixListener) {
-    while let Ok((stream, _)) = socket.accept().await {
-        let agents = agents.clone();
-        tokio::spawn(async move {
-            let (read, mut write) = stream.into_split();
-            let mut line = String::new();
-            if BufReader::new(read).read_line(&mut line).await.is_ok() {
-                let answer = agents.command_line(&line).await;
-                let _ = write.write_all(answer.as_bytes()).await;
-            }
-        });
-    }
 }
 
 #[cfg(test)]

@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "AOS records your voice when you dictate a message or talk to an agent.";
 "NSCameraUsageDescription" = "AOS uses the camera when you take a photo to attach to a message.";
 "NSPhotoLibraryUsageDescription" = "AOS reads the photos you choose to attach to a message.";
+"NSFaceIDUsageDescription" = "AOS checks that it is you before an agent may use your Mac.";

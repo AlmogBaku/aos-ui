@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-approvals-macs"
+description = "Enables the approvals_macs command without any pre-configured scope."
+commands.allow = ["approvals_macs"]
+
+[[permission]]
+identifier = "deny-approvals-macs"
+description = "Denies the approvals_macs command without any pre-configured scope."
+commands.deny = ["approvals_macs"]

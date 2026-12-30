@@ -1,12 +1,10 @@
 import { useEffect, useId, type ComponentType, type ReactNode } from "react"
 
-import { Button } from "@/components/ui/button"
 import {
   MAC_ACCESS_HOURS,
   type AppMacAccess,
   type MacAccessHours,
 } from "@/host"
-import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 
 import type { Locale } from "@/lib/i18n/config"
@@ -14,12 +12,14 @@ import type { WorkspaceAdapter } from "@/runtime-adapters/contracts"
 
 import type { SettingsGroup } from "./app-notification-settings"
 import { MacAgents } from "./mac-access-agents"
+import { MacPhones } from "./mac-access-phones"
 import { MacPermissions, useMacAccess } from "./mac-access-permissions"
 
 /**
  * Settings › Computer use: the switch that lets agents ask to use it.
  * While it is on, the two permissions macOS has to give AOS, each with its own
- * Allow, and once both are given, the agents that connected.
+ * Allow, and once both are given, the agents that connected and the iPhones
+ * that may answer them.
  */
 export function MacAccessSettings({
   access,
@@ -63,6 +63,7 @@ export function MacAccessSettings({
     permit,
     refresh,
     disconnect,
+    unpair,
   } = useMacAccess(access)
   const id = useId()
   const agentsShown = status?.enabled === true && permitted
@@ -132,50 +133,21 @@ export function MacAccessSettings({
               rowClassName={rowClassName}
             />
           </Group>
-          <Group label={copy.terminal}>
-            <CopyRow
-              label={copy.terminal}
-              hint={copy.terminalHint}
-              text={status.terminal}
-              copy={copy}
-              className={rowClassName}
-            />
-          </Group>
+          {status.url === null ? null : (
+            <Group heading={copy.phones.heading}>
+              <MacPhones
+                phones={status.phones}
+                access={access}
+                busy={busy}
+                onPaired={refresh}
+                remove={unpair}
+                dictionary={dictionary}
+                rowClassName={rowClassName}
+              />
+            </Group>
+          )}
         </>
       ) : null}
     </>
-  )
-}
-
-function CopyRow({
-  label,
-  hint,
-  text,
-  copy,
-  className,
-}: {
-  label: string
-  hint: ReactNode
-  text: string
-  copy: { copy: string; copied: string }
-  className: string
-}) {
-  const { isCopied, copyToClipboard } = useCopyToClipboard()
-  const id = useId()
-  return (
-    <div className={className}>
-      <div>
-        <p id={id}>{label}</p>
-        <p className="text-[0.6875rem] text-muted-foreground">{hint}</p>
-      </div>
-      <Button
-        size="sm"
-        variant="outline"
-        aria-describedby={id}
-        onClick={() => copyToClipboard(text)}
-      >
-        <span role="status">{isCopied ? copy.copied : copy.copy}</span>
-      </Button>
-    </div>
   )
 }

@@ -27,9 +27,21 @@ fn agents(yes: bool) -> Arc<MacAgents> {
 }
 
 impl MacAgents {
+    /// An agent that connected, for the tests of `mac_phones.rs`.
+    pub async fn join_for_test(&self, name: &str) -> Arc<MacAccess> {
+        self.join(name, name).await;
+        self.inner().connected[0].access.clone()
+    }
+
     async fn join(&self, id: &str, name: &str) -> String {
         let code = self.invite(id, name).unwrap();
         self.redeem(&code, HOME).await.unwrap()
+    }
+
+    fn allow(&self, name: &str) {
+        let inner = self.inner();
+        let agent = inner.connected.iter().find(|c| c.access.name() == name);
+        agent.unwrap().access.allow();
     }
 
     fn lets_in(&self, key: &str, address: IpAddr) -> bool {
@@ -76,8 +88,8 @@ async fn disconnecting_an_agent_cancels_its_key_and_ends_its_access_alone() {
     let agents = agents(true);
     let research = agents.join("research", "Research").await;
     let coder = agents.join("coder", "Coder").await;
-    for name in ["research", "coder"] {
-        agents.command_line(&format!("allow {name}")).await;
+    for name in ["Research", "Coder"] {
+        agents.allow(name);
     }
     let access = agents.inner().connected[0].access.clone();
     let code = agents.invite("research", "Research").unwrap();
@@ -93,7 +105,7 @@ async fn disconnecting_an_agent_cancels_its_key_and_ends_its_access_alone() {
 async fn turning_it_off_ends_access_and_codes_and_keeps_the_agents() {
     let agents = agents(true);
     let key = agents.join("research", "Research").await;
-    agents.command_line("allow research").await;
+    agents.allow("Research");
     let code = agents.invite("coder", "Coder").unwrap();
     agents.stop_all().await;
     assert!(!agents.in_use());
@@ -142,30 +154,6 @@ async fn an_agent_is_connected_once_it_comes_back_with_its_key() {
     assert_eq!(agents.state("research"), Some("connected"));
 }
 
-#[tokio::test]
-async fn a_terminal_names_the_agent_when_it_has_to() {
-    let agents = agents(true);
-    assert!(agents
-        .command_line("allow")
-        .await
-        .contains("No agent is connected"));
-    agents.join("research", "Research").await;
-    agents.join("coder", "Code Helper").await;
-    assert!(agents.command_line("allow").await.contains("Which agent?"));
-    assert!(agents
-        .command_line("allow writer")
-        .await
-        .contains("No such agent"));
-    assert!(agents
-        .command_line("allow code helper")
-        .await
-        .contains("Allowed Code Helper"));
-    let status = agents.command_line("status").await;
-    assert!(status.contains("Code Helper can") && !status.contains("Research"));
-    agents.command_line("stop").await;
-    assert!(!agents.in_use());
-}
-
 #[test]
 fn a_name_stays_one_short_line() {
     assert_eq!(plain(" Re\u{202e}search\n\nMac "), "Research Mac");
@@ -177,7 +165,14 @@ async fn serving(
 ) -> (SocketAddr, tokio::task::JoinHandle<std::io::Result<()>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    (address, tokio::spawn(serve(agents.clone(), listener)))
+    (
+        address,
+        tokio::spawn(serve(
+            agents.clone(),
+            MacPhones::new(agents.clone(), || false),
+            listener,
+        )),
+    )
 }
 
 async fn send(address: SocketAddr, path: &str, headers: &str, body: &str) -> String {
@@ -262,7 +257,7 @@ async fn an_open_connection_closes_when_serving_ends() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_terminal_answers_the_agent_that_asks() {
+async fn a_yes_is_for_one_agent() {
     let agents = agents(false);
     for name in ["Research", "Coder"] {
         agents.join(name, name).await;
@@ -273,11 +268,11 @@ async fn the_terminal_answers_the_agent_that_asks() {
         while !coder.is_asking() {
             tokio::task::yield_now().await;
         }
-        agents.command_line("allow").await
+        coder.allow();
     };
     let server = Server(coder.clone());
-    let (_, answer) = tokio::join!(server.call(request), answer);
-    assert!(answer.contains("Allowed Coder"), "{answer}");
+    tokio::join!(server.call(request), answer).0;
+    assert_eq!(agents.state("Coder"), Some("using"));
     assert_ne!(agents.state("Research"), Some("using"));
     assert!(agents.list()[1].used_at.is_some());
 }
@@ -326,7 +321,7 @@ async fn without_a_key_only_the_view_works_and_only_with_its_secret() {
     let agents = agents(true);
     let (address, _serving) = serving(&agents).await;
     agents.join("research", "Research").await;
-    agents.command_line("allow research").await;
+    agents.allow("Research");
     let access = agents.inner().connected[0].access.clone();
     let show = serde_json::from_value(serde_json::json!({ "name": "show_screen" })).unwrap();
     let shown = serde_json::to_value(Server(access.clone()).call(show).await).unwrap();

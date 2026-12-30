@@ -66,6 +66,9 @@ const SettingsWindow = lazy(() =>
 const AppLinks = lazy(() =>
   import("./native-app").then(({ AppLinks }) => ({ default: AppLinks }))
 )
+const MacApprovals = lazy(() =>
+  import("./native-app").then(({ MacApprovals }) => ({ default: MacApprovals }))
+)
 const AppSignInWatch = lazy(() =>
   import("./native-app").then(({ AppSignInWatch }) => ({
     default: AppSignInWatch,
@@ -355,6 +358,7 @@ function Application() {
             <>
               <AppLinks dictionary={dictionary} />
               <AppSignInWatch locale={locale} dictionary={dictionary} />
+              <MacApprovals locale={locale} dictionary={dictionary} />
             </>
           ) : null}
           <Routes>

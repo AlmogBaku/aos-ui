@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>AOS checks that it is you before an agent may use your Mac.</string>
 	<!-- An iPhone turns sideways too, never upside down (the iPhone default);
 	     the page keeps clear of the sensor housing with the left and right
 	     safe-area insets. An iPad keeps every orientation

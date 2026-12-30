@@ -111,7 +111,7 @@ registers nothing.
   (`src/host/app-links.ts`, `notificationLink`). A tap that launched the app
   is held by the plugin until the page listens.
 - **Text.** The gateway sends localization keys, not words; the app's
-  `src-tauri/lproj/{en,he}.lproj/Localizable.strings` hold the 32 keys
+  `src-tauri/lproj/{en,he}.lproj/Localizable.strings` hold the 35 keys
   harness-gw's `docs/protocol.md` lists, in the device's language.
 
 ### Provisioning
@@ -490,13 +490,25 @@ use your Mac.
   others go on. AOS then opens a chat that asks the agent to remove this Mac from its setup; the key is dead whether or not it does.
 - **Permission.** The first call opens a dialog on the Mac that names the agent
   and waits 110 seconds. No answer allows nothing, and the next call asks again.
-  `<app> mac allow` in a terminal on the Mac answers it too. `<app> mac allow
-  <agent>` opens access before that agent asks; `deny`, `stop` and `status` are
-  the other words. One yes is for one agent, in all its sessions. It ends after
+  One yes is for one agent, in all its sessions. It ends after
   15 minutes without an action, and at the latest at the **Time limit for one
   permission** in Settings: 1, 2, 4 (the default) or 8 hours, however busy the
   agent is. Watching is not an action. A shorter limit applies at once, a longer
   one from your next yes.
+- **iPhone.** **Pair** in Settings shows a QR code that the iPhone's Camera
+  opens AOS with. It works once, within 10 minutes, and not while an agent may
+  use this Mac, so an agent cannot pair itself. A paired iPhone talks to this
+  Mac directly over Tailscale, never through the gateway. It signs each yes with
+  a key that stays in its Secure Enclave, for that one question, agent and time
+  limit (`src-tauri/src/mac_phones.rs`). While this Mac is locked, a yes is
+  refused. The iPhone shows the question while AOS is open on it, and asks for
+  Face ID (or the passcode) before it signs (`src-tauri/src/approvals.rs`).
+  **Remove**, in Settings on either device, ends it. When nobody answers at the
+  Mac within 10 seconds, it asks the gateway to alert your iPhones (`POST
+  /api/v1/push/mac-question`), if one is paired and this Mac is unlocked. That
+  needs push ([Notifications](#notifications)) with input requests on; without
+  it the question shows only while AOS is open. The alert carries both names and
+  no way to answer: a tap opens AOS, which asks the Mac itself.
 - **Watching.** The agent's `show_screen` opens a view in the chat with a live
   picture of the window it works in, covered or not, and **Stop**. The view
   only shows; to take over, stop the agent and use the app.
