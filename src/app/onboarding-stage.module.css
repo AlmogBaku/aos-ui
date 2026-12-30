@@ -1,0 +1,398 @@
+/*
+ * Onboarding's picture: on a Mac a small one that wakes as a server answers,
+ * elsewhere the AOS mark coming together. Everything in the small Mac is sized
+ * in `em` of its own screen, so it is one drawing at any width.
+ */
+
+.mac {
+  --settle: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+  position: relative;
+  width: 100%;
+  padding-inline: 5%;
+}
+
+.lid {
+  border-radius: 1.5rem;
+  padding: 0.625rem;
+  background: oklch(0.2 0.01 275);
+  box-shadow:
+    inset 0 0 0 1px oklch(1 0 0 / 16%),
+    0 2.5rem 4.5rem -2rem oklch(0.2 0.05 280 / 55%);
+}
+
+.base {
+  height: 0.8125rem;
+  margin-inline: -5.5%;
+  border-radius: 0.1875rem 0.1875rem 1rem 1rem;
+  background: linear-gradient(oklch(0.86 0.006 275), oklch(0.64 0.01 275));
+}
+
+.screen {
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 580 / 410;
+  border-radius: 1rem;
+  background: oklch(0.15 0.012 280);
+}
+
+/* Asleep: the mark, breathing slowly; faster while a server is reached. */
+.sleep {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transition: opacity 500ms;
+}
+
+.sleep img {
+  width: 19%;
+  opacity: 0.4;
+  transition:
+    opacity 700ms,
+    scale 900ms var(--settle);
+}
+
+.ripple {
+  position: absolute;
+  width: 19%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid oklch(0.72 0.13 188);
+  opacity: 0;
+}
+
+.mac[data-reaching] .sleep img {
+  opacity: 1;
+  scale: 1.12;
+}
+
+.mac[data-awake] .sleep {
+  opacity: 0;
+}
+
+/* Awake: the desktop opens out of the mark. */
+.desk {
+  position: absolute;
+  inset: 0;
+  font-size: 2.15cqw;
+  line-height: 1.6;
+  color: oklch(0.24 0.01 275);
+  background: linear-gradient(
+    150deg,
+    oklch(0.88 0.045 262),
+    oklch(0.78 0.09 288) 52%,
+    oklch(0.81 0.07 190)
+  );
+  clip-path: circle(0% at 50% 50%);
+  transition: clip-path 1200ms cubic-bezier(0.6, 0, 0.1, 1);
+}
+
+.mac[data-awake] .desk {
+  clip-path: circle(100% at 50% 50%);
+}
+
+.bar {
+  height: 1.7em;
+  background: oklch(1 0 0 / 42%);
+}
+
+/* The windows alone blur while macOS does not let AOS see the screen. */
+.windows {
+  position: absolute;
+  inset: 0;
+  transition: filter 900ms var(--settle);
+}
+
+.mac:not([data-clear]) .windows {
+  filter: blur(0.55em) saturate(0.8);
+}
+
+.window {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 0.9em;
+  background: oklch(0.995 0.002 275);
+  box-shadow: 0 1.3em 2.6em -1em oklch(0.25 0.08 280 / 55%);
+  opacity: 0;
+  scale: 0.9;
+  translate: 0 1.6em;
+  transition:
+    opacity 400ms,
+    scale 800ms var(--spring),
+    translate 800ms var(--spring);
+}
+
+.notes {
+  inset-block-start: 4em;
+  inset-inline-start: 2.5em;
+  width: 24em;
+  height: 19em;
+}
+
+.work {
+  inset-block-start: 11.5em;
+  inset-inline-end: 1.6em;
+  width: 23.5em;
+  height: 16.5em;
+}
+
+.mac[data-awake] .window {
+  opacity: 1;
+  scale: 1;
+  translate: 0 0;
+  transition-delay: 420ms;
+}
+
+.mac[data-awake] .work {
+  transition-delay: 540ms;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  height: 2.2em;
+  padding-inline: 0.8em;
+  font-weight: 600;
+  border-block-end: 1px solid oklch(0.2 0.01 275 / 8%);
+}
+
+.title i {
+  width: 0.55em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: oklch(0.86 0.006 275);
+}
+
+.title span {
+  margin-inline-start: 0.4em;
+}
+
+.text {
+  position: relative;
+  margin: 0.8em 1em;
+  white-space: pre-wrap;
+}
+
+.caret {
+  display: inline-block;
+  width: 1px;
+  height: 1.15em;
+  margin-inline-start: 1px;
+  vertical-align: text-bottom;
+  background: currentColor;
+}
+
+.pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.45em;
+  overflow: visible;
+  stroke: white;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0.2em 0.25em oklch(0.2 0.05 280 / 35%));
+}
+
+/* The agent's: comes and goes with its permission, and follows its text. */
+.agent {
+  fill: oklch(0.57 0.22 285);
+  opacity: 0;
+  scale: 0.4;
+  transition:
+    transform 260ms var(--settle),
+    opacity 400ms,
+    scale 600ms var(--spring);
+}
+
+.mac[data-agent] .agent {
+  opacity: 1;
+  scale: 1;
+}
+
+.person {
+  inset: auto 4em 2.4em auto;
+  fill: oklch(0.18 0.01 275);
+}
+
+.pill {
+  position: absolute;
+  inset-block-end: 1em;
+  inset-inline-end: 1em;
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  padding: 0.4em 0.45em 0.4em 1.1em;
+  border-radius: 2em;
+  background: oklch(1 0 0 / 82%);
+  box-shadow: 0 0.6em 1.4em -0.5em oklch(0.25 0.08 280 / 50%);
+  opacity: 0;
+  translate: 0 3em;
+  transition:
+    opacity 400ms,
+    translate 800ms var(--spring);
+}
+
+.pill:dir(rtl) {
+  padding: 0.4em 1.1em 0.4em 0.45em;
+}
+
+.pill b {
+  padding: 0.15em 0.9em;
+  border-radius: 2em;
+  font-weight: 550;
+  color: white;
+  background: oklch(0.27 0.01 275);
+}
+
+.mac[data-awake][data-agent] .pill {
+  opacity: 1;
+  translate: 0 0;
+  transition-delay: 700ms;
+}
+
+/*
+ * The mark in its four pieces, each a window onto the one logo file: the top
+ * arm, the two lower ones, and the core.
+ */
+.mark {
+  --size: 6.5rem;
+  --core: radial-gradient(
+    circle at 50.1% 49.5%,
+    #000 calc(var(--size) * 0.219),
+    transparent calc(var(--size) * 0.22)
+  );
+  --arms: radial-gradient(
+    circle at 50.1% 49.5%,
+    transparent calc(var(--size) * 0.219),
+    #000 calc(var(--size) * 0.22)
+  );
+  position: relative;
+  width: var(--size);
+  aspect-ratio: 807 / 890;
+}
+
+.piece {
+  position: absolute;
+  inset: 0;
+  transition:
+    translate 700ms cubic-bezier(0.3, 1.45, 0.5, 1),
+    opacity 500ms;
+}
+
+.piece img {
+  width: 100%;
+  height: 100%;
+  -webkit-mask-image: var(--arms);
+  mask-image: var(--arms);
+}
+
+.piece:nth-child(1) img {
+  clip-path: inset(0 0 69.5% 0);
+}
+
+.piece:nth-child(2) img {
+  clip-path: inset(30.5% 49.75% 0 0);
+}
+
+.piece:nth-child(3) img {
+  clip-path: inset(30.5% 0 0 50.25%);
+}
+
+.core img {
+  -webkit-mask-image: var(--core);
+  mask-image: var(--core);
+}
+
+.mark:not([data-awake]) .piece:not(.core) {
+  opacity: 0.35;
+}
+
+.mark:not([data-awake]) .piece:nth-child(1) {
+  translate: 0 -9%;
+}
+
+.mark:not([data-awake]) .piece:nth-child(2) {
+  translate: -8% 5%;
+}
+
+.mark:not([data-awake]) .piece:nth-child(3) {
+  translate: 8% 5%;
+}
+
+.panel {
+  transition: opacity 250ms;
+}
+
+.panel[inert] {
+  opacity: 0;
+}
+
+/* What the workspace arrives on. */
+.cover {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  visibility: hidden;
+  background: var(--background);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mac:not([data-awake], [data-reaching]) .sleep img {
+    animation: breathe 3.2s ease-in-out infinite alternate;
+  }
+
+  .mac[data-reaching]:not([data-awake]) .ripple {
+    animation: ripple 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  .mark[data-reaching]:not([data-awake]) .core {
+    animation: beat 600ms ease-in-out infinite alternate;
+  }
+
+  .step {
+    animation: step 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mac *,
+  .mark *,
+  .panel {
+    transition: none;
+  }
+}
+
+@keyframes breathe {
+  to {
+    opacity: 0.7;
+  }
+}
+
+@keyframes ripple {
+  from {
+    opacity: 0.8;
+    scale: 0.7;
+  }
+  to {
+    opacity: 0;
+    scale: 4.5;
+  }
+}
+
+@keyframes beat {
+  to {
+    scale: 1.14;
+  }
+}
+
+@keyframes step {
+  from {
+    opacity: 0.2;
+    filter: blur(5px);
+    translate: 0 0.75rem;
+  }
+}

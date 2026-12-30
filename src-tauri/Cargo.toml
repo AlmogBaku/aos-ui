@@ -62,6 +62,14 @@ tauri-plugin-updater = "=2.14.1"
 rmcp = { version = "=3.17.1", default-features = false, features = ["server", "client", "transport-child-process", "transport-streamable-http-server"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "=1.54.1", features = ["process"] }
+# The question before an agent uses this Mac (src/mac_helper.rs), and the guide
+# over System Settings (src/mac_guide.rs).
+objc2 = "=0.6.5"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDate", "NSDictionary", "NSGeometry", "NSLocale", "NSObjCRuntime", "NSRunLoop", "NSString", "NSURL", "NSUserDefaults", "NSValue", "objc2-core-foundation"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFArray", "CFCGTypes"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGColor", "CGPath", "CGWindow"] }
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "CAAnimation", "CAGradientLayer", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAShapeLayer", "CATransaction", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "libc", "NSAccessibility", "NSAccessibilityProtocols", "NSAlert", "NSAnimation", "NSAnimationContext", "NSApplication", "NSBox", "NSButton", "NSButtonCell", "NSCell", "NSColor", "NSControl", "NSCursor", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSFont", "NSFontDescriptor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSImageView", "NSLayoutConstraint", "NSPanel", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSText", "NSTextField", "NSView", "NSWindow", "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core"] }
 
 # The pieces of UIKit and AuthenticationServices the shell touches itself
 # (src/ios.rs).
@@ -76,7 +84,7 @@ block2 = "=0.6.2"
 # with, to show a revoke ends a grant. Adds no dependency.
 tauri = { version = "=2.12.7", features = ["dynamic-acl", "macos-proxy", "test"] }
 
-# `test-util`: the 15 minutes of a grant pass at once in its tests.
+# `test-util`: the hours of a grant pass at once in its tests.
 tokio = { version = "=1.54.1", features = ["test-util"] }
 
 [profile.release]

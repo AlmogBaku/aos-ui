@@ -20,6 +20,11 @@ struct Mac {
 }
 
 fn mac(person: Person) -> Mac {
+    mac_that_is(true, person)
+}
+
+/// `ready`: whether macOS lets AOS use the apps.
+fn mac_that_is(ready: bool, person: Person) -> Mac {
     let (asked, reached) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let (count, looks) = (asked.clone(), reached.clone());
     let access = MacAccess::new(
@@ -27,7 +32,8 @@ fn mac(person: Person) -> Mac {
             looks.fetch_add(1, SeqCst);
             None
         },
-        Box::new(move || {
+        Box::new(move || Box::pin(async move { ready })),
+        Box::new(move |_| {
             count.fetch_add(1, SeqCst);
             Box::pin(async move {
                 match person {
@@ -73,8 +79,17 @@ async fn a_no_keeps_the_agent_out_and_is_not_asked_again_at_once() {
 async fn calls_that_wait_together_share_one_question() {
     let mac = mac(Person::Yes);
     let (one, two) = tokio::join!(mac.call("computer"), mac.call("apps"));
-    assert!(one.contains("not installed") && two.contains("not installed"));
+    assert!(one.contains("incomplete") && two.contains("incomplete"));
     assert_eq!(mac.asked.load(SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_person_is_not_asked_before_macos_allows_it() {
+    let mac = mac_that_is(false, Person::Yes);
+    assert!(mac.call("computer").await.contains("Agents on this Mac"));
+    mac.access.command_line("allow").await;
+    assert_eq!(mac.access.left(), None);
+    assert_eq!((mac.asked.load(SeqCst), mac.reached.load(SeqCst)), (0, 0));
 }
 
 #[tokio::test(start_paused = true)]
@@ -102,25 +117,74 @@ async fn the_terminal_answers_a_waiting_question() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_grant_ends_on_time_and_cannot_be_made_longer() {
+async fn access_lasts_while_the_agent_works_and_watching_does_not_renew_it() {
     let mac = mac(Person::Away);
-    assert!(mac.access.allow());
-    tokio::time::sleep(GRANT - Duration::from_secs(1)).await;
-    assert!(!mac.access.allow());
-    assert!(mac.access.command_line("allow").await.contains("0:01 left"));
+    mac.access.allow();
+    for _ in 0..3 {
+        tokio::time::sleep(IDLE - Duration::from_secs(1)).await;
+        mac.call("computer").await;
+        assert_eq!(mac.access.left(), Some(IDLE));
+    }
+    tokio::time::sleep(IDLE - Duration::from_secs(1)).await;
+    mac.call_with("screen_frame", json!({ "shown": 0 })).await;
+    assert_eq!(mac.access.left(), Some(Duration::from_secs(1)));
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(mac.access.left(), None);
     assert!(mac.call("computer").await.contains(NO_ANSWER));
 }
 
 #[tokio::test(start_paused = true)]
+async fn access_ends_at_the_limit_however_busy_the_agent_is() {
+    let mac = mac(Person::Away);
+    let minute = Duration::from_secs(60);
+    let work = |minutes: u32| {
+        let mac = &mac;
+        async move {
+            for _ in 0..minutes / 10 {
+                tokio::time::sleep(10 * minute).await;
+                mac.call("computer").await;
+            }
+        }
+    };
+    mac.access.allow();
+    work(230).await;
+    assert_eq!(mac.access.left(), Some(10 * minute));
+    // The person can start the time again; the agent cannot.
+    mac.access.allow();
+    work(230).await;
+    assert_eq!(mac.access.left(), Some(10 * minute));
+    tokio::time::sleep(10 * minute).await;
+    assert_eq!(mac.access.left(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_limit_shortens_open_access_and_lengthens_only_the_next() {
+    let mac = mac(Person::Away);
+    let minute = Duration::from_secs(60);
+    mac.access.set_hours(2);
+    mac.access.allow();
+    for _ in 0..5 {
+        tokio::time::sleep(10 * minute).await;
+        mac.call("computer").await;
+    }
+    mac.access.set_hours(8);
+    mac.access.set_hours(1);
+    assert_eq!(mac.access.left(), Some(10 * minute));
+    mac.access.set_hours(8);
+    mac.call("computer").await;
+    assert_eq!(mac.access.left(), Some(10 * minute));
+    tokio::time::sleep(10 * minute).await;
+    assert_eq!(mac.access.left(), None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_earlier_grant_does_not_end_a_later_one() {
     let mac = mac(Person::Away);
     mac.access.allow();
-    tokio::time::sleep(GRANT / 2).await;
+    tokio::time::sleep(IDLE / 2).await;
     mac.access.stop().await;
     mac.access.allow();
-    tokio::time::sleep(GRANT / 2 + Duration::from_secs(1)).await;
+    tokio::time::sleep(IDLE / 2 + Duration::from_secs(1)).await;
     assert!(mac.access.left().is_some());
 }
 
@@ -179,4 +243,16 @@ async fn an_open_connection_closes_when_serving_ends() {
     let _ = serving.await;
     let _ = open.write_all(request).await;
     assert_eq!(open.read(&mut answer).await.unwrap_or(0), 0);
+}
+
+#[test]
+fn the_picture_follows_an_app_the_agent_selected_or_opened() {
+    let answer = |text: &str, failed: bool| {
+        let result = json!({ "content": [{ "type": "text", "text": text }], "isError": failed });
+        super::selected(&serde_json::from_value(result).unwrap())
+    };
+    let opened = "Selected Odd (pid 1) (pid 501). Observe it with computer({}).";
+    assert_eq!(answer(opened, false), Some(501));
+    assert_eq!(answer(opened, true), None);
+    assert_eq!(answer("Notes (pid 501), Mail (pid 502)", false), None);
 }

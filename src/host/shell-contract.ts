@@ -263,13 +263,24 @@ export type ShellUpdateEvent =
  * null while it is off or this Mac is not on Tailscale. Turning it off throws
  * the key away. No command allows a request: only the shell's own dialog and a
  * terminal on this Mac do.
+ *
+ * `mac_access_permit({ permission, settings })` has macOS ask the person for
+ * one permission, or with `settings` opens its page in System Settings.
  */
+export type MacPermission = "control" | "screen"
+
+/** What `mac_access_set_hours` takes. */
+export const MAC_ACCESS_HOURS = [1, 2, 4, 8] as const
+export type MacAccessHours = (typeof MAC_ACCESS_HOURS)[number]
+
 export type ShellMacAccess = {
   enabled: boolean
   url: string | null
   key: string
-  /** Whether cua-driver, which works in the apps, is installed. */
-  driver: boolean
+  /** What macOS lets AOS do now: use other apps, and see their windows. */
+  permissions: Record<MacPermission, boolean>
+  /** How long one yes can last. */
+  hours: MacAccessHours
   /** The command that answers a request from a terminal. */
   terminal: string
 }
@@ -302,10 +313,14 @@ export const SHELL_COMMANDS = {
   updateInstall: "update_install",
   /** `update_set_automatic({ automatic })`, macOS settings window only. */
   updateSetAutomatic: "update_set_automatic",
-  /** `mac_access_status()`, macOS settings window only. */
+  /** `mac_access_status()`, macOS: Settings and onboarding. */
   macAccessStatus: "mac_access_status",
-  /** `mac_access_set({ enabled })`, macOS settings window only. */
+  /** `mac_access_set({ enabled })`, macOS: Settings and onboarding. */
   macAccessSet: "mac_access_set",
+  /** `mac_access_set_hours({ hours })`, macOS settings window only. */
+  macAccessSetHours: "mac_access_set_hours",
+  /** `mac_access_permit({ permission, settings })`, macOS: Settings and onboarding. */
+  macAccessPermit: "mac_access_permit",
   /** `tailscale_start()`: starts the built-in node; answers its status. */
   tailscaleStart: "tailscale_start",
   /** `tailscale_status()`: the built-in node's state and its tailnet's servers. */

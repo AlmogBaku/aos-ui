@@ -45,3 +45,26 @@
 "push.completion.body.agent" = "Finished";
 "push.completion.body.session" = "Finished";
 "push.completion.body.agent-session" = "Finished · \U2068%2$@\U2069";
+
+/* The question before an agent uses this Mac (src/mac_helper.rs). */
+"mac.title" = "Let an agent use this Mac?";
+"mac.body" = "It can see your screen and use your apps, signed in as you, for up to {time}. It ends sooner if you stop it, or if it does nothing for 15 minutes.";
+"mac.hours.1" = "1 hour";
+"mac.hours.2" = "2 hours";
+"mac.hours.4" = "4 hours";
+"mac.hours.8" = "8 hours";
+"mac.allow" = "Allow";
+"mac.deny" = "Don’t Allow";
+
+/* The guide over System Settings (src/mac_guide.rs). */
+"mac.guide.switch" = "Turn on AOS in the list";
+"mac.guide.switch.hint" = "Flip its switch above.";
+"mac.guide.find" = "Find AOS in the list";
+"mac.guide.find.hint" = "Then flip its switch.";
+"mac.guide.missing" = "Not in the list?";
+"mac.guide.drag" = "Drag AOS into the list";
+"mac.guide.drag.hint" = "Take the icon on this card and drop it above.";
+"mac.guide.done" = "AOS is allowed";
+"mac.guide.done.hint" = "You can go back to AOS.";
+"mac.guide.icon" = "AOS app icon. Drag it into the list.";
+"mac.guide.close" = "Close";

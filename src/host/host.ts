@@ -18,6 +18,8 @@ import {
   type ForgetResult,
   type ShellStatus,
   type ShellUpdateStatus,
+  type MacAccessHours,
+  type MacPermission,
   type ShellMacAccess,
   type ShellUpdateEvent,
   type SettingsTab,
@@ -226,6 +228,10 @@ export type AppMacAccess = {
   status(): Promise<ShellMacAccess>
   /** Turns it on or off; off ends a running permission. */
   set(enabled: boolean): Promise<ShellMacAccess>
+  /** Has macOS ask for a permission, or opens its page in System Settings. */
+  permit(permission: MacPermission, settings: boolean): Promise<void>
+  /** Sets how long one yes can last. */
+  setHours(hours: MacAccessHours): Promise<ShellMacAccess>
 }
 
 /** The macOS settings window, which iOS does not have. */
@@ -455,6 +461,15 @@ export function createAppHost(
             set: (enabled) =>
               bridge.invoke<ShellMacAccess>(SHELL_COMMANDS.macAccessSet, {
                 enabled,
+              }),
+            setHours: (hours) =>
+              bridge.invoke<ShellMacAccess>(SHELL_COMMANDS.macAccessSetHours, {
+                hours,
+              }),
+            permit: (permission, settings) =>
+              bridge.invoke<void>(SHELL_COMMANDS.macAccessPermit, {
+                permission,
+                settings,
               }),
           }
         : undefined,

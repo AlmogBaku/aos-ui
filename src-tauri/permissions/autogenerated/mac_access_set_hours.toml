@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mac-access-set-hours"
+description = "Enables the mac_access_set_hours command without any pre-configured scope."
+commands.allow = ["mac_access_set_hours"]
+
+[[permission]]
+identifier = "deny-mac-access-set-hours"
+description = "Denies the mac_access_set_hours command without any pre-configured scope."
+commands.deny = ["mac_access_set_hours"]

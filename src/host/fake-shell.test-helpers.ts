@@ -8,6 +8,8 @@ import type {
   ConnectResult,
   ShellSocketEvent,
   ShellStatus,
+  MacAccessHours,
+  MacPermission,
   ShellMacAccess,
   ShellUpdate,
   ShellUpdateStatus,
@@ -72,6 +74,7 @@ export function fakeShell({
   update = null,
   automatic = true,
   macAccess = {},
+  macAllows = true,
   checks = [],
   signInSheet = true,
   tailscale = {
@@ -102,6 +105,8 @@ export function fakeShell({
   automatic?: boolean
   /** What `mac_access_status` answers; `mac_access_set` changes `enabled`. */
   macAccess?: Partial<ShellMacAccess>
+  /** Whether the person allows what macOS asks, as soon as it asks. */
+  macAllows?: boolean
   /** Releases later checks answer in turn, after `update`; the last repeats. */
   checks?: Array<ShellUpdate | null>
   /** What `tailscale_sign_in_open` answers: whether the sheet showed. */
@@ -129,7 +134,8 @@ export function fakeShell({
     enabled: false,
     url: "http://100.64.0.7:4180/mcp",
     key: "test-key",
-    driver: true,
+    permissions: { control: true, screen: true },
+    hours: 4,
     terminal: "'/Applications/AOS.app/Contents/MacOS/aos' mac allow",
     ...macAccess,
   }
@@ -244,6 +250,19 @@ export function fakeShell({
         case SHELL_COMMANDS.macAccessSet:
           mac = { ...mac, enabled: named.enabled as boolean }
           return mac as T
+        case SHELL_COMMANDS.macAccessSetHours:
+          mac = { ...mac, hours: named.hours as MacAccessHours }
+          return mac as T
+        case SHELL_COMMANDS.macAccessPermit:
+          if (!macAllows) return undefined as T
+          mac = {
+            ...mac,
+            permissions: {
+              ...mac.permissions,
+              [named.permission as MacPermission]: true,
+            },
+          }
+          return undefined as T
         case SHELL_COMMANDS.macAccessStatus:
           return mac as T
         case SHELL_COMMANDS.tailscaleStart:

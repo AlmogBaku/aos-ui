@@ -223,14 +223,86 @@ it("lets agents ask to use this Mac, and gives one what it needs", async () => {
   ).toEqual([{ enabled: true }, { enabled: false }])
 })
 
-it("says what is missing before an agent can use this Mac", async () => {
-  settingsWindow({
+it("gets AOS what macOS must allow before it offers the connection", async () => {
+  const user = userEvent.setup()
+  const { shell } = settingsWindow({
     shell: fakeShell({
-      macAccess: { enabled: true, driver: false, url: null },
+      macAccess: {
+        enabled: true,
+        permissions: { control: false, screen: true },
+      },
     }),
   })
   const words = en.nativeApp.macAccess
-  expect(await screen.findByText(words.noDriver)).toBeVisible()
-  expect(screen.getByText(words.noTailscale)).toBeVisible()
+  const allow = await screen.findByRole("button", {
+    description: words.control,
+  })
+  expect(screen.queryByRole("button", { description: words.screen })).toBeNull()
+  expect(screen.queryByText(words.connect)).toBeNull()
+
+  // The answer is given in System Settings, so nothing here takes the focus.
+  await user.click(allow)
+  expect(
+    await screen.findByText(words.connect, {}, { timeout: 3000 })
+  ).toBeVisible()
+  expect(
+    shell.calls
+      .filter(({ command }) => command === SHELL_COMMANDS.macAccessPermit)
+      .map(({ args }) => args)
+  ).toEqual([{ permission: "control", settings: false }])
+})
+
+it("leads to System Settings while macOS has not allowed it", async () => {
+  const user = userEvent.setup()
+  const { shell } = settingsWindow({
+    shell: fakeShell({
+      macAccess: {
+        enabled: true,
+        permissions: { control: false, screen: false },
+      },
+      macAllows: false,
+    }),
+  })
+  const description = en.nativeApp.macAccess.control
+  await user.click(await screen.findByRole("button", { description }))
+  await user.click(
+    await screen.findByRole("button", {
+      name: en.nativeApp.settings.openSystemSettings.macos,
+      description,
+    })
+  )
+  expect(
+    shell.calls
+      .filter(({ command }) => command === SHELL_COMMANDS.macAccessPermit)
+      .map(({ args }) => args)
+  ).toEqual([
+    { permission: "control", settings: false },
+    { permission: "control", settings: true },
+  ])
+})
+
+it("sets how long one yes can last", async () => {
+  const user = userEvent.setup()
+  const { shell } = settingsWindow({
+    shell: fakeShell({ macAccess: { enabled: true } }),
+  })
+  const words = en.nativeApp.macAccess
+  const limit = await screen.findByRole("combobox", { name: words.limit })
+  expect(limit).toHaveDisplayValue(words.hours[4])
+  await user.selectOptions(limit, words.hours[1])
+  await waitFor(() => expect(limit).toHaveDisplayValue(words.hours[1]))
+  expect(
+    shell.calls.find(
+      ({ command }) => command === SHELL_COMMANDS.macAccessSetHours
+    )?.args
+  ).toEqual({ hours: 1 })
+})
+
+it("says when agents cannot reach this Mac", async () => {
+  settingsWindow({
+    shell: fakeShell({ macAccess: { enabled: true, url: null } }),
+  })
+  const words = en.nativeApp.macAccess
+  expect(await screen.findByText(words.noTailscale)).toBeVisible()
   expect(screen.queryByText(words.connect)).toBeNull()
 })

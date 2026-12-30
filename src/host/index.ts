@@ -24,6 +24,8 @@ export type {
   ConnectResult,
   ForgetResult,
   SettingsTab,
+  MacAccessHours,
+  MacPermission,
   ShellMacAccess,
   ShellUpdateStatus,
   TailnetServer,
@@ -41,3 +43,4 @@ export {
   onThemeAnnounced,
   type AppTheme,
 } from "./theme-sync"
+export { MAC_ACCESS_HOURS } from "./shell-contract"

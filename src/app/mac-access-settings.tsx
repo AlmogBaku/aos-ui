@@ -1,11 +1,22 @@
-import { useEffect, useId, useState, type ReactNode } from "react"
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ComponentType,
+  type ReactNode,
+} from "react"
 
 import { Button } from "@/components/ui/button"
-import type { AppMacAccess, ShellMacAccess } from "@/host"
+import {
+  MAC_ACCESS_HOURS,
+  type AppMacAccess,
+  type MacAccessHours,
+  type ShellMacAccess,
+} from "@/host"
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 
-const DRIVER_PAGE = "https://cua.ai/docs/cua-driver"
+import { MacPermissions, useMacAccess } from "./mac-access-permissions"
 
 /** What an agent's MCP settings take, in the form most of them share. */
 const connectionOf = ({ url, key }: ShellMacAccess) =>
@@ -24,60 +35,49 @@ const connectionOf = ({ url, key }: ShellMacAccess) =>
   )
 
 /**
- * Settings › General on a Mac: the switch that lets agents ask to use it, and
- * while it is on, what is missing or what to copy.
+ * Settings › General on a Mac: the switch that lets agents ask to use it.
+ * While it is on, the two permissions macOS has to give AOS, each with its own
+ * Allow, and once both are given, what connects an agent.
  */
 export function MacAccessSettings({
   access,
-  openExternal,
   dictionary,
+  choiceRow: ChoiceRow,
   rowClassName,
   switchClassName,
 }: {
   access: AppMacAccess
-  openExternal: (url: string) => boolean
   dictionary: Dictionary
+  /** The settings window's row with a list of choices. */
+  choiceRow: ComponentType<{
+    label: string
+    value: string
+    onChange: (value: string) => void
+    children: ReactNode
+  }>
   rowClassName: string
   switchClassName: string
 }) {
   const copy = dictionary.nativeApp.macAccess
-  const [status, setStatus] = useState<ShellMacAccess>()
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const { status, permitted, busy, failed, change, setHours, permit } =
+    useMacAccess(access)
   const id = useId()
+  const switchRow = useRef<HTMLDivElement>(null)
 
-  // Read again on focus: cua-driver or Tailscale may have been set up since.
+  // Turning it on adds rows below the window's edge.
+  const enabled = status?.enabled
+  const wasEnabled = useRef(enabled)
   useEffect(() => {
-    let active = true
-    const read = () =>
-      void access.status().then(
-        (next) => {
-          if (active) setStatus(next)
-        },
-        () => undefined
-      )
-    read()
-    window.addEventListener("focus", read)
-    return () => {
-      active = false
-      window.removeEventListener("focus", read)
-    }
-  }, [access])
-
-  const change = async (enabled: boolean) => {
-    setBusy(true)
-    setFailed(false)
-    try {
-      setStatus(await access.set(enabled))
-    } catch {
-      setFailed(true)
-    }
-    setBusy(false)
-  }
+    if (enabled && wasEnabled.current === false)
+      switchRow.current
+        ?.closest("section")
+        ?.scrollIntoView?.({ block: "nearest" })
+    wasEnabled.current = enabled
+  }, [enabled])
 
   return (
     <>
-      <div className={rowClassName}>
+      <div ref={switchRow} className={rowClassName}>
         <label htmlFor={id} className="font-medium">
           {copy.allow}
         </label>
@@ -98,19 +98,28 @@ export function MacAccessSettings({
       ) : null}
       {status?.enabled ? (
         <>
-          {status.driver ? null : (
-            <div className={rowClassName}>
-              <p>{copy.noDriver}</p>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => openExternal(DRIVER_PAGE)}
-              >
-                {copy.getDriver}
-              </Button>
-            </div>
-          )}
-          {status.url === null ? (
+          <MacPermissions
+            permissions={status.permissions}
+            permit={permit}
+            dictionary={dictionary}
+            rowClassName={rowClassName}
+          />
+          {permitted ? (
+            <ChoiceRow
+              label={copy.limit}
+              value={String(status.hours)}
+              onChange={(value) =>
+                void setHours(Number(value) as MacAccessHours)
+              }
+            >
+              {MAC_ACCESS_HOURS.map((hours) => (
+                <option key={hours} value={hours}>
+                  {copy.hours[hours]}
+                </option>
+              ))}
+            </ChoiceRow>
+          ) : null}
+          {!permitted ? null : status.url === null ? (
             <p className="px-3 py-2">{copy.noTailscale}</p>
           ) : (
             <CopyRow
@@ -121,13 +130,15 @@ export function MacAccessSettings({
               className={rowClassName}
             />
           )}
-          <CopyRow
-            label={copy.terminal}
-            hint={copy.terminalHint}
-            text={status.terminal}
-            copy={copy}
-            className={rowClassName}
-          />
+          {permitted ? (
+            <CopyRow
+              label={copy.terminal}
+              hint={copy.terminalHint}
+              text={status.terminal}
+              copy={copy}
+              className={rowClassName}
+            />
+          ) : null}
         </>
       ) : null}
     </>

@@ -251,7 +251,7 @@ export function SettingsWindow({
                 >
                   <MacAccessSettings
                     access={host.macAccess}
-                    openExternal={host.openExternal}
+                    choiceRow={ChoiceRow}
                     dictionary={dictionary}
                     rowClassName={rowClass}
                     switchClassName={switchClass}

@@ -22,6 +22,10 @@ links it statically. Its Go modules come from the module cache or proxy,
 checked against its `go.sum`; set `GOFLAGS=-mod=mod GOPROXY=off` to build
 offline from a filled cache, and `AOS_UI_GO` to use another `go` binary.
 
+For macOS it also downloads the pinned cua-driver release once, checks its
+hash, and puts the program and its licence in `src-tauri/cua-driver`
+(git-ignored), from where `tauri.macos.conf.json` bundles them.
+
 ```sh
 bun install
 bun run app:mac            # src-tauri/target/release/bundle/macos/
@@ -436,16 +440,22 @@ the app.
 
 ## Agents on this Mac
 
-An agent can use the apps on this Mac, once you allow it. The app serves
-[cua-driver](https://github.com/trycua/cua)'s own tools over MCP and puts your
-permission in front of them (`src-tauri/src/mac_access.rs`).
+An agent can use the apps on this Mac, once you allow it. The app carries
+[cua-driver](https://github.com/trycua/cua), serves its tools over MCP and puts
+your permission in front of them (`src-tauri/src/mac_access.rs`). There is
+nothing else to install.
 
-1. Install cua-driver and give it its two macOS permissions:
-   `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"`, then
-   `cua-driver permissions grant`.
-2. In Settings, **General**, turn on **Let agents ask to use this Mac**. The
-   Mac needs its own Tailscale app; the built-in node does not serve this.
-3. Copy **Connection for an agent** and add it to the agent's MCP servers. Give
+1. On first launch, once a server is connected, choose **Set up** under **Let
+   agents use this Mac?**. Later, turn on **Let agents ask to use this Mac** in
+   Settings, **General**. The Mac needs its own Tailscale app; the built-in
+   node does not serve this.
+2. Press **Allow** beside **Control your apps** (macOS calls it Accessibility,
+   or Device Control and Data Access from macOS 27), then beside **See your
+   screen** (Screen Recording), and turn on AOS where macOS asks. A card over System
+   Settings (`src-tauri/src/mac_guide.rs`) points at its switch, or, when AOS is
+   not in the list, shows how to drag its icon in. The row shows **Allowed**
+   once macOS does.
+3. In Settings, **General**, copy **Connection for an agent** and add it to the agent's MCP servers. Give
    the server a tool timeout of at least 120 seconds: a call waits up to 100
    for your answer.
 
@@ -453,12 +463,22 @@ Then ask the agent to use your Mac.
 
 - **Permission.** The first call opens a dialog on the Mac. `<app> mac allow`
   in a terminal on the Mac answers it too, or opens access before the agent
-  asks; `deny`, `stop` and `status` are the other words. One yes lasts 15
-  minutes for every agent that has the connection, and cannot be made longer
-  while it runs.
+  asks; `deny`, `stop` and `status` are the other words. One yes is for every
+  agent that has the connection. It ends after 15
+  minutes without an action, and at the latest at the **Time limit for one
+  permission** in Settings: 1, 2, 4 (the default) or 8 hours, however busy the
+  agent is. Watching is not an action. A shorter limit applies at once, a longer
+  one from your next yes.
 - **Watching.** The agent's `show_screen` opens a view in the chat with a live
   picture of the window it works in, covered or not, and **Stop**. The view
   only shows; to take over, stop the agent and use the app.
+- **macOS permissions.** They are AOS's own: the app runs the cua-driver inside
+  its bundle as `mcp --direct`, which works with the app's permissions and opens
+  no socket. A separately installed CuaDriver is not used or changed. macOS ties
+  a permission to the app's signature, so an update of an ad-hoc signed release
+  can lose both; the rows then offer **Allow** again, which clears the old
+  answer first. Until both are given an agent is told to ask you to finish
+  Settings, and no question appears.
 - **Off.** The switch ends a running permission and throws the key away.
 - **Limits.** While it is allowed, the agent can use any app, with your logins.
   It is told to ask before it sends, buys or deletes, but nothing enforces
@@ -513,7 +533,11 @@ or, once automatic updates have installed it, **Restart now**.
   `allow-socket-open`, `allow-socket-send` and
   `allow-socket-close` (its own connection, which `socket_open` dials only to
   the stored host and port), `allow-update-check`, `allow-update-install` and
-  `allow-update-set-automatic` (below), `allow-settings-close` (it closes
+  `allow-update-set-automatic` (below), `allow-mac-access-status`,
+  `allow-mac-access-set`, `allow-mac-access-set-hours` and `allow-mac-access-permit`
+  (**Agents on this Mac**: the switch, the time limit, and having macOS ask for one of two
+  permissions, with the guide over System Settings; none of them allows a
+  request), `allow-settings-close` (it closes
   itself on Esc), `core:event:allow-emit-to`, with which it tells `main` the
   chosen theme, language and notification preferences,
   `core:event:allow-listen` and `core:event:allow-unlisten`, with which it
@@ -521,7 +545,10 @@ or, once automatic updates have installed it, **Restart now**.
   and request, and the opener for the OS's notification settings URL alone.
   `main` holds `allow-settings-open`: Manage agents opens the settings window
   at its Agents tab through `settings_open`, which takes only a tab name the
-  shell checks against the window's four tabs. It has no connect,
+  shell checks against the window's four tabs. `main` also holds three
+  `allow-mac-access-*` permissions, for onboarding: the shell refuses them to
+  `main` once it has opened a socket (`mac_access_app.rs`), and never tells it
+  the address or key an agent connects with. The settings window has no connect,
   save, deep-link or APNs-token permission and no static http scope: when
   `connect` or the launch grants the stored origin to `main`, the shell
   (`shell.rs`, `settings_window_grant`) adds a second runtime capability that
@@ -591,8 +618,19 @@ or, once automatic updates have installed it, **Restart now**.
 
 ## Known gaps
 
-- An agent using this Mac has run with cua-driver on Linux only, not yet on a
-  Mac. Its dialog is English only.
+- An agent using this Mac was tried on macOS 27.2 with cua-driver 0.88.2, in
+  Notes and Chrome 159, and showed these limits:
+  - A Chrome window on another desktop, full screen included, takes text and
+    clicks but is not redrawn, so the live picture and the agent's own
+    screenshots stay old until it is visible. A Chrome window covered on the
+    current desktop is shown as it is.
+  - Menus do not open in the background; the agent has to use a button or a
+    key.
+  - On a busy Mac the driver can list only part of an app's controls, and can
+    report that typed text arrived incompletely when all of it did. It says so
+    each time, and the agent has to look again.
+- Dragging the app's icon into System Settings, and the onboarding step for
+  agents on this Mac, have not yet been used on a Mac that had not allowed AOS.
 - No APNs notification has yet reached a device, so registration, the
   localized text and a tap from a closed app are unverified there. The macOS
   build with push and its provisioning profile has not been made.

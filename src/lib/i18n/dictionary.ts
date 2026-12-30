@@ -524,8 +524,40 @@ export type Dictionary = {
       terminalHint: string
       copy: string
       copied: string
-      noDriver: string
-      getDriver: string
+      control: string
+      controlHint: string
+      screen: string
+      screenHint: string
+      permit: string
+      permitted: string
+      limit: string
+      hours: Record<1 | 2 | 4 | 8, string>
+      asked: string
+      onboarding: {
+        title: string
+        body: string
+        start: string
+        skip: string
+        setupTitle: string
+        setupBody: string
+        /** Once the first of the two is allowed. */
+        setupNext: string
+        later: string
+        doneTitle: string
+        doneBody: string
+        open: string
+        /** The words inside the small Mac beside the steps. */
+        picture: {
+          notes: string
+          /** What the agent types, in lines. */
+          note: string
+          work: string
+          /** What the person types meanwhile. */
+          draft: string
+          working: string
+          stop: string
+        }
+      }
       noTailscale: string
       failed: string
     }

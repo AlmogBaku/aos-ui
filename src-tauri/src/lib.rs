@@ -30,6 +30,10 @@ mod ios;
 mod mac_access;
 #[cfg(target_os = "macos")]
 mod mac_access_app;
+#[cfg(target_os = "macos")]
+mod mac_guide;
+#[cfg(target_os = "macos")]
+mod mac_helper;
 #[cfg(desktop)]
 mod menu;
 mod save;
@@ -52,6 +56,12 @@ pub(crate) const SETTINGS_WINDOW: &str = "settings";
 #[cfg(target_os = "macos")]
 pub fn mac_terminal(words: &[String]) -> i32 {
     mac_access_app::terminal(&context().config().identifier, words)
+}
+
+/// `mac-helper …`, which the app runs itself (`mac_helper.rs`).
+#[cfg(target_os = "macos")]
+pub fn mac_helper(words: &[String]) -> i32 {
+    mac_helper::run(&context().config().identifier, words)
 }
 
 fn context() -> tauri::Context {
@@ -156,6 +166,10 @@ pub fn run() {
             mac_access_app::mac_access_status,
             #[cfg(target_os = "macos")]
             mac_access_app::mac_access_set,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_set_hours,
+            #[cfg(target_os = "macos")]
+            mac_access_app::mac_access_permit,
             shell::tailscale_start,
             shell::tailscale_status,
             shell::tailscale_device_servers,
