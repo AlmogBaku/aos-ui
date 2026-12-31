@@ -333,6 +333,28 @@ export type ShellMacQuestion = {
   locked: boolean
 }
 
+/**
+ * A small tap of the phone, named for what it says: a held row's
+ * menu lifted, the person's words left, a button's menu opened or a swipe
+ * reached where letting go acts, an Agent finished, or something was allowed.
+ */
+export type Feel = "lift" | "send" | "tick" | "done" | "success"
+
+/**
+ * What the haptics plugin plays for each. iOS plays none of it while the
+ * person has System Haptics turned off.
+ */
+export const HAPTICS = {
+  lift: ["plugin:haptics|impact_feedback", { style: "medium" }],
+  send: ["plugin:haptics|impact_feedback", { style: "light" }],
+  tick: ["plugin:haptics|selection_feedback", {}],
+  done: ["plugin:haptics|impact_feedback", { style: "soft" }],
+  success: ["plugin:haptics|notification_feedback", { type: "success" }],
+} as const satisfies Record<
+  Feel,
+  readonly [command: string, args: Record<string, unknown>]
+>
+
 /** Command names, as registered in the shell's app manifest. */
 export const SHELL_COMMANDS = {
   status: "shell_status",
@@ -387,6 +409,9 @@ export const SHELL_COMMANDS = {
   approvalsQuestions: "approvals_questions",
   /** `approvals_answer({ question, yes })`: a yes asks for Face ID. */
   approvalsAnswer: "approvals_answer",
+  /** `tilt_start({ onLean })`, iOS only: a channel of `[right, down]`. */
+  tiltStart: "tilt_start",
+  tiltStop: "tilt_stop",
   /** `tailscale_start()`: starts the built-in node; answers its status. */
   tailscaleStart: "tailscale_start",
   /** `tailscale_status()`: the built-in node's state and its tailnet's servers. */

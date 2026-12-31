@@ -36,6 +36,10 @@ export type ToolUiActionKind =
   | "switchMode"
   | "inspect"
   | "subagent"
+  | "chart"
+  | "map"
+  | "stats"
+  | "present"
   | "generic"
 /** How a settled turn's collapsed work is headlined. */
 export type TurnFoldKind =
@@ -207,6 +211,9 @@ export type ToolUiLocaleLabels = {
   mcpApp: {
     loading: string
     unavailable: string
+    /** The Mac an agent was using does not answer, and what to do there. */
+    macUnreachable: string
+    macUnreachableDetail: string
     tryAgain: string
     /** Why no view shows on a page AOS_UI_PUBLIC_ORIGIN does not list. */
     notAtPublicOrigin: (pageOrigin: string) => string
@@ -255,6 +262,10 @@ export const enToolUiLabels: ToolUiLocaleLabels = {
       switchMode: { active: "Switching mode", complete: "Switched mode" },
       inspect: { active: "Inspecting", complete: "Inspected" },
       subagent: { active: "Delegating", complete: "Delegated" },
+      chart: { active: "Making a chart", complete: "Made a chart" },
+      map: { active: "Making a map", complete: "Made a map" },
+      stats: { active: "Adding up figures", complete: "Showed figures" },
+      present: { active: "Opening a file", complete: "Showed a file" },
       generic: { active: "Using", complete: "Used" },
     },
     fold: {
@@ -338,7 +349,7 @@ export const enToolUiLabels: ToolUiLocaleLabels = {
     keepPermission: "Keep this permission?",
     persistentExplanation:
       "Future matching actions can proceed without asking again.",
-    confirmAlways: "Confirm always",
+    confirmAlways: "Always allow",
     back: "Back",
     sending: "Sending your decision…",
     answered: "Your provider recorded this decision.",
@@ -352,8 +363,8 @@ export const enToolUiLabels: ToolUiLocaleLabels = {
     allowSession: "Allow for this session",
     rejectAlways: "Always reject",
     reject: "Reject",
-    scopeTitle: "Persistent scope",
-    scopeLabel: "Persistent permission scope",
+    scopeTitle: "Applies to",
+    scopeLabel: "What this permission applies to",
   },
   questionProgressLabel: "Question progress",
   activities: {
@@ -406,6 +417,9 @@ export const enToolUiLabels: ToolUiLocaleLabels = {
   mcpApp: {
     loading: "Loading the app…",
     unavailable: "The app could not be shown.",
+    macUnreachable: "Your Mac isn’t reachable.",
+    macUnreachableDetail:
+      "Check that it’s awake and that AOS is open on it, then try again.",
     tryAgain: "Try again",
     notAtPublicOrigin: (pageOrigin) =>
       `Apps show only at an address AOS_UI_PUBLIC_ORIGIN lists, and this page is at ${pageOrigin}.`,
@@ -496,6 +510,10 @@ export const heToolUiLabels: ToolUiLocaleLabels = {
       switchMode: { active: "בהחלפת מצב", complete: "המצב הוחלף" },
       inspect: { active: "בבדיקה", complete: "נבדק" },
       subagent: { active: "בהאצלה", complete: "הואצל" },
+      chart: { active: "תרשים בהכנה", complete: "הוכן תרשים" },
+      map: { active: "מפה בהכנה", complete: "הוכנה מפה" },
+      stats: { active: "נתונים בהכנה", complete: "הוצגו נתונים" },
+      present: { active: "קובץ בפתיחה", complete: "הוצג קובץ" },
       generic: { active: "בשימוש", complete: "בוצע" },
     },
     fold: {
@@ -584,8 +602,8 @@ export const heToolUiLabels: ToolUiLocaleLabels = {
     allowSession: "אישור לסשן הזה",
     rejectAlways: "דחייה קבועה",
     reject: "דחייה",
-    scopeTitle: "היקף הרשאה קבועה",
-    scopeLabel: "היקף ההרשאה הקבועה",
+    scopeTitle: "חל על",
+    scopeLabel: "על מה ההרשאה חלה",
   },
   questionProgressLabel: "התקדמות השאלה",
   activities: {
@@ -639,6 +657,9 @@ export const heToolUiLabels: ToolUiLocaleLabels = {
   mcpApp: {
     loading: "היישומון נטען…",
     unavailable: "לא ניתן להציג את היישומון.",
+    macUnreachable: "אין חיבור ל־Mac שלך.",
+    macUnreachableDetail:
+      "כדאי לבדוק שהוא פועל ושהאפליקציה AOS פתוחה בו, ואז לנסות שוב.",
     tryAgain: "ניסיון נוסף",
     notAtPublicOrigin: (pageOrigin) =>
       `יישומונים מוצגים רק בכתובת שמופיעה ב־AOS_UI_PUBLIC_ORIGIN, והדף הזה נמצא ב־${pageOrigin}.`,

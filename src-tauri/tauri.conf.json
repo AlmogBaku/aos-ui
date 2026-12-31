@@ -54,7 +54,8 @@
       "entitlements": "Entitlements.macos.plist"
     },
     "iOS": {
-      "minimumSystemVersion": "17.0"
+      "minimumSystemVersion": "17.0",
+      "frameworks": ["CoreMotion"]
     }
   },
   "plugins": {

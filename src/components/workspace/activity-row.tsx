@@ -1,13 +1,24 @@
-import { Check } from "lucide-react"
+import { ContextMenu } from "@base-ui/react/context-menu"
+import { Check, ChevronRight } from "lucide-react"
+import { useEffect, useEffectEvent, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
-import type { Locale } from "@/lib/i18n/config"
+import { MenuPopup, useMenuPopupMount } from "@/components/ui/menu-popup"
+import { feel } from "@/host"
+import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 import type { InboxRow } from "@/lib/notifications/inbox"
-import { relativeTime } from "@/lib/relative-time"
+import { listTime, relativeTime } from "@/lib/relative-time"
 
 import styles from "./activity-row.module.css"
-import { QuietDot, StatusDot, UnreadDot } from "./status-dots"
+import {
+  completesSwipe,
+  listenForSwipe,
+  PAGE_SLIDE_MS,
+  slides,
+  slideTo,
+  stopSliding,
+} from "./page-swipe"
 import { WorkspaceAgentTile } from "./workspace-agent-tile"
 
 /** What a row says, before its time: its lead, its Session, and its state. */
@@ -26,7 +37,7 @@ export function rowCopy(row: InboxRow, dictionary: Dictionary) {
     : copy.waitingForInput
   const state = {
     waiting: asked,
-    failed: copy.turnFailed,
+    failed: dictionary.status.failed,
     unread: dictionary.status.unread,
     // "<name> is ready" already says it.
     ready: null,
@@ -41,9 +52,14 @@ export function rowCopy(row: InboxRow, dictionary: Dictionary) {
   }
 }
 
+/**
+ * One Session in the inbox. The first of an Agent's rows shows the Agent; the
+ * ones that follow it show only their Session, so a name is said once.
+ */
 export function ActivityRow({
   row,
-  quiet,
+  follows = false,
+  iconSize,
   dictionary,
   locale,
   now,
@@ -51,19 +67,88 @@ export function ActivityRow({
   onMarkRead,
 }: {
   row: InboxRow
-  /** A muted Agent's row, whose dot claims no status color. */
-  quiet: boolean
+  /** Comes after another row of the same Agent. */
+  follows?: boolean
+  iconSize: number
   dictionary: Dictionary
   locale: Locale
   now: Date
   onOpen: () => void
-  /** Receives Mark read itself, so focus can move on from where it was. */
+  /** Receives the row's control, so focus can move on from where it was. */
   onMarkRead: (from: HTMLElement) => void
 }) {
   const copy = dictionary.activity
   const { before, after, title, more, summary } = rowCopy(row, dictionary)
-  return (
-    <li className={styles.row}>
+  const holder = useRef<HTMLLIElement>(null)
+  const popup = useMenuPopupMount(undefined, holder)
+  // Reading a Session never answers it, so a waiting row has no Mark read.
+  const readable = row.state !== "waiting"
+  const markRead = useEffectEvent(() => {
+    if (holder.current) onMarkRead(holder.current)
+  })
+  const direction = getLocaleDirection(locale)
+  const time = (
+    <time dateTime={row.time}>
+      {listTime(row.time, now, locale)}
+      <ChevronRight className={styles.chevron} aria-hidden="true" />
+    </time>
+  )
+  // Swiped toward its start, a row uncovers Mark read and then does it.
+  useEffect(() => {
+    if (!readable) return
+    const sign = direction === "ltr" ? -1 : 1
+    const row = () => holder.current?.querySelector<HTMLElement>("button")
+    let settling: number | undefined
+    /** Whether letting go now would mark it read. */
+    let armed = false
+    const stop = listenForSwipe({
+      sign,
+      accepts: (target) =>
+        settling === undefined && Boolean(holder.current?.contains(target)),
+      onClaim: () => {
+        armed = false
+        holder.current?.setAttribute("data-swiping", "")
+      },
+      onMove: (offset) => {
+        const moved = row()
+        if (moved) slideTo(moved, sign * offset)
+        const width = holder.current?.clientWidth || window.innerWidth
+        if (completesSwipe(offset, width, 0) === armed) return
+        armed = !armed
+        feel("tick")
+      },
+      onRelease: (offset, velocity) => {
+        const width = holder.current?.clientWidth || window.innerWidth
+        const read = completesSwipe(offset, width, velocity)
+        const duration = slides() ? PAGE_SLIDE_MS : 0
+        const moved = row()
+        if (moved) slideTo(moved, read ? sign * width : 0, duration)
+        settling = window.setTimeout(() => {
+          settling = undefined
+          holder.current?.removeAttribute("data-swiping")
+          if (moved) stopSliding(moved)
+          if (read) markRead()
+        }, duration)
+      },
+    })
+    return () => {
+      window.clearTimeout(settling)
+      stop()
+    }
+  }, [readable, direction])
+  const item = (
+    <li
+      ref={holder}
+      className={styles.row}
+      data-follows={follows || undefined}
+      data-waiting={!readable || undefined}
+    >
+      {readable ? (
+        <span className={styles.swipeAction} aria-hidden="true">
+          <Check />
+          {copy.markRead}
+        </span>
+      ) : null}
       <button
         className={styles.open}
         type="button"
@@ -71,39 +156,34 @@ export function ActivityRow({
         aria-label={`${summary}, ${relativeTime(row.time, now, locale, "long")}`}
         onClick={onOpen}
       >
-        <WorkspaceAgentTile agent={row.agent} size={32} />
+        <span className={styles.icon} style={{ inlineSize: iconSize }}>
+          {follows ? null : (
+            <WorkspaceAgentTile agent={row.agent} size={iconSize} />
+          )}
+        </span>
         <span className={styles.rowText}>
-          <span className={styles.rowLead}>
-            <span className={styles.rowName}>
-              {before}
-              <bdi>{row.agent.name}</bdi>
-              {after}
+          {follows ? null : (
+            <span className={styles.rowLead}>
+              <span className={styles.rowName}>
+                {before}
+                <bdi>{row.agent.name}</bdi>
+                {after}
+              </span>
+              {time}
             </span>
-            <time dateTime={row.time}>
-              {relativeTime(row.time, now, locale)}
-            </time>
-            {/* The navigation rows' one dot, decorative like theirs; a muted
-                Agent's row keeps it neutral. */}
-            {quiet ? (
-              <QuietDot label={copy.mutedGroup} />
-            ) : row.state === "waiting" || row.state === "failed" ? (
-              <StatusDot
-                status={
-                  row.state === "waiting" ? "waiting-for-input" : "failed"
-                }
-                label={
-                  row.state === "waiting"
-                    ? copy.waitingForInput
-                    : copy.turnFailed
-                }
-              />
-            ) : (
-              <UnreadDot label={dictionary.status.unread} />
-            )}
-          </span>
-          {title ? (
-            <span className={styles.rowTitle}>
-              <bdi>{title}</bdi>
+          )}
+          {title || row.state === "failed" ? (
+            <span className={styles.rowLead}>
+              <span className={styles.rowTitle}>
+                {row.state === "failed" ? (
+                  <span className={styles.rowFailed}>
+                    {dictionary.status.failed}
+                  </span>
+                ) : null}
+                {row.state === "failed" && title ? " · " : null}
+                <bdi>{title}</bdi>
+              </span>
+              {follows ? time : null}
             </span>
           ) : null}
           {row.request ? (
@@ -112,13 +192,9 @@ export function ActivityRow({
               {more ? ` ${more}` : null}
             </span>
           ) : null}
-          {row.state === "failed" ? (
-            <span className={styles.rowFailed}>{copy.turnFailed}</span>
-          ) : null}
         </span>
       </button>
-      {/* Reading a Session never answers it, so a waiting row has no Mark read. */}
-      {row.state === "waiting" ? null : (
+      {readable ? (
         <Button
           className={styles.markRead}
           variant="ghost"
@@ -128,7 +204,30 @@ export function ActivityRow({
         >
           <Check />
         </Button>
-      )}
+      ) : null}
     </li>
+  )
+  if (!readable) return item
+  return (
+    <ContextMenu.Root {...popup.rootProps}>
+      <ContextMenu.Trigger render={item} data-lifts="" />
+      {popup.mounted ? (
+        <MenuPopup
+          entries={{
+            items: [
+              {
+                id: "read",
+                label: copy.markRead,
+                icon: <Check aria-hidden="true" />,
+                onSelect: () => holder.current && onMarkRead(holder.current),
+              },
+            ],
+          }}
+          dir={direction}
+          held={holder}
+          lift={popup.lift}
+        />
+      ) : null}
+    </ContextMenu.Root>
   )
 }

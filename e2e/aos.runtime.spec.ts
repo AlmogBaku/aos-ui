@@ -1228,6 +1228,9 @@ test("Gateway at capacity is waited out before the browser reconnects", async ({
   // it is rejoining, until it has.
   const rejoining = page.getByText("Reconnecting this Session…")
   await expect(full).toBeHidden()
+  // "Reconnected" outranks it for a moment, which the reopen's random wait can
+  // leave unfinished when the clock stops.
+  await page.clock.runFor(5_000)
   await expect(rejoining).toBeVisible()
   await page.evaluate(() => window.__acpStub.releaseRejoin())
   await page.clock.runFor(100)
@@ -1446,7 +1449,7 @@ test("Gateway answers a permission request on the tool call it guards, and one t
   await page.goto(`/${AGENT_ID}/${SESSION_ID}`)
   await expect(page.getByText("Restored from AOS.")).toBeVisible()
   const input = page.getByRole("textbox", { name: "Message input" })
-  const card = page.getByRole("heading", { name: "Permission request" })
+  const card = page.getByText("Permission request", { exact: true })
   const choices = page.getByRole("group", {
     name: "Delete the build directory?",
   })
@@ -1514,7 +1517,7 @@ test("Gateway search adds a Session the provider matched by content to the title
 
   const inspector = page.getByRole("complementary", { name: "Agent details" })
   const searchBox = inspector.getByRole("searchbox", {
-    name: "Search Sessions",
+    name: "Search sessions",
   })
   const notes = inspector.getByRole("button", {
     name: /^Open session: Analysis notes/,

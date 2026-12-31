@@ -93,6 +93,39 @@ export function ServerAddressSettings({
       : mode === "device"
         ? copy.deviceTailscale
         : null
+  // A phone gives each action a row of its own; a Mac sets both at the end of
+  // one.
+  const action = pushButtons
+    ? button
+    : "h-auto w-full justify-start rounded-none px-3 text-[length:inherit] font-normal text-primary"
+  const actions = (
+    <>
+      <Button
+        size="sm"
+        variant={pushButtons ? "outline" : "ghost"}
+        className={action}
+        onClick={() => {
+          setAsked("change")
+          setStep("confirm-change")
+        }}
+      >
+        {copy.change}
+      </Button>
+      {canSignOut ? (
+        <Button
+          size="sm"
+          variant={pushButtons ? "outline" : "ghost"}
+          className={cn(action, "text-destructive")}
+          onClick={() => {
+            setAsked("sign-out")
+            setStep("confirm-sign-out")
+          }}
+        >
+          {copy.signOut}
+        </Button>
+      ) : null}
+    </>
+  )
   return (
     <>
       <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-1.5">
@@ -141,38 +174,12 @@ export function ServerAddressSettings({
             </Button>
           </div>
         </div>
-      ) : (
-        <div
-          className={cn(
-            "flex min-h-11 flex-wrap items-center",
-            pushButtons ? "justify-end gap-2 px-3 py-2" : "gap-1 px-0.5"
-          )}
-        >
-          <Button
-            size="sm"
-            variant={pushButtons ? "outline" : "ghost"}
-            className={cn(button, !pushButtons && "text-primary")}
-            onClick={() => {
-              setAsked("change")
-              setStep("confirm-change")
-            }}
-          >
-            {copy.change}
-          </Button>
-          {canSignOut ? (
-            <Button
-              size="sm"
-              variant={pushButtons ? "outline" : "ghost"}
-              className={`${button} text-destructive`}
-              onClick={() => {
-                setAsked("sign-out")
-                setStep("confirm-sign-out")
-              }}
-            >
-              {copy.signOut}
-            </Button>
-          ) : null}
+      ) : pushButtons ? (
+        <div className="flex min-h-11 flex-wrap items-center justify-end gap-2 px-3 py-2">
+          {actions}
         </div>
+      ) : (
+        actions
       )}
       {step === "failed" || step === "sign-out-failed" ? (
         <p role="alert" className="px-3 py-2.5 text-destructive">

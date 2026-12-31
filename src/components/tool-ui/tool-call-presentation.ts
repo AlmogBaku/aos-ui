@@ -3,9 +3,11 @@ import {
   BotIcon,
   BookOpenIcon,
   BrainIcon,
+  ChartColumnIcon,
   FileTextIcon,
   FolderInputIcon,
   GlobeIcon,
+  MapIcon,
   PencilIcon,
   ScanSearchIcon,
   SearchIcon,
@@ -36,6 +38,10 @@ export const DEFAULT_TOOL_ACTIONS: ToolUiLocaleLabels["assistant"]["toolActions"
     switchMode: { active: "Switching mode", complete: "Switched mode" },
     inspect: { active: "Inspecting", complete: "Inspected" },
     subagent: { active: "Delegating", complete: "Delegated" },
+    chart: { active: "Making a chart", complete: "Made a chart" },
+    map: { active: "Making a map", complete: "Made a map" },
+    stats: { active: "Adding up figures", complete: "Showed figures" },
+    present: { active: "Opening a file", complete: "Showed a file" },
     generic: { active: "Using", complete: "Used" },
   }
 
@@ -49,6 +55,10 @@ export type ToolNameKind = Extract<
   | "search"
   | "inspect"
   | "subagent"
+  | "chart"
+  | "map"
+  | "stats"
+  | "present"
   | "generic"
 >
 
@@ -64,8 +74,17 @@ const READ = word("read|view")
 const COMMAND = word("bash|shell|terminal|console|command|exec|run")
 const SUBAGENT = word("subagent|delegate|task")
 
+/** AOS's own tools, which the gateway names bare: a row says what they made. */
+const PRESENTATION_TOOLS: Readonly<Record<string, ToolNameKind>> = {
+  render_chart: "chart",
+  render_map: "map",
+  render_stats: "stats",
+  present_artifact: "present",
+}
+
 export function toolIconKind(toolName: string): ToolNameKind {
   const name = toolName.toLowerCase()
+  if (Object.hasOwn(PRESENTATION_TOOLS, name)) return PRESENTATION_TOOLS[name]!
   if (SKILL.test(name)) return "skill"
   if (INSPECT.test(name)) return "inspect"
   if (SEARCH.test(name)) return "search"
@@ -89,6 +108,14 @@ const ACP_ACTION_KINDS = {
   other: undefined,
 } as const satisfies Record<AosToolKind, ToolUiActionKind | undefined>
 
+/** Kinds whose verb says it all, so their row never falls back to a raw name. */
+const VERB_SAYS_ALL = new Set<ToolUiActionKind>([
+  "chart",
+  "map",
+  "stats",
+  "present",
+])
+
 /** The fields of a tool-call part that decide how its row reads. */
 export type ToolPresentationPart = {
   readonly toolName: string
@@ -101,8 +128,10 @@ export type ToolPresentationPart = {
  * tool name's meaning otherwise. `other` declares nothing, so the name decides.
  */
 export function toolActionKind(part: ToolPresentationPart): ToolUiActionKind {
+  const named = toolIconKind(part.toolName)
+  if (VERB_SAYS_ALL.has(named)) return named
   const kind = readAosToolArtifact(part.artifact)?.kind
-  return (kind && ACP_ACTION_KINDS[kind]) ?? toolIconKind(part.toolName)
+  return (kind && ACP_ACTION_KINDS[kind]) ?? named
 }
 
 const toolIcons = {
@@ -118,6 +147,10 @@ const toolIcons = {
   switchMode: ArrowLeftRightIcon,
   inspect: ScanSearchIcon,
   subagent: BotIcon,
+  chart: ChartColumnIcon,
+  map: MapIcon,
+  stats: ChartColumnIcon,
+  present: FileTextIcon,
   generic: WrenchIcon,
 } satisfies Record<ToolUiActionKind, typeof WrenchIcon>
 
@@ -142,6 +175,10 @@ const PRIMARY_ARGUMENT_KEYS: Record<ToolUiActionKind, readonly string[]> = {
   think: ["title", "thought"],
   switchMode: ["mode", "modeId", "mode_id"],
   subagent: ["path", "query", "question", "command", "name", "title"],
+  chart: ["title"],
+  map: ["title"],
+  stats: ["title"],
+  present: ["title", "path"],
   generic: ["path", "query", "question", "command", "name", "title"],
 }
 
@@ -180,6 +217,7 @@ export function toolSubject(
   const primary = safeToolDisplayValue(part.args, keys, "")
   if (primary) return primary
   if (first) return formatToolLocation(first)
+  if (VERB_SAYS_ALL.has(kind)) return ""
   // The row already says the verb: "Read browser", not "Read browser read".
   const name = toolDisplayName(part.toolName)
   return name.endsWith(` ${kind}`) ? name.slice(0, -kind.length - 1) : name

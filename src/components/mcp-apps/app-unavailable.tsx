@@ -6,17 +6,19 @@ import { SystemNotice } from "@/components/ui/system-notice"
 
 /** A view that cannot show, with why when the host knows, and a way to try again when that may help. */
 export function AppUnavailable({
+  title,
   detail,
   onTryAgain,
 }: {
-  detail?: string
+  title?: string | undefined
+  detail?: string | undefined
   onTryAgain?: (() => void) | undefined
 }) {
   const { labels, locale } = useToolUiLocale()
   return (
     <SystemNotice
       tone="warning"
-      title={labels.mcpApp.unavailable}
+      title={title ?? labels.mcpApp.unavailable}
       detail={detail}
       locale={locale}
     >

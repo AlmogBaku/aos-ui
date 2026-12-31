@@ -1,6 +1,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -750,22 +751,34 @@ describe("the Activity inbox", () => {
     }
   }
 
-  it("names each row in full, and marks it with the navigation rows' one dot", () => {
+  it("names each row in full, and shows an Agent's name once over its Sessions", () => {
     renderInbox()
-    for (const [name, dot] of [
-      [
-        "Mica, Second, waiting for your input, 2 minutes ago",
-        "waiting for your input",
-      ],
-      ["Aster, First, Unread, 30 minutes ago", "Unread"],
-      ["Aster, Third, Turn failed, 1 hour ago", "Turn failed"],
-    ]) {
-      const row = screen.getByRole("button", { name })
-      expect(within(row).getByTitle(dot!)).toHaveAttribute(
-        "aria-hidden",
-        "true"
-      )
-    }
+    for (const name of [
+      "Mica, Second, waiting for your input, 2 minutes ago",
+      "Aster, First, Unread, 30 minutes ago",
+      "Aster, Third, Failed, 1 hour ago",
+    ])
+      expect(screen.getByRole("button", { name })).toBeVisible()
+    expect(screen.getAllByText("Aster")).toHaveLength(1)
+  })
+
+  it("folds an Agent's Sessions past the third until asked for the rest", async () => {
+    const user = userEvent.setup()
+    renderInbox(
+      ["one", "three", "four", "five"].map((sessionId, index) => ({
+        sessionId,
+        agentId: "a",
+        status: "idle" as const,
+        updatedAt: minutesAgo(10 + index),
+        unread: true,
+      }))
+    )
+    expect(
+      screen.getByRole("button", { name: /^Aster, Fourth,/ })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: /^Aster, Fifth,/ })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Aster: +1 more" }))
+    expect(screen.getByRole("button", { name: /^Aster, Fifth,/ })).toBeVisible()
   })
 
   it("shows what a waiting row is asked, in its own direction, with how many follow", async () => {
@@ -832,6 +845,29 @@ describe("the Activity inbox", () => {
     expect(screen.getByRole("heading", { name: "Activity" })).toHaveFocus()
   })
 
+  it.each([
+    { dx: -400, read: ["one"] },
+    { dx: 400, read: [] },
+  ])("a finger moving a row $dx px marks $read read", ({ dx, read }) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const { provider } = renderInbox()
+      const row = screen.getByRole("button", { name: /^Aster, First,/ })
+      fireEvent.touchStart(row, { touches: [{ clientX: 500, clientY: 300 }] })
+      fireEvent.touchMove(row, {
+        touches: [{ clientX: 500 + dx, clientY: 300 }],
+      })
+      expect(provider.markSessionRead).not.toHaveBeenCalled()
+      fireEvent.touchEnd(row, { touches: [] })
+      act(() => vi.advanceTimersByTime(1000))
+      expect(
+        provider.markSessionRead.mock.calls.map(([sessionId]) => sessionId)
+      ).toEqual(read)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("enables Mark all read only while a Session is unread and not waiting", async () => {
     const user = userEvent.setup()
     const { provider, update } = renderInbox()
@@ -891,6 +927,10 @@ describe("the Activity inbox", () => {
         .getAllByRole("heading", { level: 3 })
         .map(({ textContent }) => textContent?.replace(/ \d+$/, ""))
     ).toEqual(["Waiting for you", "Muted"])
+    // Folded until asked for: a muted Agent stays out of the way.
+    expect(screen.queryByRole("button", { name: /^Quill,/ })).toBeNull()
+    await user.click(screen.getByRole("button", { name: /^Muted/ }))
+    expect(screen.getByRole("button", { name: /^Quill,/ })).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Mark all read" }))
     expect(
       provider.markSessionRead.mock.calls.map(([sessionId]) => sessionId)

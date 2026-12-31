@@ -50,7 +50,7 @@ test("he workspace buttons are visible and keyboard-navigable at 200% text scale
 
   await page.getByRole("button", { name: hebrew.openAgents }).click()
   await expect(
-    page.getByRole("dialog").getByRole("heading", { name: "Aster" })
+    page.getByRole("dialog").getByRole("heading", { name: "AOS" })
   ).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(

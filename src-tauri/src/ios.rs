@@ -14,6 +14,8 @@ use std::ffi::CString;
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, AnyProtocol, NSObject};
+#[cfg(feature = "system-glass")]
+use objc2::sel;
 use objc2::{class, define_class, msg_send, ClassType};
 use objc2_core_foundation::CGPoint;
 use tauri::{AppHandle, Manager, Runtime};
@@ -68,6 +70,36 @@ pub(crate) fn pin_page_scroll<R: Runtime>(app: &AppHandle<R>) {
             let _: () = msg_send![scroll_view, setDelegate: &*pin];
             let _: () = msg_send![scroll_view, setBounces: false];
             std::mem::forget(pin);
+        }
+    });
+}
+
+/// Asks WebKit to draw the system's own glass for the page's
+/// `-apple-visual-effect` (`src/app/globals.css`). The preference is private,
+/// which App Review can refuse, so only a build with the `system-glass`
+/// feature asks; any other build, or a WebKit without it, keeps the page's
+/// own glass.
+#[cfg(feature = "system-glass")]
+pub(crate) fn use_system_glass<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window(crate::MAIN_WINDOW) else {
+        return;
+    };
+    let _ = window.with_webview(|webview| {
+        let web_view = webview.inner() as *mut AnyObject;
+        if web_view.is_null() {
+            return;
+        }
+        // SAFETY: `inner` is the live WKWebView and this closure runs on the
+        // main thread. The setter takes one BOOL and is sent only when the
+        // preferences answer to it.
+        unsafe {
+            let configuration: *mut AnyObject = msg_send![web_view, configuration];
+            let preferences: *mut AnyObject = msg_send![configuration, preferences];
+            let known: bool =
+                msg_send![preferences, respondsToSelector: sel!(_setUseSystemAppearance:)];
+            if known {
+                let _: () = msg_send![preferences, _setUseSystemAppearance: true];
+            }
         }
     });
 }

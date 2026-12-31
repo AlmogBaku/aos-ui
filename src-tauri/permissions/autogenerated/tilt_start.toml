@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tilt-start"
+description = "Enables the tilt_start command without any pre-configured scope."
+commands.allow = ["tilt_start"]
+
+[[permission]]
+identifier = "deny-tilt-start"
+description = "Denies the tilt_start command without any pre-configured scope."
+commands.deny = ["tilt_start"]

@@ -101,11 +101,11 @@ export const MarkdownText = memo(
 )
 
 export const CodeHeader: FC<CodeHeaderProps> = ({ language, code }) => {
-  const { isCopied, copyToClipboard } = useCopyToClipboard()
+  const { isCopied, copy } = useCopyToClipboard()
   const { labels } = useToolUiLocale()
   const onCopy = () => {
     if (!code || isCopied) return
-    copyToClipboard(code)
+    copy(code)
   }
 
   return (

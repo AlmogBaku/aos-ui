@@ -243,6 +243,12 @@ function rewound(
   return at < 0 ? state : retainMessages(state, [...ids.slice(0, at), localId])
 }
 
+const withoutMessage = (state: ProjectorState, dropped: string) =>
+  retainMessages(
+    state,
+    state.messages.flatMap(({ id }) => (id === dropped ? [] : [id]))
+  )
+
 /** The refusal of a Retry whose turn replayed with no text or link to resend. */
 const NOTHING_TO_RESEND = "This turn has no text to send again."
 
@@ -262,6 +268,9 @@ const REFUSAL_CODES: Readonly<Record<number, string>> = {
 
 /** ACP's "resource not found", which refuses a Session its provider lost. */
 const SESSION_GONE_CODE = -32002
+
+/** The pace streamed text is told at, matching how often it is drawn. */
+const TEXT_TOLD_EVERY_MS = 50
 
 /** A refusal because the provider no longer has the Session, by RPC or HTTP. */
 const isSessionGone = (error: unknown) =>
@@ -397,21 +406,40 @@ function createAcpController({
    */
   let replacing: ReadonlySet<string> | undefined
 
+  /**
+   * A reply streams in as dozens of pieces a second, and telling each one
+   * redraws the thread. The first is told at once; those right behind it are
+   * told together, at the pace the text is drawn (`STREAMING_REVEAL`).
+   * Anything but text is told at once, with whatever text came before it.
+   */
+  let toldAt = -Infinity
+  let telling: ReturnType<typeof setTimeout> | undefined
+
   const announce = () => {
+    clearTimeout(telling)
+    telling = undefined
+    toldAt = performance.now()
     shown = state
     untold = false
     notify()
     callbacks.onStateChange?.(state)
   }
 
-  const commit = (next: ProjectorState) => {
+  const commit = (next: ProjectorState, text = false) => {
     if (next === state) return
     state = next
     if (replaying > 0) {
       untold = true
       return
     }
-    announce()
+    const wait = text ? toldAt + TEXT_TOLD_EVERY_MS - performance.now() : 0
+    if (wait <= 0) return announce()
+    untold = true
+    telling ??= setTimeout(() => {
+      telling = undefined
+      // A replay that began since tells everything as it ends.
+      if (replaying === 0 && untold) announce()
+    }, wait)
   }
 
   /** The provider's suggested next turn, for the bound Session's composer. */
@@ -601,7 +629,11 @@ function createAcpController({
           const base =
             replacing === undefined ? state : clearTranscript(state, replacing)
           replacing = undefined
-          commit(applyUpdate(base, update, meta))
+          commit(
+            applyUpdate(base, update, meta),
+            update.sessionUpdate === "agent_message_chunk" ||
+              update.sessionUpdate === "agent_thought_chunk"
+          )
           if (update.sessionUpdate === "subagent_update") takeChildApprovals()
           // A replayed failure is already what the provider holds.
           if (replaying === 0 && failedUnstored(before, state))
@@ -694,13 +726,40 @@ function createAcpController({
     bound = undefined
   }
 
+  /**
+   * A draft's first message, from the moment it is sent until the provider
+   * takes it. Its Session can take seconds to make, and the thread shows the
+   * message and an Agent at work meanwhile.
+   */
+  let starting: { localId: string; content: ContentBlock[] } | undefined
+  /** Stop was asked for before there was a turn to stop. */
+  let stopAtStart = false
+  const showStarting = () => {
+    if (starting)
+      commit(
+        applyUpdate(
+          state,
+          {
+            sessionUpdate: "user_message",
+            messageId: starting.localId,
+            content: starting.content,
+          },
+          undefined
+        )
+      )
+  }
+
   /** The bound Session, creating one for a local draft's first turn. */
   const boundSession = async () => {
     if (bound !== undefined) return bound
     const resolved = await callbacks.resolveSessionId?.()
     if (resolved === undefined)
       throw new Error("The ACP Session is not initialized")
+    // The replay a binding starts drops what the thread held before it, so the
+    // first message steps out for it. The reader is told neither step.
+    if (starting) state = withoutMessage(state, starting.localId)
     bind(resolved)
+    showStarting()
     return resolved
   }
 
@@ -741,18 +800,19 @@ function createAcpController({
   }
 
   /** Takes a message the provider does not hold out of the transcript. */
-  const dropLocal = (localId: string) =>
-    commit(
-      retainMessages(
-        state,
-        state.messages.flatMap(({ id }) => (id === localId ? [] : [id]))
-      )
-    )
+  const dropLocal = (localId: string) => commit(withoutMessage(state, localId))
 
   /** Whether a turn owns the Session, at work or awaiting an answer. */
   const isBusy = () =>
     state.execution.status === "running" ||
     state.execution.status === "waiting-for-input"
+
+  const cancelTurn = () => {
+    if (bound === undefined) return
+    if (state.execution.status === "running") stopAsked = true
+    waiting.stopped()
+    connection.cancel(bound)
+  }
 
   /** Shows the turn, prompts it, and answers the id the gateway assigned it. */
   const prompt = async (
@@ -929,6 +989,8 @@ function createAcpController({
     getState: () => shown,
     childControls,
     isLoading: () => loading,
+    /** Whether a draft's first message waits for the provider to take it. */
+    isStarting: () => starting !== undefined,
     getRepository: () => {
       if (repositoryOf !== shown) {
         repository = toRepository(toThreadMessages(shown))
@@ -1000,6 +1062,17 @@ function createAcpController({
         return messageId
       }
       const before = state
+      if (drafting && !behind) {
+        starting = { localId, content: promptBlocks(message, undefined) }
+        stopAtStart = false
+        showStarting()
+      }
+      /** The message now stands on its own, or is gone. */
+      const started = () => {
+        if (starting?.localId !== localId) return
+        starting = undefined
+        notify()
+      }
       try {
         const id = await deliver().catch((error: unknown) => {
           // The Session made as the draft opened can be gone by its first
@@ -1012,15 +1085,21 @@ function createAcpController({
             throw error
           unbind()
           commit(before)
+          showStarting()
           return deliver()
         })
         sent.push({ id, message })
         own.settle("inserted")
         settle(true)
+        const stop = stopAtStart && starting?.localId === localId
+        started()
+        if (stop) cancelTurn()
       } catch (error) {
         // Taken back, or still held by the runtime: no send failed.
         const takenBack = own.taken() || isTakenBack(error)
         const held = takenBack || own.waits()
+        if (starting?.localId === localId) dropLocal(localId)
+        started()
         own.settle(takenBack ? "taken-back" : "refused")
         // A Session the provider could not create, or bytes it could not stage,
         // sent nothing either.
@@ -1077,10 +1156,8 @@ function createAcpController({
       })
     },
     cancel: () => {
-      if (bound === undefined) return
-      if (state.execution.status === "running") stopAsked = true
-      waiting.stopped()
-      connection.cancel(bound)
+      if (starting) stopAtStart = true
+      else cancelTurn()
     },
     respondToApproval: (
       approvalId: string,
@@ -1274,7 +1351,8 @@ export function useAcpRuntime(options: UseAcpRuntimeOptions): AssistantRuntime {
     childSessionExtras.provide(extras)
     return {
       messageRepository: controller.getRepository(),
-      isRunning: state.execution.status === "running",
+      isRunning:
+        state.execution.status === "running" || controller.isStarting(),
       isLoading: controller.isLoading(),
       isDisabled: isDisabled ?? false,
       extras: acpExtras.provide(extras),

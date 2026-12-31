@@ -3,10 +3,10 @@ import { collapseInspector } from "./support/inspector"
 import { longPress } from "./support/long-press"
 
 const copy = {
-  drawer: "Open Agents",
+  drawer: /^Back to /,
   sessions: "Sessions",
   agents: "Agents",
-  backToAgents: "Back to Agents",
+  home: "AOS",
   openSession: "Open session",
   status: "Status: Running",
   newSession: "New session",
@@ -32,16 +32,12 @@ export async function exerciseSessionTabs(page: Page, mobile: boolean) {
     await expect(identity).toBeVisible()
 
     await drawerTrigger.click()
-    let drawer = page.getByRole("dialog", { name: copy.sessions })
-    await drawer.getByRole("button", { name: copy.backToAgents }).click()
-    drawer = page.getByRole("dialog", { name: copy.agents })
-    // The dialog's own title is also an "Agents" heading, so the check names
-    // the focused element rather than picking one of the two.
+    let drawer = page.getByRole("dialog", { name: copy.agents })
     const focused = drawer.locator(":focus")
     await expect(focused).toHaveRole("heading")
-    await expect(focused).toHaveAccessibleName(copy.agents)
-    await expect(drawer.getByRole("button", { name: /Mica/ })).toBeVisible()
-    await drawer.getByRole("button", { name: /Aster/ }).click()
+    await expect(focused).toHaveAccessibleName(copy.home)
+    await expect(drawer.getByRole("button", { name: /^Mica,/ })).toBeVisible()
+    await drawer.getByRole("button", { name: /^Aster,/ }).click()
     drawer = page.getByRole("dialog", { name: copy.sessions })
     await drawer
       .getByRole("button", {

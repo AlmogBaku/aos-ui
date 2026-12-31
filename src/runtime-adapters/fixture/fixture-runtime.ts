@@ -348,7 +348,19 @@ export class FixtureThreadListAdapter implements RemoteThreadListAdapter {
     this.workspace.deleteSession(remoteId)
   }
 
+  /** The Agent a chat opened with no Session of its own belongs to. */
+  private draftAgentId: string | undefined
+
+  openDraft(agentId: string) {
+    this.draftAgentId = agentId
+  }
+
   async initialize(sessionId: string) {
+    const [session] = await this.workspace.getSessionMetadata([sessionId])
+    if (!session && this.draftAgentId) {
+      const created = await this.workspace.createSession(this.draftAgentId)
+      return { remoteId: created.sessionId, externalId: created.sessionId }
+    }
     await this.assertSession(sessionId)
     return { remoteId: sessionId, externalId: sessionId }
   }
@@ -386,9 +398,13 @@ function useFixtureThreadAdapters(
   const aui = useAui()
   const history = useMemo(
     () =>
-      adapter.dynamicHistory(() => {
-        const state = aui.threadListItem.getState()
-        return state.remoteId
+      adapter.dynamicHistory(async () => {
+        const item = aui.threadListItem
+        const { remoteId, status } = item.getState()
+        // A new chat's first message is kept once its Session is made.
+        return remoteId || status === "new"
+          ? remoteId
+          : (await item.initialize()).remoteId
       }),
     [adapter, aui]
   )
@@ -840,6 +856,15 @@ export function useFixtureRuntimeBundle({
     },
   })
 
+  // The preview makes a chat's Session with its first message, so all it keeps
+  // of a draft is whose it is.
+  const createSessionDraft = useCallback(
+    async (agentId: string) => {
+      threadListAdapter.openDraft(agentId)
+      return undefined
+    },
+    [threadListAdapter]
+  )
   const startTurn = useCallback(
     (sessionId: string, text: string) =>
       startFixtureTurn(threadListAdapter, chatModel, sessionId, text),
@@ -863,6 +888,7 @@ export function useFixtureRuntimeBundle({
       artifacts,
       interactions,
       mcpApps,
+      createSessionDraft,
       startTurn,
       sideQuestion,
     }),
@@ -872,6 +898,7 @@ export function useFixtureRuntimeBundle({
       workspace,
       interactions,
       mcpApps,
+      createSessionDraft,
       startTurn,
       sideQuestion,
     ]

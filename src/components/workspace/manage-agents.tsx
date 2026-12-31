@@ -32,10 +32,15 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import {
+  AlignLeft,
   Archive,
   ArchiveRestore,
+  Bell,
+  BellOff,
   ChevronRight,
   Ellipsis,
+  Eye,
+  EyeOff,
   GripVertical,
   Pencil,
   Plus,
@@ -55,7 +60,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { MenuPopup, useMenuPopupMount } from "@/components/ui/menu-popup"
+import {
+  MenuPopup,
+  useMenuPopupMount,
+  type MenuPopupEntry,
+} from "@/components/ui/menu-popup"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
@@ -126,9 +135,7 @@ export function ManageAgents({
           [
             ...document.querySelectorAll<HTMLElement>("[data-manage-agents]"),
           ].find((element) => element.checkVisibility?.() ?? true) ??
-          document.querySelector<HTMLElement>(
-            `button[aria-label="${dictionary.actions.openAgents}"]`
-          )
+          document.querySelector<HTMLElement>("[data-open-navigator]")
         }
       >
         <DialogHeader className="gap-2 px-6 pe-16 pt-6 pb-4">
@@ -193,6 +200,7 @@ export function ManageAgentsList({
   onVisibilityChanged,
   className,
   footer,
+  phone = false,
 }: {
   workspace: WorkspaceAdapter
   dictionary: Dictionary
@@ -201,6 +209,8 @@ export function ManageAgentsList({
   className?: string
   /** Rendered after the list; `busy` while a write is in flight. */
   footer?: (busy: boolean) => ReactNode
+  /** Draws the phone's list rows, each opening a menu of what can change. */
+  phone?: boolean
 }) {
   const [entries, setEntries] = useState<AgentCatalogEntry[] | null>(null)
   /** The ids in the order this list shows, fixed as it opens; see `listOrder`. */
@@ -409,6 +419,19 @@ export function ManageAgentsList({
     target?.focus()
   }, [focusAfter])
   const [archivedOpen, setArchivedOpen] = useState(false)
+
+  function setVisible(entry: AgentCatalogEntry, visible: boolean) {
+    const visibility = visible ? "visible" : "hidden"
+    // Hiding frees the Agent's icon; showing it again claims one no visible
+    // Agent shows. A runtime that cannot store avatars only moves visibility.
+    void update(
+      entry,
+      entry.avatarEditable
+        ? visibilityPatch(visibility, shownEntries)
+        : { visibility },
+      "visibility"
+    )
+  }
 
   /** Stores an edited name or description, showing it while it saves. */
   function saveText(entry: AgentCatalogEntry, field: TextField, value: string) {
@@ -645,8 +668,19 @@ export function ManageAgentsList({
           <div role="status" className="divide-y divide-border pb-2">
             <span className="sr-only">{copy.loading}</span>
             {[0, 1, 2].map((key) => (
-              <div key={key} className="flex items-center gap-3 py-2">
-                <Skeleton className="size-8 shrink-0 rounded-lg motion-reduce:animate-none" />
+              <div
+                key={key}
+                className={cn(
+                  "flex items-center gap-3",
+                  phone ? "py-2.5" : "py-2"
+                )}
+              >
+                <Skeleton
+                  className={cn(
+                    "shrink-0 motion-reduce:animate-none",
+                    phone ? "size-10 rounded-full" : "size-8 rounded-lg"
+                  )}
+                />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-3.5 w-28 motion-reduce:animate-none" />
                   <Skeleton className="h-3 w-44 max-w-full motion-reduce:animate-none" />
@@ -662,7 +696,7 @@ export function ManageAgentsList({
         ) : null}
         {/* The switches carry these names themselves; the header only lets a
             wide list show each label once instead of on every row. */}
-        {entries?.length && (visibilityColumn || muteColumn) ? (
+        {!phone && entries?.length && (visibilityColumn || muteColumn) ? (
           <div
             aria-hidden="true"
             className="sticky top-0 z-10 hidden items-end gap-3 border-b border-border bg-inherit pt-1 pb-2 text-xs leading-4 font-medium text-muted-foreground @xs:flex"
@@ -694,7 +728,9 @@ export function ManageAgentsList({
           onDragEnd={drop}
         >
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-            <ul className="divide-y divide-border bg-inherit">
+            <ul
+              className={cn("bg-inherit", !phone && "divide-y divide-border")}
+            >
               {rows.map((entry, index) => {
                 const hidden = entry.visibility !== "visible"
                 const controls =
@@ -736,127 +772,173 @@ export function ManageAgentsList({
                       handleKey(entry.summary.id, event)
                     }
                     onHandleBlur={() => handleBlur(entry.summary.id)}
+                    phone={phone}
                   >
-                    <WorkspaceAgentTile
-                      size={32}
-                      agent={{
-                        ...entry.summary,
-                        avatar: icons.get(entry.summary.id)?.token,
-                      }}
-                    />
-                    <div className="flex min-w-0 flex-1 flex-col gap-1 @xs:flex-row @xs:items-center @xs:gap-3">
-                      <div className="flex min-h-8 min-w-0 flex-1 flex-col items-start justify-center gap-0.5">
-                        {writable && entry.displayNameEditable ? (
-                          <InlineText
-                            {...textProps("name")}
-                            value={name}
-                            maxLength={NAME_LIMIT}
-                            editLabel={copy.editName(entry.summary.name)}
-                            fieldLabel={copy.nameField(entry.summary.name)}
-                            required={copy.nameRequired}
-                            charactersLeft={copy.charactersLeft}
-                            className={cn(
-                              "font-medium",
-                              hidden && "text-muted-foreground"
-                            )}
-                          />
-                        ) : (
-                          <p
-                            className={cn(
-                              "max-w-full truncate text-sm leading-5 font-medium",
-                              hidden && "text-muted-foreground"
-                            )}
-                          >
-                            <bdi>{name}</bdi>
-                          </p>
-                        )}
-                        {writable && entry.descriptionEditable ? (
-                          <InlineText
-                            {...textProps("description")}
-                            value={description}
-                            multiline
-                            maxLength={DESCRIPTION_LIMIT}
-                            placeholder={copy.addDescription}
-                            editLabel={copy.editDescription(entry.summary.name)}
-                            fieldLabel={copy.descriptionField(
-                              entry.summary.name
-                            )}
-                            charactersLeft={copy.charactersLeft}
-                            className="text-muted-foreground"
-                          />
-                        ) : description ? (
-                          <p className="line-clamp-1 text-sm leading-5 wrap-anywhere text-muted-foreground @md:line-clamp-2">
-                            <bdi>{description}</bdi>
-                          </p>
-                        ) : null}
-                      </div>
-                      {controls ? (
-                        <div className="flex flex-col @xs:flex-row @xs:gap-3">
-                          {entry.editable ? (
-                            <ManageSwitch
-                              label={copy.showInWorkspace}
-                              name={entry.summary.name}
-                              checked={!hidden}
-                              disabled={pending !== null || loadFailed}
-                              onCheckedChange={(checked) => {
-                                const visibility = checked
-                                  ? "visible"
-                                  : "hidden"
-                                // Hiding frees the Agent's icon; showing it again
-                                // claims one no visible Agent shows. A runtime that
-                                // cannot store avatars only moves visibility.
-                                void update(
-                                  entry,
-                                  entry.avatarEditable
-                                    ? visibilityPatch(visibility, shownEntries)
-                                    : { visibility },
-                                  "visibility"
-                                )
-                              }}
-                            />
-                          ) : visibilityColumn ? (
-                            <span className="hidden w-14 @xs:block" />
-                          ) : null}
-                          {/* A hidden Agent keeps its mute for when it is shown. */}
-                          {entry.muteEditable ? (
-                            <ManageSwitch
-                              label={copy.notifications}
-                              name={entry.summary.name}
-                              checked={entry.summary.muted !== true}
-                              disabled={pending !== null || loadFailed}
-                              onCheckedChange={(checked) =>
-                                void update(entry, { muted: !checked }, "mute")
-                              }
-                            />
-                          ) : muteColumn ? (
-                            <span className="hidden w-14 @xs:block" />
-                          ) : null}
-                        </div>
-                      ) : (
-                        <p className="text-xs leading-4 text-muted-foreground @xs:text-end">
-                          <span className="block">
-                            {hidden
-                              ? copy.hiddenFromWorkspace
-                              : copy.shownInWorkspace}
-                          </span>
-                          <span className="mt-0.5 block">
-                            {copy.managedByProvider}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-                    {writable && entry.archiveEditable ? (
-                      <AgentActionsMenu
-                        agentId={id}
-                        label={copy.agentActions(entry.summary.name)}
-                        archiveLabel={copy.archive}
-                        archiveName={copy.archiveAgent(entry.summary.name)}
-                        disabled={locked}
+                    {phone ? (
+                      <PhoneAgentRow
+                        entry={entry}
+                        icon={icons.get(id)?.token}
+                        name={name}
+                        description={description}
+                        dictionary={dictionary}
+                        writable={writable}
+                        onEdit={(field) => setEditing({ id, field })}
+                        onMute={(muted) =>
+                          void update(entry, { muted }, "mute")
+                        }
+                        onShow={(shown) => setVisible(entry, shown)}
                         onArchive={() => setArchived(entry, true)}
+                        disabled={locked}
+                        saving={saving?.id === id}
+                        editor={
+                          editing?.id === id ? (
+                            <InlineText
+                              key={editing.field}
+                              {...textProps(editing.field)}
+                              value={
+                                editing.field === "name" ? name : description
+                              }
+                              multiline={editing.field === "description"}
+                              maxLength={
+                                editing.field === "name"
+                                  ? NAME_LIMIT
+                                  : DESCRIPTION_LIMIT
+                              }
+                              editLabel=""
+                              fieldLabel={
+                                editing.field === "name"
+                                  ? copy.nameField(entry.summary.name)
+                                  : copy.descriptionField(entry.summary.name)
+                              }
+                              required={
+                                editing.field === "name"
+                                  ? copy.nameRequired
+                                  : undefined
+                              }
+                              charactersLeft={copy.charactersLeft}
+                              className="mx-0 px-2 py-1.5 text-base leading-6"
+                            />
+                          ) : null
+                        }
                       />
-                    ) : actionsColumn ? (
-                      <span className="hidden w-9 shrink-0 @xs:block [@media(pointer:coarse)]:w-11" />
-                    ) : null}
+                    ) : (
+                      <>
+                        <WorkspaceAgentTile
+                          size={32}
+                          agent={{
+                            ...entry.summary,
+                            avatar: icons.get(entry.summary.id)?.token,
+                          }}
+                        />
+                        <div className="flex min-w-0 flex-1 flex-col gap-1 @xs:flex-row @xs:items-center @xs:gap-3">
+                          <div className="flex min-h-8 min-w-0 flex-1 flex-col items-start justify-center gap-0.5">
+                            {writable && entry.displayNameEditable ? (
+                              <InlineText
+                                {...textProps("name")}
+                                value={name}
+                                maxLength={NAME_LIMIT}
+                                editLabel={copy.editName(entry.summary.name)}
+                                fieldLabel={copy.nameField(entry.summary.name)}
+                                required={copy.nameRequired}
+                                charactersLeft={copy.charactersLeft}
+                                className={cn(
+                                  "font-medium",
+                                  hidden && "text-muted-foreground"
+                                )}
+                              />
+                            ) : (
+                              <p
+                                className={cn(
+                                  "max-w-full truncate text-sm leading-5 font-medium",
+                                  hidden && "text-muted-foreground"
+                                )}
+                              >
+                                <bdi>{name}</bdi>
+                              </p>
+                            )}
+                            {writable && entry.descriptionEditable ? (
+                              <InlineText
+                                {...textProps("description")}
+                                value={description}
+                                multiline
+                                maxLength={DESCRIPTION_LIMIT}
+                                placeholder={copy.addDescription}
+                                editLabel={copy.editDescription(
+                                  entry.summary.name
+                                )}
+                                fieldLabel={copy.descriptionField(
+                                  entry.summary.name
+                                )}
+                                charactersLeft={copy.charactersLeft}
+                                className="text-muted-foreground"
+                              />
+                            ) : description ? (
+                              <p className="line-clamp-1 text-sm leading-5 wrap-anywhere text-muted-foreground @md:line-clamp-2">
+                                <bdi>{description}</bdi>
+                              </p>
+                            ) : null}
+                          </div>
+                          {controls ? (
+                            <div className="flex flex-col @xs:flex-row @xs:gap-3">
+                              {entry.editable ? (
+                                <ManageSwitch
+                                  label={copy.showInWorkspace}
+                                  name={entry.summary.name}
+                                  checked={!hidden}
+                                  disabled={pending !== null || loadFailed}
+                                  onCheckedChange={(checked) =>
+                                    setVisible(entry, checked)
+                                  }
+                                />
+                              ) : visibilityColumn ? (
+                                <span className="hidden w-14 @xs:block" />
+                              ) : null}
+                              {/* A hidden Agent keeps its mute for when it is shown. */}
+                              {entry.muteEditable ? (
+                                <ManageSwitch
+                                  label={copy.notifications}
+                                  name={entry.summary.name}
+                                  checked={entry.summary.muted !== true}
+                                  disabled={pending !== null || loadFailed}
+                                  onCheckedChange={(checked) =>
+                                    void update(
+                                      entry,
+                                      { muted: !checked },
+                                      "mute"
+                                    )
+                                  }
+                                />
+                              ) : muteColumn ? (
+                                <span className="hidden w-14 @xs:block" />
+                              ) : null}
+                            </div>
+                          ) : (
+                            <p className="text-xs leading-4 text-muted-foreground @xs:text-end">
+                              <span className="block">
+                                {hidden
+                                  ? copy.hiddenFromWorkspace
+                                  : copy.shownInWorkspace}
+                              </span>
+                              <span className="mt-0.5 block">
+                                {copy.managedByProvider}
+                              </span>
+                            </p>
+                          )}
+                        </div>
+                        {writable && entry.archiveEditable ? (
+                          <AgentActionsMenu
+                            agentId={id}
+                            label={copy.agentActions(entry.summary.name)}
+                            archiveLabel={copy.archive}
+                            archiveName={copy.archiveAgent(entry.summary.name)}
+                            disabled={locked}
+                            onArchive={() => setArchived(entry, true)}
+                          />
+                        ) : actionsColumn ? (
+                          <span className="hidden w-9 shrink-0 @xs:block [@media(pointer:coarse)]:w-11" />
+                        ) : null}
+                      </>
+                    )}
                   </SortableAgentRow>
                 )
               })}
@@ -869,6 +951,7 @@ export function ManageAgentsList({
             label={copy.archivedGroup(archivedRows.length)}
             open={archivedOpen}
             onOpenChange={setArchivedOpen}
+            phone={phone}
           >
             {archivedRows.map((entry) => (
               <li
@@ -876,13 +959,24 @@ export function ManageAgentsList({
                 className="flex items-start gap-3 py-2 @xs:items-center"
               >
                 <WorkspaceAgentTile
-                  size={32}
+                  size={phone ? 40 : 32}
+                  className={cn(
+                    "shrink-0 text-muted-foreground",
+                    phone && "overflow-hidden rounded-full! [&>rect]:[rx:50%]"
+                  )}
                   agent={{ ...entry.summary, avatar: undefined }}
                 />
                 {/* Narrow, the button goes under the text, as the switches do. */}
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-2 @xs:flex-row @xs:items-center @xs:gap-3">
                   <div className="flex min-h-8 w-full min-w-0 flex-1 flex-col justify-center gap-0.5">
-                    <p className="text-sm leading-5 font-medium wrap-anywhere text-muted-foreground">
+                    <p
+                      className={cn(
+                        "wrap-anywhere text-muted-foreground",
+                        phone
+                          ? "text-base leading-5 font-semibold"
+                          : "text-sm leading-5 font-medium"
+                      )}
+                    >
                       <bdi>{entry.summary.name}</bdi>
                     </p>
                     {entry.summary.description ? (
@@ -909,6 +1003,11 @@ export function ManageAgentsList({
               </li>
             ))}
           </ArchivedAgents>
+        ) : null}
+        {phone && writable && rows.length > 0 ? (
+          <p className="px-4 pt-5 pb-2 text-center text-[0.8125rem] text-muted-foreground">
+            {reorderable ? copy.phoneHintReorder : copy.phoneHint}
+          </p>
         ) : null}
         <span className="sr-only" role="status" aria-live="assertive">
           {keyboardAnnouncement}
@@ -950,6 +1049,7 @@ function SortableAgentRow({
   lifted,
   onHandleKeyDown,
   onHandleBlur,
+  phone,
   children,
 }: {
   id: string
@@ -963,6 +1063,7 @@ function SortableAgentRow({
   lifted: boolean
   onHandleKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
   onHandleBlur: () => void
+  phone: boolean
   children: ReactNode
 }) {
   const {
@@ -991,6 +1092,7 @@ function SortableAgentRow({
   return (
     <li
       ref={setNodeRef}
+      data-heads-group={groupLabel === undefined ? undefined : ""}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
         "bg-inherit motion-reduce:transition-none!",
@@ -999,11 +1101,25 @@ function SortableAgentRow({
       )}
     >
       {groupLabel !== undefined ? (
-        <p className="pt-5 pb-1 text-xs leading-4 font-medium text-muted-foreground">
+        <p
+          className={cn(
+            "text-muted-foreground",
+            phone
+              ? "pt-4 pb-0 text-[0.8125rem] leading-5 font-semibold"
+              : "pt-5 pb-1 text-xs leading-4 font-medium"
+          )}
+        >
           {groupLabel}
         </p>
       ) : null}
-      <div className="flex items-start gap-3 py-2 @xs:items-center">
+      <div
+        className={
+          phone
+            ? // The line starts under the text, as in the phone's other lists.
+              "relative flex items-center after:absolute after:start-12.5 after:-end-4 after:bottom-0 after:border-b-[0.5px] after:border-border in-[li:has(+[data-heads-group])]:after:hidden in-[li:last-child]:after:hidden"
+            : "flex items-start gap-3 py-2 @xs:items-center"
+        }
+      >
         {handleLabel !== undefined ? (
           <button
             ref={(node) => {
@@ -1029,6 +1145,8 @@ function SortableAgentRow({
             title={handleLabel}
             className={cn(
               "-ms-1 -me-2 flex min-h-8 w-8 shrink-0 cursor-grab touch-none items-center justify-center self-start rounded-md text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait aria-disabled:opacity-60 motion-reduce:transition-none @xs:self-center [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:w-10",
+              // Last on the phone, after everything the row says.
+              phone && "order-last ms-0 -me-2.5 self-center opacity-60",
               raised && "cursor-grabbing bg-muted text-foreground"
             )}
           >
@@ -1038,6 +1156,182 @@ function SortableAgentRow({
         {children}
       </div>
     </li>
+  )
+}
+
+type PhoneAgentHandlers = {
+  onEdit: (field: TextField) => void
+  onMute: (muted: boolean) => void
+  onShow: (shown: boolean) => void
+  onArchive: () => void
+}
+
+/** What the phone's row menu offers for an Agent the runtime lets change. */
+function phoneActions(
+  entry: AgentCatalogEntry,
+  dictionary: Dictionary,
+  { onEdit, onMute, onShow, onArchive }: PhoneAgentHandlers
+): MenuPopupEntry[] {
+  const copy = dictionary.agentManagement
+  const { muted } = entry.summary
+  const hidden = entry.visibility !== "visible"
+  const items: (MenuPopupEntry | false)[] = [
+    entry.displayNameEditable && {
+      id: "rename",
+      label: dictionary.actions.rename,
+      icon: <Pencil aria-hidden="true" />,
+      onSelect: () => onEdit("name"),
+    },
+    entry.descriptionEditable && {
+      id: "describe",
+      label: copy.describe,
+      icon: <AlignLeft aria-hidden="true" />,
+      onSelect: () => onEdit("description"),
+    },
+    entry.muteEditable && {
+      id: "mute",
+      label: muted
+        ? dictionary.actions.unmuteNotifications
+        : dictionary.actions.muteNotifications,
+      icon: muted ? (
+        <Bell aria-hidden="true" />
+      ) : (
+        <BellOff aria-hidden="true" />
+      ),
+      onSelect: () => onMute(!muted),
+    },
+    entry.editable && {
+      id: "visibility",
+      label: hidden
+        ? dictionary.actions.showAgent
+        : dictionary.actions.hideAgent,
+      icon: hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />,
+      onSelect: () => onShow(hidden),
+    },
+    entry.archiveEditable && {
+      id: "archive-agent",
+      label: copy.archive,
+      icon: <Archive aria-hidden="true" />,
+      onSelect: onArchive,
+    },
+  ]
+  return items.filter((item) => item !== false)
+}
+
+/**
+ * The phone's row: the Agent at the size of its other lists, with everything
+ * that can change behind one touch. Editing its name or description puts the
+ * field in the text's place.
+ */
+function PhoneAgentRow({
+  entry,
+  icon,
+  name,
+  description,
+  dictionary,
+  writable,
+  disabled,
+  saving,
+  editor,
+  ...handlers
+}: PhoneAgentHandlers & {
+  entry: AgentCatalogEntry
+  icon: string | undefined
+  name: string
+  description: string
+  dictionary: Dictionary
+  writable: boolean
+  disabled: boolean
+  saving: boolean
+  editor: ReactNode
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [dir, setDir] = useState<"ltr" | "rtl">("ltr")
+  const popup = useMenuPopupMount(() =>
+    setDir(
+      trigger.current?.closest("[dir]")?.getAttribute("dir") === "rtl"
+        ? "rtl"
+        : "ltr"
+    )
+  )
+  const hidden = entry.visibility !== "visible"
+  const actions = writable ? phoneActions(entry, dictionary, handlers) : []
+  const face = (
+    <WorkspaceAgentTile
+      size={40}
+      className="shrink-0 overflow-hidden rounded-full! text-muted-foreground [&>rect]:[rx:50%]"
+      agent={{ ...entry.summary, avatar: icon }}
+    />
+  )
+  const text = (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex items-center gap-1.5">
+        <bdi
+          className={cn(
+            "truncate text-base leading-5",
+            hidden && "text-muted-foreground"
+          )}
+        >
+          {name}
+        </bdi>
+        {entry.summary.muted ? (
+          <BellOff
+            role="img"
+            aria-label={dictionary.status.muted}
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+        ) : null}
+      </span>
+      {description || !actions.length ? (
+        <span className="truncate text-sm leading-4.5 text-muted-foreground">
+          <bdi>
+            {description || dictionary.agentManagement.managedByProvider}
+          </bdi>
+        </span>
+      ) : null}
+    </span>
+  )
+  const row = "flex min-w-0 flex-1 items-center gap-2.5 py-2.5 text-start"
+  if (editor)
+    return (
+      <div className={row}>
+        {face}
+        {editor}
+      </div>
+    )
+  if (!actions.length)
+    return (
+      <div className={row}>
+        {face}
+        {text}
+      </div>
+    )
+  return (
+    <Menu.Root {...popup.rootProps}>
+      <Menu.Trigger
+        ref={trigger}
+        type="button"
+        disabled={disabled}
+        aria-busy={saving || undefined}
+        data-agent-actions={entry.summary.id}
+        className={cn(
+          row,
+          "rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted data-popup-open:bg-muted",
+          saving && "opacity-60"
+        )}
+      >
+        {face}
+        {text}
+      </Menu.Trigger>
+      {popup.mounted ? (
+        <MenuPopup
+          dir={dir}
+          entries={{ items: actions }}
+          // The field a choice opens takes the focus itself.
+          finalFocus={() => trigger.current ?? false}
+        />
+      ) : null}
+    </Menu.Root>
   )
 }
 
@@ -1118,12 +1412,14 @@ function ArchivedAgents({
   label,
   open,
   onOpenChange,
+  phone,
   children,
 }: {
   toggleRef: Ref<HTMLButtonElement>
   label: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  phone: boolean
   children: ReactNode
 }) {
   const listId = useId()
@@ -1133,14 +1429,17 @@ function ArchivedAgents({
     if (open) list.current?.scrollIntoView?.({ block: "nearest" })
   }, [open])
   return (
-    <div className="border-t border-border pt-2 pb-2">
+    <div className={cn("py-2", phone ? "pt-1" : "border-t border-border")}>
       <button
         ref={toggleRef}
         type="button"
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => onOpenChange(!open)}
-        className="-mx-1.5 flex min-h-9 items-center gap-1.5 rounded-md px-1.5 text-xs leading-4 font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11"
+        className={cn(
+          "-mx-1.5 flex min-h-9 items-center gap-1.5 rounded-md px-1.5 text-xs leading-4 font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11",
+          phone && "text-[0.8125rem] font-semibold"
+        )}
       >
         <ChevronRight
           aria-hidden="true"

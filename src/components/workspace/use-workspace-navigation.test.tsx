@@ -297,6 +297,13 @@ it("leaves an archived Session behind before the provider confirms", async () =>
       result.current.sessionView.openSessions.map(({ sessionId }) => sessionId)
     ).toEqual(["s-recent"])
   )
+
+  expect(result.current.tabUndo.pending).toMatchObject({
+    kind: "archived",
+    sessionId: "s-old",
+  })
+  act(() => void result.current.undoLastAction())
+  expect(log).toContain("unarchive:s-old")
 })
 
 it("opens a new Session when an archived Session has no neighbour", async () => {

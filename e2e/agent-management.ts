@@ -2,7 +2,7 @@ import { expect, type Page } from "./test"
 
 const copy = {
   manage: "Manage Agents",
-  open: "Open Agents",
+  open: "Back to Agents",
   back: "Back to Agents",
 } as const
 

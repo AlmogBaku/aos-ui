@@ -22,6 +22,10 @@ type ApprovalOption = NonNullable<RichToolPart["approval"]>["options"] extends
   ? T
   : never
 
+/** A phone stacks the choices, each the width of the card; a label may wrap. */
+const CHOICE =
+  "max-sm:h-auto max-sm:py-2 max-sm:text-base max-sm:whitespace-normal"
+
 export function PermissionTool({
   part,
   payload,
@@ -81,13 +85,13 @@ export function PermissionTool({
 
   return (
     <ToolChrome
-      title={labels.permission.title}
-      description={prompt}
+      title={prompt || labels.permission.title}
+      description={prompt ? labels.permission.title : undefined}
       state={state}
     >
       {operation ? (
         <code
-          className="block rounded-md bg-muted p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
+          className="block rounded-md bg-muted p-3 font-mono text-xs leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap"
           dir="ltr"
         >
           {operation}
@@ -112,10 +116,11 @@ export function PermissionTool({
           {confirmOption.grants?.length ? (
             <ScopeList grants={confirmOption.grants} />
           ) : null}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <Button
               type="button"
               size="sm"
+              className={CHOICE}
               onClick={() => void answer(confirmOption)}
             >
               {labels.permission.confirmAlways}
@@ -123,7 +128,8 @@ export function PermissionTool({
             <Button
               type="button"
               size="sm"
-              variant="ghost"
+              className={CHOICE}
+              variant="outline"
               onClick={() => setConfirmOption(undefined)}
             >
               {labels.permission.back}
@@ -137,14 +143,15 @@ export function PermissionTool({
           <div
             role="group"
             aria-label={prompt}
-            className="flex flex-wrap gap-2"
+            className="flex flex-col gap-2 sm:flex-row sm:flex-wrap"
           >
             {options.map((option) => (
               <Button
                 key={option.id}
                 type="button"
                 size="sm"
-                variant={option.kind.startsWith("reject") ? "ghost" : "outline"}
+                className={CHOICE}
+                variant={option.kind === "allow-once" ? "default" : "outline"}
                 onClick={() => {
                   if (option.kind === "allow-always") setConfirmOption(option)
                   else void answer(option)
@@ -230,6 +237,8 @@ function ApprovalDetails({
       </div>
     )
   const diffs = artifact?.diffs ?? []
+  const entries = Object.entries(args)
+  const flat = entries.every(([, value]) => typeof value !== "object")
   // A change with no patch names its file alone, so the arguments say the rest.
   const whole = diffs.length > 0 && diffs.every(({ patch }) => patch)
   return (
@@ -240,10 +249,17 @@ function ApprovalDetails({
       {whole ||
       Object.values(args).every((value) => said.includes(value)) ? null : (
         <pre
-          className="max-h-72 overflow-auto rounded-md bg-muted p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
+          className="max-h-36 overflow-auto rounded-md bg-muted p-3 font-mono text-xs leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap sm:max-h-72"
           dir="ltr"
         >
-          {safeJsonStringify(args)}
+          {flat
+            ? entries.map(([name, value]) => (
+                <span key={name} className="block">
+                  <span className="text-muted-foreground">{name}: </span>
+                  {String(value)}
+                </span>
+              ))
+            : safeJsonStringify(args)}
         </pre>
       )}
     </>

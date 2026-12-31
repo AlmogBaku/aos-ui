@@ -1323,6 +1323,7 @@ export function useWorkspaceNavigation({
     const previousLastSelectedThreadId = lastSelected.current.get(agentId)
     const clearedLastSelected = previousLastSelectedThreadId === sessionId
     tabUndo.remember({
+      kind: "closed",
       agentId,
       sessionId,
       title: closed.title,
@@ -1419,9 +1420,11 @@ export function useWorkspaceNavigation({
 
   async function archiveSession(sessionId: string, verifiedAgentId?: string) {
     const agentId = owningAgentId(sessionId, verifiedAgentId)
+    const title = titles.get(sessionId) ?? ""
     await leaveSession(sessionId, agentId)
     forgetTab(agentId, sessionId, "dismiss")
     await runtime.threads.getItemById(sessionId).archive()
+    tabUndo.remember({ kind: "archived", agentId, sessionId, title })
   }
 
   async function unarchiveSession(sessionId: string, verifiedAgentId?: string) {
@@ -1444,8 +1447,11 @@ export function useWorkspaceNavigation({
     forgetTab(agentId, sessionId, "forget")
   }
 
-  async function undoCloseSession() {
+  async function undoLastAction() {
     const closed = tabUndo.take()
+    if (closed?.kind === "hidden") return showAgent(closed.agentId)
+    if (closed?.kind === "archived")
+      return unarchiveSession(closed.sessionId, closed.agentId)
     if (!closed || !agents.some(({ id }) => id === closed.agentId)) return
     setDismissedTabs((current) => ({
       ...current,
@@ -1684,6 +1690,18 @@ export function useWorkspaceNavigation({
         : { visibility: "hidden" }
     )
     await refreshAfterVisibilityChange()
+    const title = agents.find(({ id }) => id === agentId)?.name ?? ""
+    tabUndo.remember({ kind: "hidden", agentId, title })
+  }
+
+  async function showAgent(agentId: string) {
+    await workspace.updateAgent?.(
+      agentId,
+      avatarEditableIds.includes(agentId)
+        ? visibilityPatch("visible", avatarInputs)
+        : { visibility: "visible" }
+    )
+    await refreshAfterVisibilityChange()
   }
 
   /** A mute is the runtime's to store, like visibility; the roster re-reads. */
@@ -1713,7 +1731,7 @@ export function useWorkspaceNavigation({
     selectAgent,
     openSession,
     closeSession,
-    undoCloseSession,
+    undoLastAction,
     renameSession,
     setSessionPinned,
     setSessionUnread,

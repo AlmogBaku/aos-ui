@@ -11,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { CONVERSATION_SEARCH_EVENT } from "@/components/assistant-ui/elements/conversation-search"
 import { en } from "@/lib/i18n/dictionaries/en"
 import { he } from "@/lib/i18n/dictionaries/he"
 import { useSessionTabUndo } from "./session-tab-undo"
@@ -394,7 +395,7 @@ describe("WorkspaceShell", () => {
     ).toBeVisible()
 
     fireEvent.change(
-      within(inspector).getByRole("searchbox", { name: "Search Sessions" }),
+      within(inspector).getByRole("searchbox", { name: "Search sessions" }),
       { target: { value: "pricing" } }
     )
     expect(within(inspector).getByText("Pricing analysis")).toBeVisible()
@@ -421,6 +422,7 @@ describe("WorkspaceShell", () => {
       const { result } = renderHook(() => useSessionTabUndo())
       act(() =>
         result.current.remember({
+          kind: "closed",
           agentId: "agent-aster",
           sessionId: "closed",
           title: "Closed Session",
@@ -430,7 +432,11 @@ describe("WorkspaceShell", () => {
       const { props, rerender } = renderShell({
         openSessions: hasActiveTab ? openSessions : [],
         activeThreadId: hasActiveTab ? "thread-market" : null,
-        tabUndo: { title: result.current.pending!.title, onUndo: vi.fn() },
+        tabUndo: {
+          kind: "closed",
+          title: result.current.pending!.title,
+          onUndo: vi.fn(),
+        },
       })
       // Collapse the inspector with fireEvent so fake timers don't interfere.
       if (!inspectorOpen)
@@ -614,7 +620,7 @@ describe("WorkspaceShell", () => {
     })
     expect(
       within(inspector).getByRole("button", {
-        name: "Open session: Competitive scan, Status: Waiting for input, Unread",
+        name: "Open session: Competitive scan, Status: Waiting for you, Unread",
       })
     ).toBeVisible()
     await collapseInspector(user)
@@ -644,7 +650,7 @@ describe("WorkspaceShell", () => {
     await user.click(triggers[0]!)
     const drawer = screen.getByRole("dialog", { name: "Activity" })
     const close = within(drawer).getByRole("button", { name: "Close panel" })
-    expect(close).toHaveFocus()
+    await waitFor(() => expect(close).toHaveFocus())
     expect(
       screen.getByText("Assistant UI conversation").closest("[inert]")
     ).toHaveAttribute("aria-hidden", "true")
@@ -920,6 +926,23 @@ describe("WorkspaceShell", () => {
     expect(identity).toHaveTextContent("Market brief")
   })
 
+  it("names where Back leads on a phone", async () => {
+    stubResizeObserver(375)
+    const user = userEvent.setup()
+    renderShell()
+    await user.click(screen.getByRole("button", { name: "Back to Agents" }))
+    const navigator = screen.getByRole("dialog", { name: "Agents" })
+    await user.click(within(navigator).getByRole("button", { name: /^Aster,/ }))
+    await user.click(
+      screen.getByRole("button", { name: /^Open session: Market brief/ })
+    )
+
+    expect(
+      await screen.findByRole("button", { name: "Back to Aster" })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Open Agents" })).toBeNull()
+  })
+
   it("has no details action when no Agent is selected", () => {
     renderShell({
       agents: [],
@@ -982,7 +1005,7 @@ describe("WorkspaceShell", () => {
       "Mark unread",
       "Archive",
       "Branch",
-      "Copy session URL",
+      "Copy link",
       "Close tab",
       "Delete",
     ])
@@ -1010,7 +1033,7 @@ describe("WorkspaceShell", () => {
     await user.click(tabSessionMenu("Market brief"))
     await user.click(await screen.findByRole("menuitem", { name: "Rename" }))
 
-    const dialog = await screen.findByRole("dialog", { name: "Rename Session" })
+    const dialog = await screen.findByRole("dialog", { name: "Rename session" })
     const input = within(dialog).getByRole("textbox", { name: "Session title" })
     expect(input).toHaveValue("Market brief")
     await user.clear(input)
@@ -1031,7 +1054,7 @@ describe("WorkspaceShell", () => {
       await user.click(tabSessionMenu("Market brief"))
       await user.click(await screen.findByRole("menuitem", { name: "Delete" }))
       return screen.findByRole("alertdialog", {
-        name: "Delete this Session?",
+        name: "Delete this session?",
       })
     }
 
@@ -1041,7 +1064,7 @@ describe("WorkspaceShell", () => {
 
     const confirmed = await openDelete()
     await user.click(
-      within(confirmed).getByRole("button", { name: "Delete Session" })
+      within(confirmed).getByRole("button", { name: "Delete session" })
     )
     expect(onDeleteSession).toHaveBeenCalledExactlyOnceWith("thread-market")
   })
@@ -1316,6 +1339,42 @@ describe("WorkspaceShell", () => {
     ).toBeVisible()
   })
 
+  it("states the open Session's own status in the phone header, not its Agent's", () => {
+    renderShell({
+      agents: [{ ...agents[0], status: "running" }],
+      openSessions: [{ ...openSessions[0], status: "idle" }],
+      activeThreadId: openSessions[0].sessionId,
+    })
+    expect(
+      screen.getByRole("group", { name: /Aster, Market brief, Status: Idle/ })
+    ).toBeVisible()
+  })
+
+  it("opens conversation search and a new Session from the phone header's name", async () => {
+    const user = userEvent.setup()
+    const onSearch = vi.fn()
+    window.addEventListener(CONVERSATION_SEARCH_EVENT, onSearch, { once: true })
+    const { props } = renderShell()
+    const openMenu = () =>
+      user.click(
+        within(
+          screen.getByRole("group", { name: /Aster, Market brief/ })
+        ).getByRole("button")
+      )
+    await openMenu()
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: en.actions.searchConversation,
+      })
+    )
+    expect(onSearch).toHaveBeenCalledOnce()
+    await openMenu()
+    await user.click(
+      await screen.findByRole("menuitem", { name: en.actions.newSession })
+    )
+    expect(props.onCreateSession).toHaveBeenCalledWith("agent-aster")
+  })
+
   it("includes meaningful status in history button names", () => {
     const statusHistory: WorkspaceSession[] = [
       olderSessions[0],
@@ -1372,7 +1431,7 @@ describe("WorkspaceShell", () => {
     ).toBeInTheDocument()
     expect(
       within(inspector).getByRole("button", {
-        name: "Open session: Waiting history, Status: Waiting for input",
+        name: "Open session: Waiting history, Status: Waiting for you",
       })
     ).toBeInTheDocument()
     expect(
@@ -1390,12 +1449,33 @@ describe("WorkspaceShell", () => {
     const trigger = screen.getByRole("button", { name: "Open Agents" })
     await user.click(trigger)
 
-    const drawer = screen.getByRole("dialog", { name: "Sessions" })
-    expect(within(drawer).getByRole("heading", { name: "Aster" })).toHaveFocus()
+    const drawer = screen.getByRole("dialog", { name: "Agents" })
+    expect(
+      within(drawer).getByRole("heading", { name: en.productName })
+    ).toHaveFocus()
 
     await user.keyboard("{Escape}")
-    expect(screen.queryByRole("dialog", { name: "Sessions" })).toBeNull()
+    expect(screen.queryByRole("dialog", { name: "Agents" })).toBeNull()
     await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
+  it("goes back from Activity to the first screen it was opened from", async () => {
+    const user = userEvent.setup()
+    renderShell()
+    await user.click(screen.getByRole("button", { name: "Open Agents" }))
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Agents" })).getByRole(
+        "button",
+        { name: /^Activity/ }
+      )
+    )
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Activity" })).getByRole(
+        "button",
+        { name: "Back to Agents" }
+      )
+    )
+    expect(await screen.findByRole("dialog", { name: "Agents" })).toBeVisible()
   })
 
   it("browses an Agent without switching, then closes after choosing its Session", async () => {
@@ -1406,11 +1486,7 @@ describe("WorkspaceShell", () => {
 
     const trigger = screen.getByRole("button", { name: "Open Agents" })
     await user.click(trigger)
-    let drawer = screen.getByRole("dialog", { name: "Sessions" })
-    await user.click(
-      within(drawer).getByRole("button", { name: "Back to Agents" })
-    )
-    drawer = screen.getByRole("dialog", { name: "Agents" })
+    let drawer = screen.getByRole("dialog", { name: "Agents" })
     await user.click(within(drawer).getByRole("button", { name: /^Mica,/ }))
 
     expect(onSelectAgent).not.toHaveBeenCalled()

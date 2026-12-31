@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it } from "vitest"
 
@@ -28,7 +28,9 @@ afterEach(() => {
 function iphone(macQuestions: ShellMacQuestion[]) {
   const shell = fakeShell({ macQuestions })
   setHostForTesting(createAppHost(shell.bridge, shellStatus({ os: "ios" })))
-  render(<MacApprovals locale="en" dictionary={en} interval={10} />)
+  render(
+    <MacApprovals locale="en" dictionary={en} interval={10} doneFor={50} />
+  )
   const sent = (command: string) =>
     shell.calls.filter((call) => call.command === command)
   return { shell, sent }
@@ -45,7 +47,10 @@ it("asks about a waiting agent, and sends the answer once", async () => {
   expect(sent(SHELL_COMMANDS.approvalsAnswer)).toEqual([
     expect.objectContaining({ args: { question: "question-1", yes: true } }),
   ])
-  expect(screen.queryByRole("alertdialog")).toBeNull()
+  expect(
+    screen.getByRole("alertdialog", { name: "Research can use Studio" })
+  ).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
 })
 
 it("offers only a no while the Mac is locked", async () => {

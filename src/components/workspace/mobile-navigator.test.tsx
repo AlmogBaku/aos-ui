@@ -11,17 +11,19 @@ import { useReducer } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
-  completesBackSwipe,
   MobileNavigator,
   mobileNavigatorReducer,
   type MobileNavigatorCopy,
   type MobileNavigatorProps,
   type MobileNavigatorState,
 } from "./mobile-navigator"
+import { completesSwipe } from "./page-swipe"
 import type { WorkspaceAgent, WorkspaceSession } from "./workspace-shell"
 import { agentRowCopy } from "./agent-row-label"
 import { agentRowMenuCopy } from "./agent-row-menu"
 import { en } from "@/lib/i18n/dictionaries/en"
+import { useFakeClock } from "../../../test/support/fake-clock"
+import { SESSION_SEARCH_DEBOUNCE_MS } from "./use-session-search"
 
 afterEach(cleanup)
 
@@ -60,9 +62,8 @@ const copy: MobileNavigatorCopy = {
   agents: "Agents",
   sessions: "Sessions",
   backToAgents: "Back to Agents",
-  close: "Close navigation",
-  searchAgents: "Search Agents",
-  searchSessions: "Search Sessions",
+  search: "Search",
+  searchSessions: "Search sessions",
   searchingSessions: "Searching sessions…",
   openSessions: "Open sessions",
   history: "History",
@@ -77,6 +78,9 @@ const copy: MobileNavigatorCopy = {
   noAgents: "No Agents found",
   noSessions: "No Sessions yet",
   noSearchResults: "No matching Sessions",
+  nothingFound: "No matching Agents or sessions",
+  newSessionWith: "New session with",
+  holdForMore: "Touch and hold a session",
   openSession: "Open Session",
   sessionActions: "Session actions",
   removeOpenSession: "Remove from open sessions",
@@ -92,7 +96,7 @@ const copy: MobileNavigatorCopy = {
   },
   unread: "Unread",
   archivedSessions: "Archived",
-  noArchivedSessions: "No archived Sessions",
+  noArchivedSessions: "No archived sessions",
   pinned: "Pinned",
   archived: "In archive",
   platform: {
@@ -127,6 +131,7 @@ const copy: MobileNavigatorCopy = {
 
 const defaultProps = (): MobileNavigatorProps => ({
   state: { view: "agents" },
+  title: "AOS",
   agents,
   selectedAgentId: "agent-a",
   activeThreadId: "a-1",
@@ -151,7 +156,7 @@ const defaultProps = (): MobileNavigatorProps => ({
       lastSelectedThreadId: "b-1",
     },
   ],
-  otherAgentsUnread: true,
+  otherAgents: { count: 2, waiting: 1, failed: 0, top: "waiting" },
   locale: "en",
   copy,
   onStateChange: vi.fn(),
@@ -165,18 +170,32 @@ const defaultProps = (): MobileNavigatorProps => ({
 })
 
 describe("mobileNavigatorReducer", () => {
-  it("opens at the selected Agent's Sessions and otherwise at Agents", () => {
-    expect(
-      mobileNavigatorReducer(
-        { view: "closed" },
-        { type: "OPEN", selectedAgentId: "agent-a" }
+  it.each([
+    ["the Agent's page it was opened from", "agent-a", "sessions"],
+    ["the first screen once another Agent is selected", "agent-b", "agents"],
+  ] as const)(
+    "goes back from a conversation to %s",
+    (_, selectedAgentId, view) => {
+      const closed = mobileNavigatorReducer(
+        { view: "sessions", agentId: "agent-a" },
+        { type: "DISMISS" }
       )
-    ).toEqual({ view: "sessions", agentId: "agent-a" })
+      expect(
+        mobileNavigatorReducer(closed, { type: "OPEN", selectedAgentId }).view
+      ).toBe(view)
+    }
+  )
+
+  it("goes back to the first screen from a conversation opened there", () => {
+    const closed = mobileNavigatorReducer(
+      { view: "agents" },
+      { type: "DISMISS" }
+    )
     expect(
-      mobileNavigatorReducer(
-        { view: "closed" },
-        { type: "OPEN", selectedAgentId: null }
-      )
+      mobileNavigatorReducer(closed, {
+        type: "OPEN",
+        selectedAgentId: "agent-a",
+      })
     ).toEqual({ view: "agents" })
   })
 
@@ -224,11 +243,75 @@ describe("mobileNavigatorReducer", () => {
 })
 
 describe("MobileNavigator", () => {
+  it("lists every Agent's Sessions on the first screen, whoever waits first", () => {
+    const props = defaultProps()
+    props.sessionsByAgentId[0]!.openSessions = [
+      {
+        ...session("a-1", "Current investigation"),
+        updatedAt: "2026-09-09T09:00:00.000Z",
+      },
+      { ...session("a-2", "Kept investigation"), pinned: true },
+    ]
+    render(<MobileNavigator {...props} />)
+
+    const rows = within(
+      screen.getByRole("region", { name: "Sessions" })
+    ).getAllByRole("button")
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+      expect.stringMatching(/Draft release, Writer, .*Waiting for input/),
+      expect.stringMatching(/Kept investigation, Researcher/),
+      expect.stringMatching(/Current investigation, Researcher/),
+      expect.stringMatching(/Earlier findings, Researcher/),
+    ])
+    fireEvent.click(rows[0]!)
+    expect(props.onOpenSession).toHaveBeenCalledWith("agent-b", "b-1")
+  })
+
+  it("finds a Session no list has loaded yet, among the Agents shown", async () => {
+    const clock = useFakeClock()
+    const props = defaultProps()
+    props.onSearchSessions = async () =>
+      [
+        ["agent-a", "a-far", "Forgotten budget"],
+        ["agent-a", "a-archived", "Campaign retrospective"],
+        ["agent-gone", "gone-1", "Budget of a hidden Agent"],
+      ].map(([agentId, sessionId, title]) => ({
+        agentId: agentId!,
+        sessionId: sessionId!,
+        title: title!,
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      }))
+    render(<MobileNavigator {...props} />)
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search" }), {
+      target: { value: "budget" },
+    })
+    expect(screen.getByRole("status")).toHaveTextContent("Searching sessions…")
+    await act(() => clock.advance(SESSION_SEARCH_DEBOUNCE_MS))
+
+    const [row, ...others] = screen.getAllByRole("button", {
+      name: /^Open Session: /,
+    })
+    expect(others).toEqual([])
+    fireEvent.click(row!)
+    expect(props.onOpenSession).toHaveBeenCalledWith("agent-a", "a-far")
+  })
+
+  it("asks which Agent a new Session from the first screen is with", async () => {
+    const user = userEvent.setup()
+    const props = defaultProps()
+    render(<MobileNavigator {...props} />)
+    await user.click(screen.getByRole("button", { name: "New Session" }))
+    await user.click(await screen.findByRole("menuitem", { name: /Writer/ }))
+    expect(props.onCreateSession).toHaveBeenCalledWith("agent-b")
+    expect(props.onStateChange).toHaveBeenCalledWith({ type: "DISMISS" })
+  })
+
   it("drills into an Agent without selecting a conversation", () => {
     const props = defaultProps()
     render(<MobileNavigator {...props} />)
 
-    fireEvent.click(screen.getByRole("button", { name: /Writer/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Writer,/ }))
 
     expect(props.onStateChange).toHaveBeenCalledWith({
       type: "BROWSE_AGENT",
@@ -289,7 +372,7 @@ describe("MobileNavigator", () => {
       name: /^Writer, .*1 waiting for you/,
     })
     expect(within(writer).getByText("1")).toHaveAttribute("aria-hidden", "true")
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search Agents" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search" }), {
       target: { value: "primary sources" },
     })
     expect(screen.getByRole("button", { name: /Researcher/ })).toBeVisible()
@@ -483,14 +566,18 @@ describe("MobileNavigator", () => {
     render(<MobileNavigator {...props} />)
 
     fireEvent.change(
-      screen.getByRole("searchbox", { name: "Search Sessions" }),
+      screen.getByRole("searchbox", { name: "Search sessions" }),
       {
         target: { value: "missing" },
       }
     )
     expect(screen.getByText("No matching Sessions")).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
-    expect(screen.getByText("Current investigation")).toBeVisible()
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear search" })[0]!)
+    expect(
+      screen.getByRole("button", {
+        name: /^Open Session: Current investigation/i,
+      })
+    ).toBeVisible()
 
     expect(screen.getAllByRole("button", { name: "New Session" })).toHaveLength(
       1
@@ -644,7 +731,9 @@ describe("MobileNavigator", () => {
       }
       props.sessionMenu = { onRename: vi.fn(), onDelete: vi.fn() }
       render(<MobileNavigator {...props} />)
-      const row = screen.getByText("Current investigation")
+      const row = screen.getByRole("button", {
+        name: /^Open Session: Current investigation/i,
+      })
 
       fireEvent.touchStart(row, { touches: [{ clientX: 100, clientY: 300 }] })
       act(() => vi.advanceTimersByTime(200))
@@ -670,7 +759,7 @@ describe("MobileNavigator", () => {
   ])(
     "a back swipe released at $offset px of 1000 moving $velocity px/ms goes back: $back",
     ({ offset, velocity, back }) => {
-      expect(completesBackSwipe(offset, 1000, velocity)).toBe(back)
+      expect(completesSwipe(offset, 1000, velocity)).toBe(back)
     }
   )
 
@@ -682,10 +771,10 @@ describe("MobileNavigator", () => {
 
     expect(container.firstElementChild).toHaveAttribute("dir", "rtl")
     fireEvent.click(
-      screen.getByRole("button", { name: "Back to Agents, Unread" })
+      screen.getByRole("button", {
+        name: "Back to Agents, 2 unread, 1 waiting for you",
+      })
     )
     expect(props.onStateChange).toHaveBeenCalledWith({ type: "BACK_TO_AGENTS" })
-    fireEvent.click(screen.getByRole("button", { name: "Close navigation" }))
-    expect(props.onStateChange).toHaveBeenCalledWith({ type: "DISMISS" })
   })
 })

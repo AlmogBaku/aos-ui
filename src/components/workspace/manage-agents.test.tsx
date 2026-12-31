@@ -664,3 +664,54 @@ it("restores the old description and says so when the runtime refuses it", async
   expect(screen.getByText("Accounting and finance")).toBeInTheDocument()
   expect(screen.queryByText("Accounting and finance and payroll")).toBeNull()
 })
+
+it("changes an Agent from the menu its phone row opens", async () => {
+  const user = userEvent.setup()
+  const workspace = new FixtureWorkspace()
+  const update = vi.spyOn(workspace, "updateAgent")
+  render(
+    <ManageAgentsList
+      phone
+      workspace={workspace}
+      dictionary={en}
+      onVisibilityChanged={async () => {}}
+    />
+  )
+  const choose = async (row: RegExp, item: string) => {
+    await user.click(await screen.findByRole("button", { name: row }))
+    await user.click(await screen.findByRole("menuitem", { name: item }))
+  }
+
+  // The field takes the focus the closing menu would otherwise give back.
+  await choose(/^Mica/, "Rename")
+  const field = await screen.findByRole("textbox", { name: "Name: Mica" })
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+  expect(field).toHaveFocus()
+  await user.clear(field)
+  await user.type(field, "Micah{Enter}")
+  await waitFor(() =>
+    expect(update).toHaveBeenLastCalledWith("agent-mica", {
+      displayName: "Micah",
+    })
+  )
+
+  await choose(/^Micah/, "Mute notifications")
+  expect(
+    await screen.findByRole("button", { name: /^Micah.*muted/i })
+  ).toBeEnabled()
+
+  await choose(/^Micah/, "Hide Agent")
+  await waitFor(() =>
+    expect(update).toHaveBeenLastCalledWith(
+      "agent-mica",
+      expect.objectContaining({ visibility: "hidden" })
+    )
+  )
+  await choose(/^Micah/, "Show Agent")
+  await waitFor(() =>
+    expect(update).toHaveBeenLastCalledWith(
+      "agent-mica",
+      expect.objectContaining({ visibility: "visible" })
+    )
+  )
+})

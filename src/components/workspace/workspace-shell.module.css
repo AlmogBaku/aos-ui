@@ -90,6 +90,34 @@
   gap: 0.5rem;
 }
 
+/* The name is the conversation's menu; it keeps the header's own look. */
+.mobileIdentityButton {
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: 2.75rem;
+  justify-content: flex-start;
+  padding-inline: 0.25rem 0.375rem;
+  gap: 0.5rem;
+  font-size: inherit;
+  text-align: start;
+}
+
+/* The button sizes its icons; the Agent's tile brings its own size. */
+.mobileIdentityButton > :not([data-menu-chevron]) svg {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.mobileIdentityButton > [data-menu-chevron] {
+  inline-size: 0.875rem;
+  color: var(--muted-foreground);
+  transition: rotate 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.mobileIdentityButton[data-popup-open] > [data-menu-chevron] {
+  rotate: 180deg;
+}
+
 .mobileIdentityText {
   display: flex;
   min-inline-size: 0;
@@ -542,6 +570,14 @@
   color: var(--popover-foreground);
   box-shadow: 0 4px 20px rgb(0 0 0 / 20%);
   font-size: 0.875rem;
+  margin-block-end: env(safe-area-inset-bottom, 0px);
+  animation: undo-arrive 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes undo-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
 }
 .tabUndo > span {
   min-inline-size: 0;
@@ -558,8 +594,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tabClose {
+  .tabClose,
+  .mobileIdentityButton > [data-menu-chevron] {
     transition: none;
+  }
+
+  .tabUndo {
+    animation: none;
   }
 }
 
@@ -1200,8 +1241,8 @@
 }
 
 :global(:root[data-app="ios"]) .mobileHeader {
-  padding-left: 0.375rem;
-  padding-right: 0.375rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
 }
 
 /* A drawer is placed against the shell's outer edge, under the inset. */
@@ -1216,23 +1257,17 @@
 /* A phone's navigation bar is 44 points and sits close under the status bar;
    the web's taller band reads as a gap above it. */
 :global(:root[data-app="ios"]) .mobileHeader {
-  --ios-bar-top: max(1.25rem, calc(env(safe-area-inset-top, 0px) - 0.375rem));
+  --ios-bar-top: max(1.25rem, env(safe-area-inset-top, 0px));
   min-block-size: calc(2.75rem + var(--ios-bar-top));
   padding-block: var(--ios-bar-top) 0;
 }
 
 :global(:root[data-app="ios"]) .drawer {
-  padding-block-start: max(
-    1.25rem,
-    calc(env(safe-area-inset-top, 0px) - 0.375rem)
-  );
+  padding-block-start: max(1.25rem, env(safe-area-inset-top, 0px));
 }
 
 :global(:root[data-app="ios"]) .drawerHeader {
-  inset-block-start: max(
-    1.25rem,
-    calc(env(safe-area-inset-top, 0px) - 0.375rem)
-  );
+  inset-block-start: max(1.25rem, env(safe-area-inset-top, 0px));
   block-size: 2.75rem;
 }
 
@@ -1240,4 +1275,395 @@
    tall as what stays visible (`--app-viewport-height`, from the host module). */
 :global(:root[data-app="ios"]) .shell {
   height: var(--app-viewport-height, 100dvh);
+}
+
+.backGlyph {
+  display: none;
+}
+
+/* A phone shows one page at a time. The conversation lies over the navigator:
+   going back slides it off toward the inline end, with the finger or after a
+   tap, and the navigator comes forward beneath. */
+@container workspace (max-width: 40rem) {
+  .shell {
+    --page-side: 1;
+    --page-motion: 380ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .shell[dir="rtl"] {
+    --page-side: -1;
+  }
+
+  /* The conversation is always the page on top, so nothing has to change
+     places when a slide starts or ends. */
+  .drawerLayer[data-side="start"] {
+    z-index: 1;
+  }
+
+  /* The chat fills the screen and scrolls beneath its bar. */
+  .shell:has(> .mobileHeader) {
+    --chat-bar: calc(3.5rem + env(safe-area-inset-top, 0px));
+  }
+
+  :global(:root[data-app="ios"]) .shell:has(> .mobileHeader) {
+    --chat-bar: calc(3rem + max(1.25rem, env(safe-area-inset-top, 0px)));
+  }
+
+  .shell > .conversationColumn {
+    grid-area: 1 / 1 / -1 / -1;
+    z-index: 2;
+    box-shadow: calc(var(--page-side) * -10px) 0 36px rgb(0 0 0 / 0.2);
+  }
+
+  /* A page has the screen's own corners, which show as it moves. An iPhone
+     with square corners has a Home button, and so no inset at the bottom. */
+  :global(:root[data-app="ios"]:not([data-app-keyboard]))
+    .shell
+    > :is(.conversationColumn, .mobileHeader),
+  :global(:root[data-app="ios"]) .drawer[data-side="end"] {
+    border-radius: min(2.375rem, env(safe-area-inset-bottom, 0px) * 10);
+  }
+
+  :global(:root[data-app="ios"]:not([data-app-keyboard]))
+    .shell
+    > .conversationColumn {
+    overflow: hidden;
+  }
+
+  .shell > .mobileHeader {
+    grid-area: 1 / 1;
+    z-index: 3;
+    block-size: var(--chat-bar);
+    min-block-size: 0;
+    background: none;
+    pointer-events: none;
+  }
+
+  /* The chat fades out beneath its bar, and takes the fade along. */
+  .shell > .conversationColumn::before {
+    position: absolute;
+    z-index: 2;
+    inset: 0 0 auto;
+    block-size: var(--chat-bar);
+    background: linear-gradient(
+      var(--background) 45%,
+      color-mix(in oklch, var(--background), transparent 100%)
+    );
+    content: "";
+    pointer-events: none;
+  }
+
+  .shell > .mobileHeader > * {
+    pointer-events: auto;
+  }
+
+  .shell > .conversationColumn {
+    will-change: transform;
+    transition: transform var(--page-motion);
+  }
+
+  /* As the system does it, the bar's round controls stay where they are while
+     pages move and turn into the next page's, then that page's own take over.
+     `--bar-gone` is how far that is, 0 to 1. */
+  .shell > .mobileHeader {
+    --bar-gone: 0;
+  }
+
+  .shell:is([data-navigator-open], [data-activity-open]) > .mobileHeader {
+    --bar-gone: 1;
+  }
+
+  .shell:is([data-navigator-open], [data-activity-open]):not([data-chat-moving])
+    > .mobileHeader {
+    visibility: hidden;
+    transition: visibility 0s var(--bar-wait, 380ms);
+  }
+
+  .shell > .mobileHeader[data-under-activity] {
+    z-index: 31;
+  }
+
+  .drawer[data-side="start"] [data-hold] {
+    visibility: hidden;
+  }
+
+  .shell[data-navigator-open]:not([data-chat-moving])
+    .drawer[data-side="start"]
+    [data-hold] {
+    visibility: visible;
+    transition:
+      visibility 0s var(--bar-wait, 380ms),
+      scale 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+
+  .drawer[data-side="end"] [data-hold] {
+    animation: take-over 380ms;
+  }
+
+  .drawer[data-side="end"][data-ending-style] [data-hold] {
+    visibility: hidden;
+  }
+
+  .mobileHeader :is(.mobileIdentity, [data-glyph]) {
+    transition:
+      opacity var(--bar-time, 380ms) cubic-bezier(0.32, 0.72, 0, 1),
+      scale var(--bar-time, 380ms) cubic-bezier(0.32, 0.72, 0, 1),
+      filter var(--bar-time, 380ms) cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .mobileHeader .mobileIdentity {
+    opacity: calc(1 - 1.5 * var(--bar-gone));
+    scale: calc(1 - 0.25 * var(--bar-gone));
+  }
+
+  .mobileHeader [data-glyph="leaving"] {
+    opacity: calc(1 - 2 * var(--bar-gone));
+    scale: calc(1 - 0.5 * var(--bar-gone));
+    filter: blur(calc(4px * var(--bar-gone)));
+  }
+
+  .mobileHeader [data-glyph="arriving"] {
+    position: absolute;
+    display: block;
+    opacity: calc(2 * var(--bar-gone) - 1);
+    scale: calc(0.5 + 0.5 * var(--bar-gone));
+    filter: blur(calc(4px * (1 - var(--bar-gone))));
+  }
+
+  /* Over the navigator's own bar, not on it. */
+  .drawer[data-side="start"] .tabUndo {
+    inset-block-end: calc(
+      max(1rem, env(safe-area-inset-bottom, 0px)) + 3.375rem
+    );
+  }
+
+  .shell[data-navigator-open] > .conversationColumn {
+    transform: translateX(calc(var(--page-side) * 100%));
+  }
+
+  /* Parked beside the navigator it casts nothing; under a finger it does. */
+  .shell[data-navigator-open]:not([data-chat-moving]) > .conversationColumn {
+    box-shadow: none;
+    transition:
+      transform var(--page-motion),
+      box-shadow 0s 380ms;
+  }
+
+  /* The page beneath is in the shade of the one over it. */
+  .drawer[data-side="start"]::after {
+    position: absolute;
+    z-index: 5;
+    inset: 0;
+    background: black;
+    content: "";
+    opacity: var(--page-shade, 0);
+    pointer-events: none;
+    transition: opacity var(--page-shade-time, 380ms)
+      cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .drawer[data-side="start"]:is(
+      [data-starting-style],
+      [data-ending-style]
+    )::after {
+    opacity: var(--page-shade, 0.16);
+  }
+
+  .drawerScrim[data-side="start"] {
+    display: none;
+  }
+
+  /* Kept ready while closed, so a swipe finds it built and scrolled where it
+     was. */
+  .drawerLayer[hidden],
+  .drawer[data-side="start"][hidden] {
+    display: block;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .drawer[data-side="start"] {
+    inline-size: calc(100vw + var(--drawer-bleed));
+    border: 0;
+    background: var(--background);
+    box-shadow: none;
+    transform: none;
+    will-change: transform;
+    transition: transform var(--page-motion);
+  }
+
+  .drawer[data-side="start"]:is([data-starting-style], [data-ending-style]) {
+    transform: translateX(calc(var(--page-side) * -30%));
+  }
+
+  /* Activity is a page of its own, pushed over the conversation. */
+  .drawer[data-side="end"] {
+    inline-size: calc(100vw + var(--drawer-bleed));
+    border: 0;
+    background: var(--background);
+    transition: transform var(--page-motion);
+  }
+
+  .drawer[data-side="end"] .drawerHeader {
+    inset-inline: 1rem auto;
+  }
+
+  .drawer[data-side="end"]:has([data-activity-settings]) .drawerHeader {
+    display: none;
+  }
+
+  .drawer[data-side="end"] .drawerHeader > button {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    border-radius: 50%;
+    background: var(--glass);
+    box-shadow: var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    -apple-visual-effect: var(--glass-material);
+    --glass-control: 1;
+  }
+
+  .drawer[data-side="end"] .drawerHeader svg {
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+  }
+
+  /* The iPhone's own bar: Back, the Agent's face over its name, the bell. */
+  .menuGlyph {
+    display: none;
+  }
+
+  .backGlyph {
+    display: block;
+  }
+
+  [dir="rtl"] .backGlyph {
+    transform: scaleX(-1);
+  }
+
+  .mobileHeader {
+    align-items: flex-start;
+    padding-inline: 1rem;
+    border-block-end: 0;
+  }
+
+  .drawerTrigger,
+  .mobileHeader > .drawerTrigger ~ button {
+    border-radius: 50%;
+    background: var(--glass);
+    box-shadow: var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    -apple-visual-effect: var(--glass-material);
+    --glass-control: 1;
+  }
+
+  .drawerTrigger svg,
+  .mobileHeader > .drawerTrigger ~ button > svg {
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    stroke-width: 2.25;
+  }
+
+  .mobileHeader > .drawerTrigger ~ button {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+  }
+
+  .mobileIdentity {
+    justify-content: center;
+  }
+
+  .mobileIdentityButton {
+    block-size: 2.75rem;
+    padding-inline: 0.5rem 0.75rem;
+    border-radius: 1.375rem;
+    background: var(--glass);
+    box-shadow: var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    -apple-visual-effect: var(--glass-material);
+    --glass-control: 1;
+  }
+
+  .mobileIdentityButton:is(:hover, [data-popup-open]) {
+    background: var(--glass);
+  }
+
+  .mobileIdentityButton > :first-child {
+    overflow: hidden;
+    border-radius: 50%;
+  }
+
+  .mobileIdentity .mobileAgentName {
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .mobileIdentity .mobileSessionName {
+    font-size: 0.6875rem;
+  }
+
+  /* As wide as it is, it swells as far as a round one, not as much. */
+  .mobileIdentityButton {
+    --press-scale: 1.05;
+  }
+
+  .mobileHeader > .environmentLabel {
+    display: none;
+  }
+
+  /* What the person said, in their colour, as in Messages. */
+  .conversation :global([data-role="user"] .aui-user-message-content) {
+    border-radius: 1.25rem;
+    border-end-end-radius: 0.375rem;
+    background: var(--bubble);
+    color: var(--foreground);
+    font-size: 1.0625rem;
+
+    /* The bubble is one violet in both themes, and whatever sits in it, a
+       file, a link, code, takes its colors from here rather than the page. */
+    --bubble: oklch(0.53 0.22 285);
+    --foreground: white;
+    --card-foreground: white;
+    --secondary-foreground: white;
+    --accent-foreground: white;
+    --muted-foreground: rgb(255 255 255 / 0.86);
+    --background: rgb(255 255 255 / 0.12);
+    --card: rgb(255 255 255 / 0.12);
+    --muted: rgb(255 255 255 / 0.12);
+    --secondary: rgb(255 255 255 / 0.12);
+    --accent: rgb(255 255 255 / 0.2);
+    --border: rgb(255 255 255 / 0.3);
+    --primary: white;
+    --primary-foreground: var(--bubble);
+    --ring: white;
+  }
+}
+
+.nextGlyph {
+  display: none;
+}
+
+@keyframes take-over {
+  0%,
+  99% {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer[data-side="end"] [data-hold] {
+    animation: none !important;
+  }
+
+  .shell > :is(.mobileHeader, .conversationColumn),
+  .mobileHeader :is(.mobileIdentity, [data-glyph]),
+  .drawer[data-side="start"],
+  .drawer[data-side="start"] [data-hold],
+  .drawer[data-side="start"]::after,
+  .mobileHeader button {
+    transition: none !important;
+  }
 }

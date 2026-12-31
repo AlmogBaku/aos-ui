@@ -47,11 +47,11 @@ async function swipe(
   await session.detach()
 }
 
-for (const [locale, sessions] of [
-  ["en", "Sessions"],
-  ["he", "שיחות"],
+for (const [locale, agents] of [
+  ["en", "Agents"],
+  ["he", "סוכנים"],
 ] as const) {
-  test(`mobile Agents drawer follows a swipe in from the inline-start edge in ${locale}`, async ({
+  test(`mobile Agents drawer follows a swipe off the conversation and back in ${locale}`, async ({
     page,
   }) => {
     await page.goto(`/${locale}/agent-aster/thread-aster-market`)
@@ -60,17 +60,21 @@ for (const [locale, sessions] of [
     // The inline-start edge is the left one in LTR and the right one in RTL.
     const edge = locale === "he" ? width - 2 : 2
     const inward = locale === "he" ? -1 : 1
-    const drawer = page.getByRole("dialog", { name: sessions })
+    const drawer = page.getByRole("dialog", { name: agents })
 
-    // A swipe that starts away from the edge belongs to the conversation.
-    await swipe(page, height / 2, edge + inward * 60, edge + inward * 300)
+    // Toward the start there is nothing to go to.
+    await swipe(page, height / 2, edge + inward * 300, edge + inward * 60)
     await expect(drawer).toHaveCount(0)
 
     // The drawer is out with the finger, before it lifts, and stays open.
-    await swipe(page, height / 2, edge, edge + inward * 300, () =>
+    await swipe(page, height / 2, edge + inward * 60, edge + inward * 300, () =>
       expect(drawer).toBeVisible()
     )
     await expect(drawer).toBeVisible()
+
+    // And the other way, the conversation comes back.
+    await swipe(page, height / 2, edge + inward * 340, edge + inward * 60)
+    await expect(drawer).toHaveCount(0)
   })
 }
 
@@ -146,7 +150,7 @@ test("mobile F6 skips CSS-hidden Agents and inspector panes", async ({
   ).toBeHidden()
 
   const input = page.getByRole("textbox", { name: "Message input" })
-  await page.getByRole("button", { name: "Open Agents" }).focus()
+  await page.getByRole("button", { name: "Back to Agents" }).focus()
   await page.keyboard.press("F6")
   await expectTranscriptFocus(page)
   await page.keyboard.press("F6")
@@ -194,7 +198,7 @@ test("F6 reaches the remounted composer after a question resolves", async ({
   await expect(questionComposer).not.toBeVisible()
   await expect(input).toBeVisible()
 
-  await page.getByRole("button", { name: "Open Agents" }).focus()
+  await page.getByRole("button", { name: "Back to Agents" }).focus()
   await page.keyboard.press("F6")
   await page.keyboard.press("F6")
   await expect(input).toBeFocused()

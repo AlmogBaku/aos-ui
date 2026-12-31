@@ -1090,7 +1090,9 @@ describe("provider permission renderer", () => {
       { q: "acp" },
       { kind: "other" },
       async () => {
-        await screen.findByText(/"q": "acp"/u)
+        expect((await screen.findByText("q:")).parentElement).toHaveTextContent(
+          "q: acp"
+        )
       },
     ],
   ] satisfies [
@@ -1258,7 +1260,7 @@ describe("provider permission renderer", () => {
       await user.click(screen.getByRole("button", { name: button }))
       expect(respondToApproval).not.toHaveBeenCalled()
       expect(screen.getByText("Keep this permission?")).toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "Confirm always" }))
+      await user.click(screen.getByRole("button", { name: "Always allow" }))
 
       await waitFor(() =>
         expect(respondToApproval).toHaveBeenCalledWith({ optionId })
@@ -1632,7 +1634,7 @@ describe("Hebrew tool UI", () => {
       </ToolUiLocaleProvider>
     )
 
-    expect(screen.getByRole("heading", { name: "בקשת הרשאה" })).toBeVisible()
+    expect(screen.getByText("בקשת הרשאה")).toBeVisible()
     expect(
       screen.getByText("Allow this provider operation verbatim?")
     ).toHaveAttribute("dir", "auto")

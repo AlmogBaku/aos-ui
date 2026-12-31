@@ -318,6 +318,11 @@ function menuPopupEntries(
   }
 }
 
+/** What a Session's menu offers, for a menu that adds items of its own. */
+export function sessionPopupEntries(menu: SessionRowMenuProps) {
+  return menuPopupEntries(sessionMenuEntries(menu), menu.copy)
+}
+
 /** The row's own focusable control; the row wrapper cannot take focus. */
 const ROW_CONTROL = '[role="tab"], button, [tabindex]:not([tabindex="-1"])'
 
@@ -332,7 +337,7 @@ export function SessionRowContextMenu({
   ...menu
 }: SessionRowMenuProps & { children: ReactElement }) {
   const triggerRef = useRef<HTMLDivElement>(null)
-  const popup = useMenuPopupMount()
+  const popup = useMenuPopupMount(undefined, triggerRef)
   const entries = sessionMenuEntries(menu)
   if (entries.items.length === 0 && !entries.destructive) return children
 
@@ -342,11 +347,14 @@ export function SessionRowContextMenu({
         ref={triggerRef}
         render={children}
         className="select-none"
+        data-lifts=""
       />
       {popup.mounted ? (
         <MenuPopup
           entries={menuPopupEntries(entries, menu.copy)}
           dir={getLocaleDirection(menu.locale)}
+          held={triggerRef}
+          lift={popup.lift}
           finalFocus={() =>
             triggerRef.current?.querySelector<HTMLElement>(ROW_CONTROL) ??
             triggerRef.current

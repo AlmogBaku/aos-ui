@@ -15,7 +15,7 @@ import AnsiModule from "ansi-to-react"
 import { Copy, Check, Terminal as TerminalIcon } from "lucide-react"
 
 import type { ToolTerminalLabels } from "../locale"
-import { useCopyToClipboard } from "../shared/use-copy-to-clipboard"
+import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import type { AosTerminal } from "@/lib/tool-artifact"
 import { stripAnsi } from "../strip-ansi"
 import { terminalStatus } from "./terminal-status"
@@ -27,7 +27,6 @@ const Ansi =
   (AnsiModule as unknown as { default?: typeof AnsiModule }).default ??
   AnsiModule
 
-const COPY_ID = "terminal-output"
 /** How close to the end, in pixels, still counts as reading the live tail. */
 const STICK_THRESHOLD = 16
 
@@ -119,7 +118,7 @@ function TerminalHeader({
           size="sm"
           onClick={onCopy}
           disabled={!hasOutput}
-          className="h-7 w-7 p-0"
+          className="h-7 w-7 p-0 touch-primary:size-11!"
           aria-label={isCopied ? labels.copied : labels.copyOutput}
         >
           {hasOutput && isCopied ? (
@@ -134,14 +133,14 @@ function TerminalHeader({
 }
 
 export function Terminal({ terminal, labels, className }: TerminalProps) {
-  const { copiedId, copy } = useCopyToClipboard()
+  const { isCopied, copy } = useCopyToClipboard()
   const { output, running, truncated } = terminal
   const hasOutput = output.length > 0
   const outputRef = useRef<HTMLDivElement>(null)
   const onScroll = useStickToBottom(outputRef, output, running)
 
   const handleCopy = useCallback(() => {
-    if (hasOutput) void copy(stripAnsi(output), COPY_ID)
+    if (hasOutput) copy(stripAnsi(output))
   }, [hasOutput, output, copy])
 
   return (
@@ -156,7 +155,7 @@ export function Terminal({ terminal, labels, className }: TerminalProps) {
           terminal={terminal}
           labels={labels}
           hasOutput={hasOutput}
-          isCopied={copiedId === COPY_ID}
+          isCopied={isCopied}
           onCopy={handleCopy}
         />
 

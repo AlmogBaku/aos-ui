@@ -51,7 +51,7 @@ export const Source = ({ labels: labelOverrides, ...part }: SourceProps) => {
   const title = getSourceTitle(part.title, url)
   const fallbackLabel = `${labels.documentSource}: ${title}`
   const className =
-    "aui-source inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-sm leading-5 text-muted-foreground"
+    "aui-source inline-flex max-w-full touch-primary:min-h-11 items-center gap-1.5 rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-sm leading-5 text-muted-foreground"
 
   if (url) {
     return (

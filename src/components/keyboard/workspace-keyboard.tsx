@@ -279,9 +279,19 @@ export function WorkspaceKeyboard({
     })
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       // Base UI owns focus containment while a workspace dialog is open. Do
-      // not let the global workspace dispatcher act through that modal.
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]'))
-        return
+      // not let the global workspace dispatcher act through that modal. A
+      // popover (`data-align`) is a dialog too, but one opened by hovering
+      // takes no focus, so it counts only while the focus is inside it.
+      const dialogs = document.querySelectorAll(
+        '[role="dialog"], [role="alertdialog"]'
+      )
+      for (const dialog of dialogs) {
+        if (
+          !dialog.hasAttribute("data-align") ||
+          dialog.contains(document.activeElement)
+        )
+          return
+      }
       dispatcher.dispatch(event)
     }
     window.addEventListener("keydown", handleKeyDown)

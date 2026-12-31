@@ -83,6 +83,63 @@
   --app-font-sans: var(--font-geist);
   --canvas: oklch(0.955 0.006 265);
   --background: oklch(0.99 0.002 265);
+  /* What floats over a phone's page. Measured from the system's own glass: a
+     body a shade darker than the page, so its white rim shows, inside a dark
+     hairline, with next to no shadow. */
+  --glass-material: none;
+  --glass: var(--drawn-glass);
+  --glass-edge: var(--drawn-glass-edge);
+  --drawn-glass: linear-gradient(
+    rgb(240 240 244 / 0.62),
+    rgb(250 250 252 / 0.62)
+  );
+  --drawn-glass-edge:
+    inset 0 0 0 1px white, inset 0 0 0.5rem 1px rgb(255 255 255 / 0.9),
+    0 0 0 0.67px rgb(20 20 40 / 0.2), 0 0.25rem 0.75rem rgb(20 20 50 / 0.05);
+  /* A menu carries words over words, so its glass is thicker. The page always
+     draws it: the system's spreads past anything this large. */
+  --menu-glass: linear-gradient(
+    rgb(250 250 252 / 0.72),
+    rgb(246 246 250 / 0.78)
+  );
+  --menu-glass-edge:
+    inset 0 0 0 0.67px white, inset 0 0 0.75rem 0 rgb(255 255 255 / 0.6),
+    0 0 0 0.67px rgb(20 20 40 / 0.1), 0 1rem 3rem rgb(20 20 50 / 0.22);
+  --menu-glass-blur: blur(28px) saturate(1.9);
+  --lift-shade: rgb(30 30 50 / 0.14);
+  /* A spring with a little left over, as iOS moves what a finger let go. */
+  --spring: linear(
+    0,
+    0.045,
+    0.152,
+    0.29,
+    0.436,
+    0.574,
+    0.696,
+    0.798,
+    0.879,
+    0.939,
+    0.982,
+    1.011,
+    1.028,
+    1.036,
+    1.038,
+    1.037,
+    1.032,
+    1.027,
+    1.021,
+    1.016,
+    1.012,
+    1.008,
+    1.005,
+    1.002,
+    1
+  );
+  --glass-tint-edge:
+    inset 0 0 0 0.67px rgb(255 255 255 / 0.3),
+    inset 0 0 0.5rem 0 rgb(255 255 255 / 0.22);
+  --glass-tint: linear-gradient(rgb(255 255 255 / 0.16), transparent 70%);
+  --glass-blur: blur(10px) saturate(1.6);
   --foreground: oklch(0.205 0.008 265);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.205 0.008 265);
@@ -132,6 +189,16 @@
   color-scheme: dark;
   --canvas: oklch(0.2 0.006 265);
   --background: oklch(0.24 0.006 265);
+  --drawn-glass: linear-gradient(rgb(62 62 68 / 0.6), rgb(50 50 56 / 0.6));
+  --drawn-glass-edge:
+    inset 0 0 0 0.67px rgb(255 255 255 / 0.28),
+    inset 0 0 0.5rem 0 rgb(255 255 255 / 0.1), 0 0 0 0.67px rgb(0 0 0 / 0.5);
+  --menu-glass: linear-gradient(rgb(58 58 64 / 0.72), rgb(44 44 50 / 0.78));
+  --menu-glass-edge:
+    inset 0 0 0 0.67px rgb(255 255 255 / 0.2),
+    inset 0 0 0.75rem 0 rgb(255 255 255 / 0.05), 0 0 0 0.67px rgb(0 0 0 / 0.5),
+    0 1rem 3rem rgb(0 0 0 / 0.5);
+  --lift-shade: rgb(0 0 0 / 0.36);
   --foreground: oklch(0.94 0.004 265);
   --card: oklch(0.275 0.006 265);
   --card-foreground: oklch(0.94 0.004 265);
@@ -258,6 +325,32 @@ html[lang="he"] {
    bar of its own and its buttons sit over the page's top left corner; the
    workspace keeps that corner clear (`workspace-shell.module.css`). In full
    screen macOS hides the buttons, and the room goes back. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --drawn-glass: var(--background);
+    --glass-blur: none;
+    --menu-glass: var(--popover);
+    --menu-glass-blur: none;
+  }
+}
+
+/* The system draws the glass itself where the shell asked WebKit for it
+   (`system-glass`, `src-tauri/src/ios.rs`), reduced transparency included. */
+@supports (-apple-visual-effect: -apple-system-glass-material) {
+  :root[data-app="ios"] {
+    --glass-material: -apple-system-glass-material;
+    --glass: transparent;
+    --glass-edge: 0 0 #0000;
+    --glass-blur: none;
+  }
+}
+
+:root[data-app="ios"] {
+  /* The iPhone's own faces: it has no SF Mono by name, and Arial for Hebrew. */
+  --font-geist-mono: ui-monospace, monospace;
+  --font-hebrew: system-ui;
+}
+
 :root[data-app] {
   --workspace-shell-gutter: 0rem;
   --workspace-shell-border-width: 0;
@@ -271,14 +364,11 @@ html[lang="he"] {
 }
 
 /* On a phone the composer is a card inside the screen's rounded corners: it
-   keeps clear of the side edges, and sits just above the home indicator
-   rather than a full safe-area band away from it. */
+   keeps clear of the side edges and of the home indicator. The system squeezes
+   its glass out of the safe areas, so nothing made of it reaches into one. */
 :root[data-app="ios"] .aui-thread-viewport-footer {
-  padding-inline: 0.5rem;
-  padding-block-end: max(
-    0.5rem,
-    calc(env(safe-area-inset-bottom, 0px) - 1.125rem)
-  );
+  padding-inline: 0.75rem;
+  padding-block-end: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
 
 /* The iOS app's settings rows: a switch and a pop-up menu drawn as the
@@ -412,7 +502,12 @@ html[lang="he"] {
   align-items: end;
   gap: 0 0.125rem;
   padding: 0.1875rem;
+  border-color: transparent;
   border-radius: 1.625rem;
+  /* Drawn by the page always: the system makes glass this tall taller still,
+     over the Todos above it. */
+  background: var(--drawn-glass);
+  box-shadow: var(--drawn-glass-edge);
 }
 
 :root[data-app="ios"] [data-slot="aui_composer-shell"] > .contents > * {
@@ -475,5 +570,118 @@ html[lang="he"] {
   [data-slot="message-tool-experience"] [role="button"] {
     min-inline-size: 0;
     min-block-size: 1.5rem;
+  }
+}
+
+/* A finger covers what it presses, so on a phone a button answers with its
+   whole body: it gives at once and settles back when let go. */
+@media (pointer: coarse) and (not (any-pointer: fine)) {
+  :root {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  [data-slot="button"] {
+    transition-duration: 300ms;
+    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  [data-slot="button"]:active {
+    transition-duration: 80ms;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot="button"]:active {
+      scale: 0.96;
+    }
+  }
+}
+
+/* Glass under a finger, and what a long press lifts (`touch-press.ts`). */
+@property --glass-control {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+[data-press-glass] {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-press-glass]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle 5rem at var(--press-x, 50%) var(--press-y, 50%),
+    var(--press-glow, rgb(255 255 255 / 0.95)),
+    transparent
+  );
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 450ms ease-out;
+}
+
+[data-press-glass][data-pressed]::before {
+  opacity: 1;
+  transition-duration: 90ms;
+}
+
+.dark [data-press-glass] {
+  --press-glow: rgb(255 255 255 / 0.3);
+}
+
+/* What lifted is a card of its own, with no line under it. */
+[data-lifts][data-popup-open] {
+  --row-line: transparent !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-press-glass] {
+    transition:
+      scale 620ms var(--spring),
+      translate 620ms var(--spring),
+      opacity 160ms ease-out !important;
+  }
+
+  [data-press-glass][data-pressed] {
+    scale: var(--press-scale, 1.16) !important;
+    translate: var(--pull-x, 0) var(--pull-y, 0);
+    transition:
+      scale 260ms var(--spring),
+      translate 80ms linear,
+      opacity 160ms ease-out !important;
+  }
+
+  [data-lifts] {
+    transition: scale 420ms var(--spring);
+  }
+
+  /* Only a hold sinks: a tap is over before the wait is. */
+  [data-lifts][data-holding]:not([data-popup-open]) {
+    scale: 0.965;
+    transition: scale 380ms 140ms cubic-bezier(0.3, 0, 0.6, 1);
+  }
+}
+
+@media (pointer: coarse) and (max-width: 40rem) {
+  [data-morphs] {
+    transition:
+      opacity 160ms ease-out,
+      scale 620ms var(--spring);
+  }
+
+  [data-morphs][data-popup-open] {
+    opacity: 0;
+  }
+}
+
+/* The keyboard leaves a phone little room, so the folded todos step aside
+   while something is typed. */
+@media (pointer: coarse) and (not (any-pointer: fine)) {
+  :root:has(textarea:focus, input:focus) [data-slot="todo-dock"]:not([open]) {
+    display: none;
   }
 }

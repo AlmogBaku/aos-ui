@@ -475,8 +475,11 @@ export type TailnetState =
 export type HarnessRuntime = {
   assistantRuntime: AssistantRuntime
   workspace: WorkspaceAdapter
-  /** Creates a provider-owned local draft without performing a remote write. */
-  createSessionDraft?: (agentId: string) => Promise<string>
+  /**
+   * Creates a provider-owned local draft without performing a remote write. A
+   * runtime with no draft of its own only hears which Agent the chat is with.
+   */
+  createSessionDraft?: (agentId: string) => Promise<string | undefined>
   /**
    * A hint that the operator may pick the Agent soon, so its New session can
    * open ready. A runtime may ignore it, and it never changes what is shown.

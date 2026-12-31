@@ -65,7 +65,7 @@ export function ToolRowMeta({
   return (
     <>
       {moreLocations > 0 ? (
-        <span className="shrink-0 text-xs leading-4 text-foreground/45 tabular-nums">
+        <span className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
           {labels.assistant.moreLocations(moreLocations)}
         </span>
       ) : null}
@@ -73,7 +73,7 @@ export function ToolRowMeta({
         <ToolDiffStat stats={stats} />
       ) : null}
       {elapsedMs !== undefined ? (
-        <span className="shrink-0 text-xs leading-4 text-foreground/45 tabular-nums">
+        <span className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
           {formatToolDuration(elapsedMs, labels.assistant.duration)}
         </span>
       ) : null}

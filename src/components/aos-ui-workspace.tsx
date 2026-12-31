@@ -1,5 +1,6 @@
 "use client"
 
+import { ConversationLoading } from "@/components/conversation-skeleton"
 import {
   AssistantRuntimeProvider,
   AuiConfig,
@@ -159,11 +160,10 @@ const workspaceCopy = {
     actionFailed: "That action could not be completed.",
     sessionUnavailable:
       "This Session could not be shown. Open another Session from the list.",
-    tasks: "Session todos",
+    tasks: "Todos",
     tasksUnavailable: "Execution tasks are not available from this provider.",
     tasksFailed: "Todos could not be loaded.",
-    taskSummary: (done: number, total: number) =>
-      `${done} of ${total} session tasks complete`,
+    taskSummary: (done: number, total: number) => `${done} of ${total} done`,
     active: "In progress",
     pending: "Pending",
     completed: "Completed",
@@ -417,7 +417,8 @@ function AgentIdentity({ agent }: { agent: AgentSummary | null }) {
 
   return (
     <div
-      className="mb-3 flex items-center gap-2 px-2 text-sm"
+      // A phone's bar already says who is speaking, right above.
+      className="mb-3 flex items-center gap-2 px-2 text-sm @max-[40rem]/workspace:sr-only"
       data-speaker={agent.name}
     >
       <WorkspaceAgentTile agent={agent} size={28} />
@@ -477,7 +478,30 @@ function SelectedAgentIdentity() {
   return <AgentIdentity agent={chrome?.selectedAgent ?? null} />
 }
 
+/** On a phone, an empty conversation opens on who it is with. */
+function SelectedAgentWelcome() {
+  const agent = useContext(WorkspaceThreadChromeContext)?.selectedAgent
+  if (!agent) return null
+  return (
+    <div className="mb-5 flex animate-in flex-col items-center gap-3 duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] zoom-in-90 fade-in motion-reduce:animate-none @min-[64rem]/workspace:hidden">
+      <WorkspaceAgentTile
+        agent={agent}
+        size={64}
+        greets
+        className="shrink-0 overflow-hidden rounded-full text-muted-foreground"
+      />
+      <p className="max-w-xs text-sm text-pretty text-muted-foreground">
+        <bdi className="font-medium text-foreground">{agent.name}</bdi>
+        {agent.description ? (
+          <bdi className="block">{agent.description}</bdi>
+        ) : null}
+      </p>
+    </div>
+  )
+}
+
 const threadComponents = {
+  WelcomeIdentity: SelectedAgentWelcome,
   AssistantIdentity: SelectedAgentIdentity,
   BeforeComposer: SessionComposerDocks,
   ToolFallback: AosToolPresentation,
@@ -589,7 +613,7 @@ function WorkspaceContent({
     selectAgent,
     openSession,
     closeSession,
-    undoCloseSession,
+    undoLastAction,
     renameSession,
     setSessionPinned,
     setSessionUnread,
@@ -720,7 +744,8 @@ function WorkspaceContent({
   const agentSettings =
     pageHost.kind === "app" && pageHost.os === "ios" ? (
       <ManageAgentsList
-        className="bg-background"
+        className="bg-background pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]"
+        phone
         workspace={workspace}
         dictionary={dictionary}
         onVisibilityChanged={refreshAfterVisibilityChange}
@@ -794,6 +819,7 @@ function WorkspaceContent({
         selectedAgentId={selectedAgentId}
         pagedAgentId={pagedAgentId}
         onBrowseAgent={browseAgent}
+        catalogLoading={agentsLoading || sessionsLoading}
         conversationRevealRequest={conversationRevealRequest}
         activeThreadId={visibleThreadId}
         environmentLabel={environmentLabel}
@@ -810,7 +836,11 @@ function WorkspaceContent({
         onCloseSession={closeSession}
         tabUndo={
           tabUndo.pending
-            ? { title: tabUndo.pending.title, onUndo: undoCloseSession }
+            ? {
+                kind: tabUndo.pending.kind,
+                title: tabUndo.pending.title,
+                onUndo: undoLastAction,
+              }
             : null
         }
         onCreateSession={createSession}
@@ -859,12 +889,7 @@ function WorkspaceContent({
             {agentsLoading ||
             (!conversationThreadId &&
               (sessionsLoading || Boolean(selectedAgent))) ? (
-              <div
-                className="grid h-full place-items-center text-sm text-muted-foreground"
-                role="status"
-              >
-                {workspaceCopy[locale].loading}
-              </div>
+              <ConversationLoading label={workspaceCopy[locale].loading} />
             ) : selectedAgent && conversationThreadId ? (
               <WorkspaceThreadChromeContext.Provider value={threadChrome}>
                 <SideQuestionContext.Provider value={sideQuestions}>

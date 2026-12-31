@@ -337,6 +337,20 @@ describe("MCP App routing", () => {
       expect(tryAgain()).toBeNull()
     })
 
+    it.each([
+      ["mcp__my_mac__show_screen", /Your Mac isn’t reachable\./],
+      ["mcp__board__show_board", /The app could not be shown\./],
+    ])("names what %s could not reach", async (toolName, notice) => {
+      const clock = useFakeClock()
+      renderHosted(
+        toolPart({ toolName, artifact: MCP_APP_TOOL_ARTIFACT }),
+        adapter(interrupted)
+      )
+      await act(() => clock.advance(RETRIES_OVER))
+      expect(screen.getByRole("status", { name: notice })).toBeVisible()
+      expect(tryAgain()).toBeVisible()
+    })
+
     it("stops asking once the card is gone", async () => {
       const clock = useFakeClock()
       const apps = adapter(interrupted)

@@ -4,8 +4,8 @@ import {
   ThreadListPrimitive,
   type ThreadListRuntime,
 } from "@assistant-ui/react"
-import { ChevronDown, Pin, Plus, Search } from "lucide-react"
-import { useEffect, useEffectEvent, useState } from "react"
+import { ChevronDown, Pin, Plus, Search, SquarePen, X } from "lucide-react"
+import { startTransition, useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import type { Locale } from "@/lib/i18n/config"
@@ -16,6 +16,7 @@ import type {
   SessionSearchResult,
 } from "@/runtime-adapters/contracts"
 
+import { PAGE_SLIDE_MS } from "./page-swipe"
 import {
   SessionHistoryLoadMore,
   type SessionHistoryLoadMoreCopy,
@@ -35,7 +36,14 @@ import {
 import type { WorkspaceSession } from "./workspace-shell"
 import type { AgentSessionNavigation } from "./workspace-navigation-catalog"
 import { SessionPlatformIcon } from "./session-platform-icon"
+import { PhoneSessionDot, PhoneSessionText } from "./phone-session-row"
 import { RowIndicators } from "./status-dots"
+import {
+  matchedSession,
+  useProviderSessionSearch,
+  type SessionSearch,
+} from "./use-session-search"
+import { useToday } from "./use-today"
 import styles from "./agent-session-history.module.css"
 
 export type AgentSessionHistoryCopy = SessionHistoryLoadMoreCopy & {
@@ -104,64 +112,9 @@ export type AgentSessionHistoryProps = {
    * loaded titles alone; with it, a pause in typing also adds the Sessions the
    * provider matched, including ones History has not loaded yet.
    */
-  onSearch?: (
-    query: string,
-    agentId: string
-  ) => Promise<readonly SessionSearchResult[]>
-}
-
-/** How long typing pauses before the provider is searched. */
-export const SESSION_SEARCH_DEBOUNCE_MS = 300
-
-type ProviderMatches = {
-  agentId: string
-  query: string
-  results: readonly SessionSearchResult[]
-}
-
-/**
- * Searches the provider once typing pauses. Matches belong to the query and
- * Agent they answered, so an answer for an older query never stands for the
- * current one, and the search is pending until the current one is answered.
- */
-function useProviderSessionSearch(
-  onSearch: AgentSessionHistoryProps["onSearch"],
-  query: string,
-  agentId: string
-) {
-  const search = useEffectEvent((query: string, agentId: string) =>
-    onSearch ? onSearch(query, agentId) : Promise.resolve([])
-  )
-  const enabled = Boolean(onSearch)
-  const [matches, setMatches] = useState<ProviderMatches | null>(null)
-
-  useEffect(() => {
-    if (!enabled || !query) return
-    let current = true
-    const settle = (results: readonly SessionSearchResult[]) => {
-      if (current) setMatches({ agentId, query, results })
-    }
-    const timer = setTimeout(() => {
-      search(query, agentId).then(
-        settle,
-        // A failed search leaves the loaded titles to answer alone.
-        () => settle([])
-      )
-    }, SESSION_SEARCH_DEBOUNCE_MS)
-    return () => {
-      current = false
-      clearTimeout(timer)
-    }
-  }, [agentId, enabled, query])
-
-  const answered =
-    matches && matches.agentId === agentId && matches.query === query
-      ? matches.results
-      : null
-  return {
-    matches: answered,
-    searching: enabled && Boolean(query) && !answered,
-  }
+  onSearch?: SessionSearch
+  /** On the phone's Agent page: rows as on its first screen. */
+  phone?: boolean
 }
 
 function normalizeSearch(value: string, locale: Locale) {
@@ -204,6 +157,8 @@ type SessionRowProps = {
   onOpenSession: AgentSessionHistoryProps["onOpenSession"]
   threadListRuntime?: ThreadListRuntime
   onActionError?: (error: unknown) => void
+  /** The current day, for a row drawn as the phone's lists draw it. */
+  today?: Date
 }
 
 function SessionRow({
@@ -219,6 +174,7 @@ function SessionRow({
   onOpenSession,
   threadListRuntime,
   onActionError,
+  today,
 }: SessionRowProps) {
   const parsedDate = new Date(session.updatedAt)
   const isActive = session.sessionId === activeThreadId
@@ -238,7 +194,24 @@ function SessionRow({
     .filter(Boolean)
     .join(", ")
 
-  const rowText = (
+  const title = openable ? (
+    <SessionThreadListTitle fallback={session.title} />
+  ) : (
+    session.title
+  )
+  const rowText = today ? (
+    <>
+      <PhoneSessionDot session={session} copy={copy} />
+      <PhoneSessionText
+        session={session}
+        title={title}
+        now={today}
+        locale={locale}
+        copy={copy}
+        opens={openable}
+      />
+    </>
+  ) : (
     <span className={cn(styles.rowText, "gap-0.5")}>
       <span className={cn(styles.sessionTitleLine, "gap-1.5")}>
         <RowIndicators
@@ -256,13 +229,7 @@ function SessionRow({
             className={styles.pinGlyph}
           />
         ) : null}
-        <bdi className={cn(styles.rowTitle, "text-sm")}>
-          {openable ? (
-            <SessionThreadListTitle fallback={session.title} />
-          ) : (
-            session.title
-          )}
-        </bdi>
+        <bdi className={cn(styles.rowTitle, "text-sm")}>{title}</bdi>
       </span>
       {Number.isFinite(parsedDate.getTime()) ? (
         <time className="text-xs" dateTime={session.updatedAt}>
@@ -431,12 +398,7 @@ function unloadedMatches(
       (match) =>
         match.agentId === navigation.agentId && !loaded.has(match.sessionId)
     )
-    .map(({ sessionId, title, updatedAt }) => ({
-      sessionId,
-      title,
-      updatedAt,
-      status: "idle" as const,
-    }))
+    .map(matchedSession)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }
 
@@ -455,6 +417,26 @@ function sessionDateFormatter(locale: Locale) {
   return formatter
 }
 
+/** More rows than a phone shows at once. */
+const FIRST_ROWS = 14
+
+/**
+ * Whether the page has slid in. A phone draws only the rows it shows first, so
+ * a long History does not hold the slide up, and the rest once it is there.
+ */
+function useArrived(already: boolean) {
+  const [arrived, setArrived] = useState(already)
+  useEffect(() => {
+    if (arrived) return
+    const timer = window.setTimeout(
+      () => startTransition(() => setArrived(true)),
+      PAGE_SLIDE_MS
+    )
+    return () => window.clearTimeout(timer)
+  }, [arrived])
+  return arrived
+}
+
 export function AgentSessionHistory({
   navigation,
   activeThreadId,
@@ -471,7 +453,10 @@ export function AgentSessionHistory({
   pagedAgentId,
   onActionError,
   onSearch,
+  phone = false,
 }: AgentSessionHistoryProps) {
+  const today = useToday()
+  const arrived = useArrived(!phone)
   const pagesThisAgent =
     pagedAgentId === undefined || pagedAgentId === navigation.agentId
   const normalizedQuery = normalizeSearch(query, locale)
@@ -515,6 +500,7 @@ export function AgentSessionHistory({
     onOpenSession,
     threadListRuntime,
     onActionError,
+    ...(phone ? { today } : {}),
   }
   const rowHandlers = withSessionLinks(
     sessionMenu ?? {},
@@ -553,6 +539,16 @@ export function AgentSessionHistory({
             value={query}
             onChange={(event) => onQueryChange(event.currentTarget.value)}
           />
+          {phone && query ? (
+            <button
+              type="button"
+              className={styles.clearSearch}
+              aria-label={copy.clearSearch}
+              onClick={() => onQueryChange("")}
+            >
+              <X aria-hidden="true" />
+            </button>
+          ) : null}
         </label>
         {onCreateSession ? (
           <Button
@@ -569,7 +565,11 @@ export function AgentSessionHistory({
               )
             }
           >
-            <Plus aria-hidden="true" />
+            {phone ? (
+              <SquarePen aria-hidden="true" />
+            ) : (
+              <Plus aria-hidden="true" />
+            )}
           </Button>
         ) : null}
       </div>
@@ -587,7 +587,9 @@ export function AgentSessionHistory({
           <SessionSection
             {...sharedRow}
             heading={copy.history}
-            sessions={visibleHistory}
+            sessions={
+              arrived ? visibleHistory : visibleHistory.slice(0, FIRST_ROWS)
+            }
             searchOnly={searchOnly}
             openable
             handlers={rowHandlers}
@@ -607,7 +609,7 @@ export function AgentSessionHistory({
             ) : null}
           </div>
         ) : null}
-        {threadListRuntime && pagesThisAgent ? (
+        {threadListRuntime && pagesThisAgent && arrived ? (
           // A query can hide every loaded row and keep the end in view, so
           // reading on scroll would walk the whole catalog for rows the filter
           // drops; the provider search already lists matches not yet loaded.

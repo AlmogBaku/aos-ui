@@ -12,6 +12,11 @@ license = "MIT"
 name = "aos_ui_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# The iPhone's own glass through a private WebKit preference (src/ios.rs). Off,
+# so no App Store build carries it.
+system-glass = []
+
 [build-dependencies]
 tauri-build = { version = "=2.7.6", features = [] }
 
@@ -36,6 +41,8 @@ tauri-plugin-fs = "=2.7.1"
 # The page calls the permission, device-token and tap commands only
 # (`capabilities/main.json`).
 tauri-plugin-notifications = { version = "=0.5.0-rc.17", default-features = false, features = ["push-notifications"] }
+# The taps the iPhone answers a touch with (`feel`, src/host/host.ts).
+tauri-plugin-haptics = "=2.4.2"
 # The websocket plugin has no Rust API to wrap, so the shell dials with the
 # library and TLS setup that plugin uses (tokio-tungstenite + rustls/ring +
 # webpki roots).
@@ -80,6 +87,9 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "=0.6.5"
 objc2-core-foundation = "=0.3.2"
+# How the person tilts the iPhone (src/tilt.rs).
+objc2-core-motion = { version = "=0.3.2", default-features = false, features = ["std", "block2", "CMAccelerometer", "CMAttitude", "CMDeviceMotion", "CMLogItem", "CMMotionManager"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSError", "NSOperation"] }
 # The completion handler of the in-app sign-in sheet (src/ios.rs).
 block2 = "=0.6.2"
 

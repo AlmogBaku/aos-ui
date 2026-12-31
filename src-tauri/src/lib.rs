@@ -48,6 +48,8 @@ mod save;
 mod shell;
 mod socket;
 mod tailscale;
+#[cfg(any(test, target_os = "ios"))]
+mod tilt;
 #[cfg(target_os = "macos")]
 mod update;
 
@@ -90,6 +92,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_haptics::init())
         // For the shell's own save dialog and write; no page permission.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -148,6 +151,8 @@ pub fn run() {
                 update::start(app.handle());
                 mac_access_app::start(app.handle());
             }
+            #[cfg(all(target_os = "ios", feature = "system-glass"))]
+            ios::use_system_glass(app.handle());
             #[cfg(target_os = "ios")]
             ios::pin_page_scroll(app.handle());
             Ok(())
@@ -192,6 +197,10 @@ pub fn run() {
             approvals::approvals_questions,
             #[cfg(target_os = "ios")]
             approvals::approvals_answer,
+            #[cfg(target_os = "ios")]
+            tilt::tilt_start,
+            #[cfg(target_os = "ios")]
+            tilt::tilt_stop,
             shell::tailscale_start,
             shell::tailscale_status,
             shell::tailscale_device_servers,

@@ -4,51 +4,62 @@ import type { ThreadListRuntime } from "@assistant-ui/react"
 import {
   useEffect,
   useLayoutEffect,
-  useMemo,
   useReducer,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react"
-import {
-  ArrowLeft,
-  BellOff,
-  Bot,
-  ChevronRight,
-  Plus,
-  Search,
-  Settings2,
-  SlidersHorizontal,
-  X,
-} from "lucide-react"
+import { ChevronLeft, ChevronRight, Settings, Settings2 } from "lucide-react"
+import { flushSync } from "react-dom"
 
 import { Button } from "@/components/ui/button"
+import { attentionLabels, type AttentionLevel } from "@/lib/attention-level"
 import { pinnedFirst } from "@/lib/workspace-view-model"
 import { cn } from "@/lib/utils"
 import type { SessionActionCapabilities } from "@/runtime-adapters/contracts"
 import type { WorkspaceAgent, WorkspaceSession } from "./workspace-shell"
 import styles from "./mobile-navigator.module.css"
 import {
+  completesSwipe,
+  listenForSwipe,
+  PAGE_SLIDE_MS,
+  slides,
+  changeBar,
+  heldControls,
+  slidePage,
+  stopSliding,
+  SWIPE_PARALLAX,
+} from "./page-swipe"
+import {
   AgentSessionHistory,
   type AgentSessionHistoryCopy,
   type AgentSessionHistoryProps,
 } from "./agent-session-history"
 import type { SessionRowMenuHandlers } from "./session-row-menu"
-import { UnreadDot } from "./status-dots"
-import { isDraftAgentId } from "@/runtime-adapters/draft-agents"
 import { AttentionBadge } from "./attention-badge"
-import { agentRowLabel, type AgentRowCopy } from "./agent-row-label"
+import { isDraftAgentId } from "@/runtime-adapters/draft-agents"
+import type { AgentRowCopy } from "./agent-row-label"
+import { ActivityPanel } from "./activity"
+import { MobileHome } from "./mobile-home"
 import {
-  AgentRowContextMenu,
+  AgentRowMenuButton,
   type AgentRowMenuCopy,
   type AgentRowMenuHandlers,
 } from "./agent-row-menu"
 
+export type SettingsPage = "server" | "notifications"
+
 export type MobileNavigatorState =
-  | { view: "closed" }
+  /** `agentId`: the Agent page left open behind the conversation. */
+  | { view: "closed"; agentId?: string }
   | { view: "agents" }
   | { view: "sessions"; agentId: string }
   | { view: "settings" }
+  /** One of the app's Settings pages, a level below Settings. */
+  | { view: "settingsPage"; page: SettingsPage }
+  /** Activity, opened from the first screen and left back to it. */
+  | { view: "activity" }
   /** The Agent list, opened from Settings or the Agents footer. */
   | { view: "agentSettings"; from: "agents" | "settings" }
 
@@ -56,6 +67,8 @@ export type MobileNavigatorEvent =
   | { type: "OPEN"; selectedAgentId: string | null }
   | { type: "BROWSE_AGENT"; agentId: string }
   | { type: "OPEN_SETTINGS" }
+  | { type: "OPEN_SETTINGS_PAGE"; page: SettingsPage }
+  | { type: "OPEN_ACTIVITY" }
   | { type: "OPEN_AGENT_SETTINGS"; from: "agents" | "settings" }
   | { type: "LEAVE_AGENT_SETTINGS" }
   | { type: "BACK_TO_AGENTS" }
@@ -69,11 +82,19 @@ export function mobileNavigatorReducer(
 ): MobileNavigatorState {
   switch (event.type) {
     case "OPEN":
-      return event.selectedAgentId
-        ? { view: "sessions", agentId: event.selectedAgentId }
+      // Back leads where the conversation was opened from: its Agent's page,
+      // or the first screen.
+      return state.view === "closed" &&
+        state.agentId &&
+        state.agentId === event.selectedAgentId
+        ? { view: "sessions", agentId: state.agentId }
         : { view: "agents" }
     case "BROWSE_AGENT":
       return { view: "sessions", agentId: event.agentId }
+    case "OPEN_SETTINGS_PAGE":
+      return { view: "settingsPage", page: event.page }
+    case "OPEN_ACTIVITY":
+      return { view: "activity" }
     case "OPEN_SETTINGS":
       return { view: "settings" }
     case "OPEN_AGENT_SETTINGS":
@@ -86,6 +107,10 @@ export function mobileNavigatorReducer(
     case "BROWSED_AGENT_UNAVAILABLE":
       return { view: "agents" }
     case "DISMISS":
+      if (state.view === "closed") return state
+      return state.view === "sessions"
+        ? { view: "closed", agentId: state.agentId }
+        : { view: "closed" }
     case "ENTER_DESKTOP":
       return { view: "closed" }
     default:
@@ -105,19 +130,29 @@ export type MobileNavigatorCopy = AgentSessionHistoryCopy & {
   agents: string
   sessions: string
   backToAgents: string
-  close: string
-  searchAgents: string
+  search: string
   newAgent: string
   manageAgents: string
   preferences: string
   agentDetails: string
   noAgents: string
+  nothingFound: string
+  newSessionWith: string
+  holdForMore: string
   agentRow: AgentRowCopy
   agentMenu: AgentRowMenuCopy
 }
 
 export type MobileNavigatorProps = {
   state: MobileNavigatorState
+  /** The Agents and Sessions have not arrived yet. */
+  loading?: boolean
+  /** The first screen's title. */
+  title: string
+  /** Opens Activity from the first screen. */
+  bell?: ReactNode
+  /** What Activity shows as a page of the navigator. */
+  activity?: ComponentProps<typeof ActivityPanel>
   agents: readonly WorkspaceAgent[]
   selectedAgentId: string | null
   activeThreadId: string | null
@@ -125,7 +160,8 @@ export type MobileNavigatorProps = {
   threadListRuntime?: ThreadListRuntime
   pagedAgentId?: AgentSessionHistoryProps["pagedAgentId"]
   /** True while any other roster Agent holds an unread Session. */
-  otherAgentsUnread?: boolean
+  /** What the Agents other than the one shown hold for the person. */
+  otherAgents?: AttentionLevel
   locale: "en" | "he"
   copy: MobileNavigatorCopy
   /** Runtime-declared Session actions, or `null` until the runtime answers. */
@@ -143,6 +179,8 @@ export type MobileNavigatorProps = {
    * footer instead.
    */
   settings?: ReactNode
+  /** The pages Settings leads to. */
+  settingsPages?: Record<SettingsPage, { title: string; content: ReactNode }>
   /**
    * The Agent list as a page of the navigator (the iOS app), where Manage
    * Agents opens it instead of calling `onManageAgents`.
@@ -150,8 +188,10 @@ export type MobileNavigatorProps = {
   agentSettings?: ReactNode
   preferences?: ReactNode
   onAgentDetails?: (agentId: string) => void
-  renderAgentIcon?: (agent: WorkspaceAgent) => ReactNode
+  renderAgentIcon: (agent: WorkspaceAgent, size: number) => ReactNode
   /** What each Agent row's long press offers, the same as the rail's. */
+  /** Said over the pages, such as what was just archived, with its Undo. */
+  notice?: ReactNode
   agentMenu?: (agent: WorkspaceAgent) => AgentRowMenuHandlers
   className?: string
   onActionError?: (error: unknown) => void
@@ -276,11 +316,14 @@ function useStableSessionSections(
 /** The event a page's back button sends; the Agent list has no back. */
 function backEventOf(
   state: MobileNavigatorState
-): "BACK_TO_AGENTS" | "LEAVE_AGENT_SETTINGS" | null {
+): "BACK_TO_AGENTS" | "LEAVE_AGENT_SETTINGS" | "OPEN_SETTINGS" | null {
   switch (state.view) {
     case "sessions":
     case "settings":
+    case "activity":
       return "BACK_TO_AGENTS"
+    case "settingsPage":
+      return "OPEN_SETTINGS"
     case "agentSettings":
       return "LEAVE_AGENT_SETTINGS"
     default:
@@ -288,56 +331,49 @@ function backEventOf(
   }
 }
 
-/** How far a finger travels before the swipe is read as sideways or not. */
-const BACK_SWIPE_CLAIM_DISTANCE = 10
-/** The share of the width past which a released swipe goes back. */
-const BACK_SWIPE_COMPLETE_SHARE = 0.35
-/** A flick toward the end goes back however short it was, in px per ms. */
-const BACK_SWIPE_FLICK_VELOCITY = 0.5
-const BACK_SWIPE_SETTLE_MS = 250
-/** The page beneath starts this share of the width toward the start edge. */
-const BACK_SWIPE_PARALLAX = 0.3
+/** How far in each page is, so a move knows which page lies on top. */
+const PAGE_DEPTH = {
+  activity: 1,
+  // Opening the drawer is the drawer's own move, not a page's.
+  closed: 9,
+  agents: 0,
+  settings: 1,
+  sessions: 1,
+  agentSettings: 2,
+  settingsPage: 2,
+} satisfies Record<MobileNavigatorState["view"], number>
 
 /**
- * A back swipe is a mostly horizontal movement toward the inline end: to the
- * right in English, to the left in Hebrew, the same way the drawer opened.
- * It waits until the finger has moved far enough to tell.
+ * The phone's navigator. While it closes it keeps drawing its last page, so
+ * the conversation slides over something.
  */
-function readBackSwipe(
-  dx: number,
-  dy: number,
-  direction: "ltr" | "rtl"
-): "wait" | "claim" | "ignore" {
-  if (Math.hypot(dx, dy) < BACK_SWIPE_CLAIM_DISTANCE) return "wait"
-  const toward = direction === "ltr" ? dx : -dx
-  return toward > 0 && toward > Math.abs(dy) * 2 ? "claim" : "ignore"
-}
-
-/** A released back swipe goes back past a third of the width or on a flick. */
-export function completesBackSwipe(
-  offset: number,
-  width: number,
-  velocity: number
-): boolean {
-  return (
-    offset > width * BACK_SWIPE_COMPLETE_SHARE ||
-    (offset > 0 && velocity > BACK_SWIPE_FLICK_VELOCITY)
+export function MobileNavigator(props: MobileNavigatorProps) {
+  const [open, setOpen] = useState<MobileNavigatorState>(
+    props.state.view === "closed" ? { view: "agents" } : props.state
+  )
+  if (props.state.view !== "closed" && props.state !== open)
+    setOpen(props.state)
+  return props.state.view === "closed" ? (
+    <NavigatorPages {...props} state={open} closing />
+  ) : (
+    <NavigatorPages {...props} />
   )
 }
 
-function normalizeSearch(value: string, locale: "en" | "he") {
-  return value.trim().toLocaleLowerCase(locale)
-}
-
-export function MobileNavigator({
+function NavigatorPages({
   state,
+  closing = false,
+  loading,
+  title,
+  bell,
+  activity,
   agents,
   selectedAgentId,
   activeThreadId,
   sessionsByAgentId,
   threadListRuntime,
   pagedAgentId,
-  otherAgentsUnread = false,
+  otherAgents,
   locale,
   copy,
   availability,
@@ -349,17 +385,18 @@ export function MobileNavigator({
   onNewAgent,
   onManageAgents,
   settings,
+  settingsPages,
   agentSettings,
   preferences,
   onAgentDetails,
   renderAgentIcon,
   agentMenu,
   className,
+  notice,
   onActionError,
   onSearchSessions,
-}: MobileNavigatorProps) {
+}: MobileNavigatorProps & { closing?: boolean }) {
   const navigatorRef = useRef<HTMLDivElement>(null)
-  const [agentQuery, setAgentQuery] = useState("")
   const [sessionQueries, setSessionQueries] = useState<Record<string, string>>(
     {}
   )
@@ -377,160 +414,121 @@ export function MobileNavigator({
     state.view === "sessions" && (!browsedAgent || !catalog)
 
   useEffect(() => {
-    if (browsedAgentUnavailable) {
+    if (browsedAgentUnavailable && !closing) {
       onStateChange({ type: "BROWSED_AGENT_UNAVAILABLE" })
     }
-  }, [browsedAgentUnavailable, onStateChange])
+  }, [browsedAgentUnavailable, closing, onStateChange])
+
+  // What a swipe left on the first screen would hold it still in the next
+  // slide.
+  useLayoutEffect(() => {
+    homeRef.current?.removeAttribute("style")
+  }, [state])
 
   useLayoutEffect(() => {
-    if (state.view === "closed") return
+    if (closing) return
     navigatorRef.current
       ?.querySelector<HTMLElement>(
         "[data-mobile-navigator-heading]:not([inert] *)"
       )
-      ?.focus()
-  }, [state])
+      // Its page is still sliding in, and scrolling to it would end the slide.
+      ?.focus({ preventScroll: true })
+  }, [state, closing])
+
+  // A page one level down slides over the one it came from, which stays as a
+  // picture until the slide ends. That page is never a Session list.
+  const [shown, setShown] = useState({
+    state,
+    under: null as typeof state | null,
+  })
+  if (shown.state !== state)
+    setShown({
+      state,
+      under:
+        PAGE_DEPTH[state.view] > PAGE_DEPTH[shown.state.view] && slides()
+          ? shown.state
+          : null,
+    })
+  useEffect(() => {
+    if (!shown.under) return
+    const timer = window.setTimeout(
+      () => setShown((current) => ({ ...current, under: null })),
+      PAGE_SLIDE_MS
+    )
+    return () => window.clearTimeout(timer)
+  }, [shown.under])
 
   // On any page with a back button, swiping the same way the drawer opened
   // drags the page off and shows the one it goes back to beneath, as iOS
   // does; released past a third of the width, or flicked, it goes back, else
-  // it springs back. The drawer claims a sideways move with a capturing
-  // document listener, so this listens on the window, which captures first,
-  // and keeps a claimed swipe from the drawer and from scrolling.
+  // it springs back.
   const backEvent = backEventOf(state)
   const swipeDirection = locale === "he" ? "rtl" : "ltr"
   const pageRef = useRef<HTMLDivElement>(null)
   const underPageRef = useRef<HTMLDivElement>(null)
+  const homeRef = useRef<HTMLDivElement>(null)
+  const slideBackRef = useRef<() => void>(() => undefined)
   const [backSwiping, setBackSwiping] = useState(false)
   useEffect(() => {
     if (!backEvent) return
     const sign = swipeDirection === "ltr" ? 1 : -1
-    let gesture: {
-      x: number
-      y: number
-      target: EventTarget
-      dragging: boolean
-      offset: number
-      time: number
-      velocity: number
-    } | null = null
     let settling: number | undefined
-    // A claimed swipe stops its moves at the window, so a row waiting for a
-    // long press never sees the finger move; a touchcancel sent to where the
-    // touch began ends that wait, and this listener lets its own one pass.
-    let cancellingTouch = false
-    const cancelTouch = (target: EventTarget) => {
-      if (typeof TouchEvent !== "function") return
-      cancellingTouch = true
-      try {
-        target.dispatchEvent(
-          new TouchEvent("touchcancel", { bubbles: true, cancelable: false })
-        )
-      } finally {
-        cancellingTouch = false
-      }
-    }
     const width = () =>
       navigatorRef.current?.clientWidth || window.innerWidth || 1
-    const place = (offset: number, animate: boolean) => {
-      const transition = animate
-        ? `transform ${BACK_SWIPE_SETTLE_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1)`
-        : ""
-      const page = pageRef.current
-      if (page) {
-        page.style.transition = transition
-        page.style.transform = offset ? `translateX(${sign * offset}px)` : ""
+    const place = (offset: number, duration = 0) => {
+      if (pageRef.current) {
+        slidePage(pageRef.current, sign * offset, duration)
+        changeBar(pageRef.current, offset / width(), duration)
       }
-      const underPage = underPageRef.current
-      if (underPage) {
-        underPage.style.transition = transition
-        underPage.style.transform = `translateX(${
-          sign * (offset - width()) * BACK_SWIPE_PARALLAX
-        }px)`
-      }
-    }
-    const onStart = (event: TouchEvent) => {
-      const touch = event.touches[0]
-      const target = event.target instanceof Node ? event.target : null
-      const inside = target && navigatorRef.current?.contains(target)
-      gesture =
-        settling === undefined && inside && event.touches.length === 1 && touch
-          ? {
-              target,
-              x: touch.clientX,
-              y: touch.clientY,
-              dragging: false,
-              offset: 0,
-              time: event.timeStamp,
-              velocity: 0,
-            }
-          : null
-    }
-    const onMove = (event: TouchEvent) => {
-      const touch = event.touches[0]
-      if (!gesture || !touch) return
-      const dx = touch.clientX - gesture.x
-      if (!gesture.dragging) {
-        const reading = readBackSwipe(
-          dx,
-          touch.clientY - gesture.y,
-          swipeDirection
+      const underPage = underPageRef.current ?? homeRef.current
+      if (underPage)
+        slidePage(
+          underPage,
+          sign * (offset - width()) * SWIPE_PARALLAX,
+          duration
         )
-        if (reading === "wait") return
-        if (reading === "ignore") {
-          gesture = null
-          return
-        }
-        gesture.dragging = true
-        cancelTouch(gesture.target)
-        setBackSwiping(true)
-      }
-      event.preventDefault()
-      event.stopPropagation()
-      const offset = Math.max(0, sign * dx)
-      gesture.velocity =
-        (offset - gesture.offset) / Math.max(1, event.timeStamp - gesture.time)
-      gesture.offset = offset
-      gesture.time = event.timeStamp
-      place(offset, false)
     }
-    const onEnd = (event: TouchEvent) => {
-      if (cancellingTouch) return
-      const released = gesture
-      gesture = null
-      if (!released?.dragging) return
-      event.stopPropagation()
-      const back = completesBackSwipe(
-        released.offset,
-        width(),
-        released.velocity
-      )
-      const animate = !window.matchMedia?.("(prefers-reduced-motion: reduce)")
-        .matches
-      place(back ? width() : 0, animate)
-      settling = window.setTimeout(
-        () => {
-          settling = undefined
-          setBackSwiping(false)
-          // The page wrapper is keyed by view, so the page gone back to
-          // starts in place; only a page that stays needs its offset cleared.
-          if (back) onStateChange({ type: backEvent })
-          else place(0, false)
-        },
-        animate ? BACK_SWIPE_SETTLE_MS : 0
-      )
+    const settle = (back: boolean) => {
+      const duration = slides() ? PAGE_SLIDE_MS : 0
+      place(back ? width() : 0, duration)
+      settling = window.setTimeout(() => {
+        settling = undefined
+        setBackSwiping(false)
+        // The page wrapper is keyed by view, so the page gone back to starts
+        // in place; only a page that stays is handed back.
+        // The first screen is one that stays, so it is handed back either way.
+        const stay = back
+          ? [homeRef.current]
+          : [pageRef.current, homeRef.current]
+        if (back) flushSync(() => onStateChange({ type: backEvent }))
+        for (const page of stay)
+          if (page) [page, ...heldControls(page)].forEach(stopSliding)
+      }, duration)
     }
-    const options = { capture: true, passive: false }
-    window.addEventListener("touchstart", onStart, options)
-    window.addEventListener("touchmove", onMove, options)
-    window.addEventListener("touchend", onEnd, options)
-    window.addEventListener("touchcancel", onEnd, options)
+    // A tap on Back moves the page as a completed swipe does.
+    slideBackRef.current = () => {
+      if (settling !== undefined) return
+      if (!slides()) return onStateChange({ type: backEvent })
+      flushSync(() => setBackSwiping(true))
+      place(0)
+      // Read once, so the start is laid out before the slide is asked for.
+      void pageRef.current?.offsetWidth
+      settle(true)
+    }
+    const stop = listenForSwipe({
+      sign,
+      accepts: (target) =>
+        settling === undefined &&
+        Boolean(navigatorRef.current?.contains(target)),
+      // At once, so the page beneath is there to be placed by the first move.
+      onClaim: () => flushSync(() => setBackSwiping(true)),
+      onMove: (offset) => place(offset),
+      onRelease: (offset, velocity) =>
+        settle(completesSwipe(offset, width(), velocity)),
+    })
     return () => {
       window.clearTimeout(settling)
-      window.removeEventListener("touchstart", onStart, options)
-      window.removeEventListener("touchmove", onMove, options)
-      window.removeEventListener("touchend", onEnd, options)
-      window.removeEventListener("touchcancel", onEnd, options)
+      stop()
     }
   }, [backEvent, swipeDirection, onStateChange])
 
@@ -543,203 +541,126 @@ export function MobileNavigator({
     )
   }
 
-  const normalizedAgentQuery = normalizeSearch(agentQuery, locale)
-  const visibleAgents = useMemo(
-    () =>
-      agents.filter((agent) => {
-        if (!normalizedAgentQuery) return true
-        return normalizeSearch(
-          `${agent.name} ${agent.description ?? ""}`,
-          locale
-        ).includes(normalizedAgentQuery)
-      }),
-    [agents, locale, normalizedAgentQuery]
-  )
-
-  if (state.view === "closed") return null
-
   if (browsedAgentUnavailable) return null
 
   const direction = locale === "he" ? "rtl" : "ltr"
 
   const renderPage = (view: MobileNavigatorState): ReactNode =>
     view.view === "closed" ? null : view.view === "agents" ? (
-      <>
-        <header className={styles.header}>
-          <h2 tabIndex={-1} data-mobile-navigator-heading>
-            {copy.agents}
-          </h2>
-          <Button
-            variant="ghost"
-            className={styles.iconButton}
-            type="button"
-            aria-label={copy.close}
-            onClick={() => onStateChange({ type: "DISMISS" })}
-          >
-            <X />
-          </Button>
-        </header>
-        <div className={styles.searchRow}>
-          <label className={styles.searchField}>
-            <Search aria-hidden="true" />
-            <span className={styles.srOnly}>{copy.searchAgents}</span>
-            <input
-              type="search"
-              aria-label={copy.searchAgents}
-              placeholder={copy.searchAgents}
-              value={agentQuery}
-              onChange={(event) => setAgentQuery(event.currentTarget.value)}
-            />
-          </label>
-          {onNewAgent ? (
-            <Button
-              variant="ghost"
-              className={styles.iconButton}
-              type="button"
-              aria-label={copy.newAgent}
-              title={copy.newAgent}
-              onClick={onNewAgent}
-            >
-              <Plus aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
-        <nav className={styles.list} aria-label={copy.agents}>
-          {visibleAgents.length ? (
-            visibleAgents.map((agent) => {
-              const selected = agent.id === selectedAgentId
-              return (
-                <AgentRowContextMenu
-                  key={agent.id}
-                  agentId={agent.id}
-                  locale={locale}
-                  copy={copy.agentMenu}
-                  {...agentMenu?.(agent)}
+      <MobileHome
+        loading={loading}
+        title={title}
+        agents={agents}
+        selectedAgentId={selectedAgentId}
+        sessionsByAgentId={sessionsByAgentId}
+        locale={locale}
+        copy={copy}
+        availability={availability}
+        sessionMenu={sessionMenu}
+        agentMenu={agentMenu}
+        bell={bell}
+        renderAgentIcon={renderAgentIcon}
+        onActionError={onActionError}
+        onSearch={onSearchSessions}
+        onSettings={
+          settings ? () => onStateChange({ type: "OPEN_SETTINGS" }) : undefined
+        }
+        onNewAgent={onNewAgent}
+        onOpenAgent={(agentId) => {
+          // A draft owns one interview and no Session list, so its face opens
+          // that interview, or closes onto the one already selected while the
+          // interview has no Session yet.
+          if (!isDraftAgentId(agentId))
+            return onStateChange({ type: "BROWSE_AGENT", agentId })
+          const draftThreadId = draftThreadOf(agentId)
+          onStateChange({ type: "DISMISS" })
+          if (draftThreadId) onOpenSession(agentId, draftThreadId)
+        }}
+        onOpenSession={(agentId, sessionId) => {
+          onStateChange({ type: "DISMISS" })
+          if (sessionId !== activeThreadId) onOpenSession(agentId, sessionId)
+        }}
+        onCreateSession={(agentId) => {
+          onStateChange({ type: "DISMISS" })
+          onCreateSession(agentId)
+        }}
+        footer={
+          settings ? undefined : (
+            <>
+              {agentSettings || onManageAgents ? (
+                <Button
+                  variant="ghost"
+                  className={styles.footerButton}
+                  onClick={
+                    agentSettings
+                      ? () =>
+                          onStateChange({
+                            type: "OPEN_AGENT_SETTINGS",
+                            from: "agents",
+                          })
+                      : onManageAgents
+                  }
                 >
-                  <button
-                    type="button"
-                    className={styles.navigationRow}
-                    aria-label={agentRowLabel(agent, selected, copy.agentRow)}
-                    aria-current={selected ? "true" : undefined}
-                    onClick={() => {
-                      // A draft owns one interview and no Session list, so its
-                      // row opens that interview, or closes onto the row it
-                      // already selected while the interview has no Session yet.
-                      if (isDraftAgentId(agent.id)) {
-                        const draftThreadId = draftThreadOf(agent.id)
-                        onStateChange({ type: "DISMISS" })
-                        if (draftThreadId)
-                          onOpenSession(agent.id, draftThreadId)
-                        return
-                      }
-                      onStateChange({
-                        type: "BROWSE_AGENT",
-                        agentId: agent.id,
-                      })
-                    }}
-                  >
-                    <span className={styles.agentIcon}>
-                      {renderAgentIcon?.(agent) ?? (
-                        <Bot aria-hidden="true" size={20} />
-                      )}
-                      <AttentionBadge
-                        level={agent.attention}
-                        runningLabel={copy.agentRow.running}
-                        muted={agent.muted}
-                      />
-                    </span>
-                    <span className={styles.rowText}>
-                      <span className={styles.rowTitleLine}>
-                        <bdi className={styles.rowTitle}>{agent.name}</bdi>
-                        {agent.muted ? (
-                          <BellOff
-                            className={styles.mutedMark}
-                            aria-hidden="true"
-                          />
-                        ) : null}
-                      </span>
-                      {agent.description ? (
-                        <bdi className={styles.rowDescription}>
-                          {agent.description}
-                        </bdi>
-                      ) : null}
-                    </span>
-                    <ChevronRight
-                      className={styles.chevron}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </AgentRowContextMenu>
-              )
-            })
-          ) : (
-            <p className={styles.empty}>{copy.noAgents}</p>
-          )}
-        </nav>
-        <footer className={styles.footer}>
-          {/* With a Settings page (the iPhone app), Manage Agents lives
-                inside it, so the footer offers only Settings. */}
-          {!settings && (agentSettings || onManageAgents) ? (
-            <Button
-              variant="ghost"
-              onClick={
-                agentSettings
-                  ? () =>
-                      onStateChange({
-                        type: "OPEN_AGENT_SETTINGS",
-                        from: "agents",
-                      })
-                  : onManageAgents
-              }
-            >
-              <Settings2 data-icon="inline-start" />
-              {copy.manageAgents}
-            </Button>
-          ) : null}
-          {settings ? (
-            <Button
-              variant="ghost"
-              onClick={() => onStateChange({ type: "OPEN_SETTINGS" })}
-            >
-              <SlidersHorizontal data-icon="inline-start" />
-              {copy.preferences}
-            </Button>
-          ) : (
-            preferences
-          )}
-        </footer>
-      </>
+                  <Settings2 data-icon="inline-start" />
+                  {copy.manageAgents}
+                </Button>
+              ) : null}
+              {preferences}
+            </>
+          )
+        }
+      />
+    ) : view.view === "activity" ? (
+      activity ? (
+        <ActivityPanel {...activity} onBack={() => slideBackRef.current()} />
+      ) : null
     ) : view.view === "settings" ? (
       <>
         <header className={styles.header}>
           <Button
             variant="ghost"
             className={styles.backButton}
+            data-hold=""
             type="button"
             aria-label={copy.backToAgents}
-            onClick={() => onStateChange({ type: "BACK_TO_AGENTS" })}
+            onClick={() => slideBackRef.current()}
           >
-            <ArrowLeft aria-hidden="true" />
-            <span>{copy.agents}</span>
+            <BackGlyph />
           </Button>
+          <h2
+            className={styles.settingsHeading}
+            tabIndex={-1}
+            data-mobile-navigator-heading
+          >
+            {copy.preferences}
+          </h2>
+        </header>
+        <div className={cn(styles.settings, styles.grouped)}>{settings}</div>
+      </>
+    ) : view.view === "settingsPage" ? (
+      <>
+        <header className={styles.header}>
           <Button
             variant="ghost"
-            className={styles.iconButton}
+            className={styles.backButton}
+            data-hold=""
             type="button"
-            aria-label={copy.close}
-            onClick={() => onStateChange({ type: "DISMISS" })}
+            aria-label={copy.preferences}
+            onClick={() => slideBackRef.current()}
           >
-            <X />
+            <ChevronLeft aria-hidden="true" />
           </Button>
+          <h2
+            className={styles.settingsHeading}
+            tabIndex={-1}
+            data-mobile-navigator-heading
+          >
+            {settingsPages?.[view.page].title}
+          </h2>
         </header>
-        <h2
-          className={styles.settingsHeading}
-          tabIndex={-1}
-          data-mobile-navigator-heading
-        >
-          {copy.preferences}
-        </h2>
-        <div className={styles.settings}>{settings}</div>
+        <div className={cn(styles.settings, styles.grouped)}>
+          {settingsPages?.[view.page].content}
+        </div>
       </>
     ) : view.view === "agentSettings" ? (
       <>
@@ -747,34 +668,27 @@ export function MobileNavigator({
           <Button
             variant="ghost"
             className={styles.backButton}
+            data-hold=""
             type="button"
             aria-label={
               view.from === "settings" ? copy.preferences : copy.backToAgents
             }
-            onClick={() => onStateChange({ type: "LEAVE_AGENT_SETTINGS" })}
+            onClick={() => slideBackRef.current()}
           >
-            <ArrowLeft aria-hidden="true" />
-            <span>
-              {view.from === "settings" ? copy.preferences : copy.agents}
-            </span>
+            {view.from === "settings" ? (
+              <ChevronLeft aria-hidden="true" />
+            ) : (
+              <BackGlyph />
+            )}
           </Button>
-          <Button
-            variant="ghost"
-            className={styles.iconButton}
-            type="button"
-            aria-label={copy.close}
-            onClick={() => onStateChange({ type: "DISMISS" })}
+          <h2
+            className={styles.settingsHeading}
+            tabIndex={-1}
+            data-mobile-navigator-heading
           >
-            <X />
-          </Button>
+            {copy.agents}
+          </h2>
         </header>
-        <h2
-          className={styles.settingsHeading}
-          tabIndex={-1}
-          data-mobile-navigator-heading
-        >
-          {copy.manageAgents}
-        </h2>
         <div className={styles.settings}>{agentSettings}</div>
       </>
     ) : (
@@ -787,7 +701,7 @@ export function MobileNavigator({
         openSessions={stableSections.openSessions}
         historySessions={stableSections.historySessions}
         archivedSessions={catalog!.archivedSessions}
-        otherAgentsUnread={otherAgentsUnread}
+        otherAgents={otherAgents}
         query={sessionQueries[view.agentId] ?? ""}
         locale={locale}
         copy={copy}
@@ -800,8 +714,8 @@ export function MobileNavigator({
             [view.agentId]: query,
           }))
         }
-        onBack={() => onStateChange({ type: "BACK_TO_AGENTS" })}
-        onDismiss={() => onStateChange({ type: "DISMISS" })}
+        onBack={() => slideBackRef.current()}
+        agentMenu={agentMenu?.(browsedAgent!)}
         onOpenSession={(sessionId) => {
           onStateChange({ type: "DISMISS" })
           if (sessionId !== activeThreadId) {
@@ -828,7 +742,11 @@ export function MobileNavigator({
       />
     )
 
-  const page = renderPage(state)
+  const onHome = state.view === "agents"
+  const under =
+    backSwiping && backEvent
+      ? mobileNavigatorReducer(state, { type: backEvent })
+      : shown.under
 
   return (
     <div
@@ -837,31 +755,58 @@ export function MobileNavigator({
       dir={direction}
       data-mobile-navigator
     >
-      {backEvent ? (
+      <div
+        className={styles.pageStack}
+        data-back-swiping={backSwiping ? "" : undefined}
+        data-sliding-in={shown.under ? "" : undefined}
+      >
+        {/* The first screen stays under every page, so going back to it
+            rebuilds nothing and finds it scrolled where it was. */}
         <div
-          className={styles.pageStack}
-          data-back-swiping={backSwiping ? "" : undefined}
+          ref={homeRef}
+          className={onHome ? styles.page : styles.underPage}
+          inert={!onHome}
+          aria-hidden={!onHome || undefined}
+          data-covered={
+            !onHome && !backSwiping && !shown.under ? "" : undefined
+          }
         >
-          {/* While a back swipe drags the page off, the page it goes back
-              to shows beneath; it is only a picture until the swipe ends. */}
-          {backSwiping ? (
-            <div
-              ref={underPageRef}
-              className={styles.underPage}
-              inert
-              aria-hidden="true"
-            >
-              {renderPage(mobileNavigatorReducer(state, { type: backEvent }))}
-            </div>
-          ) : null}
-          <div key={state.view} ref={pageRef} className={styles.page}>
-            {page}
-          </div>
+          {renderPage({ view: "agents" })}
         </div>
-      ) : (
-        page
-      )}
+        {/* A deeper page's own way back shows beneath it while it moves; it
+            is only a picture until the move ends. */}
+        {under && under.view !== "agents" ? (
+          <div
+            ref={underPageRef}
+            className={styles.underPage}
+            inert
+            aria-hidden="true"
+          >
+            {renderPage(under)}
+          </div>
+        ) : null}
+        {onHome ? null : (
+          <div key={state.view} ref={pageRef} className={styles.page}>
+            {renderPage(state)}
+          </div>
+        )}
+      </div>
+      {notice}
     </div>
+  )
+}
+
+/** Back, for a page over the first screen: as it leaves, that one's Settings. */
+function BackGlyph() {
+  return (
+    <>
+      <ChevronLeft data-glyph="leaving" aria-hidden="true" />
+      <Settings
+        className={styles.nextGlyph}
+        data-glyph="arriving"
+        aria-hidden="true"
+      />
+    </>
   )
 }
 
@@ -874,16 +819,16 @@ type SessionsViewProps = {
   openSessions: readonly WorkspaceSession[]
   historySessions: readonly WorkspaceSession[]
   archivedSessions: readonly WorkspaceSession[]
-  otherAgentsUnread: boolean
+  otherAgents?: AttentionLevel
   query: string
   locale: "en" | "he"
   copy: MobileNavigatorCopy
   availability?: SessionActionCapabilities | null
   sessionMenu?: SessionRowMenuHandlers
-  renderAgentIcon?: (agent: WorkspaceAgent) => ReactNode
+  agentMenu?: AgentRowMenuHandlers
+  renderAgentIcon: (agent: WorkspaceAgent, size: number) => ReactNode
   onQueryChange: (query: string) => void
   onBack: () => void
-  onDismiss: () => void
   onOpenSession: (sessionId: string) => void
   onCreateSession: () => void
   onRemoveOpenSession?: (sessionId: string) => void
@@ -901,7 +846,7 @@ function SessionsView({
   openSessions,
   historySessions,
   archivedSessions,
-  otherAgentsUnread,
+  otherAgents,
   query,
   locale,
   copy,
@@ -910,7 +855,7 @@ function SessionsView({
   renderAgentIcon,
   onQueryChange,
   onBack,
-  onDismiss,
+  agentMenu,
   onOpenSession,
   onCreateSession,
   onRemoveOpenSession,
@@ -924,34 +869,35 @@ function SessionsView({
         <Button
           variant="ghost"
           className={styles.backButton}
+          data-hold=""
           type="button"
           aria-label={[
             copy.backToAgents,
-            otherAgentsUnread ? copy.unread : null,
-          ]
-            .filter(Boolean)
-            .join(", ")}
+            ...(otherAgents?.count
+              ? attentionLabels(otherAgents, copy.agentRow)
+              : []),
+          ].join(", ")}
           onClick={onBack}
         >
-          <ArrowLeft aria-hidden="true" />
-          {otherAgentsUnread ? <UnreadDot label={copy.unread} /> : null}
-          <span>{copy.agents}</span>
+          <BackGlyph />
+          <AttentionBadge
+            level={otherAgents}
+            runningLabel={copy.agentRow.running}
+          />
         </Button>
-        <Button
-          variant="ghost"
+        <AgentRowMenuButton
+          agentId={agent.id}
+          label={agent.name}
+          locale={locale}
+          copy={copy.agentMenu}
           className={styles.iconButton}
-          type="button"
-          aria-label={copy.close}
-          onClick={onDismiss}
-        >
-          <X />
-        </Button>
+          hold
+          {...agentMenu}
+        />
       </header>
 
       <div className={styles.agentIdentity}>
-        <span className={styles.agentIcon}>
-          {renderAgentIcon?.(agent) ?? <Bot aria-hidden="true" size={20} />}
-        </span>
+        <span className={styles.portrait}>{renderAgentIcon(agent, 76)}</span>
         <span className={styles.rowText}>
           <h2 tabIndex={-1} data-mobile-navigator-heading>
             <bdi>{agent.name}</bdi>
@@ -996,6 +942,7 @@ function SessionsView({
         pagedAgentId={pagedAgentId}
         onActionError={onActionError}
         onSearch={onSearchSessions}
+        phone
       />
     </>
   )

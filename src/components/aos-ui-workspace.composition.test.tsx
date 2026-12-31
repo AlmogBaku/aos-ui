@@ -258,7 +258,7 @@ describe("AosUiApp fixture composition", () => {
     expect(
       await within(conversation).findByText("The requested summary is ready.")
     ).toBeVisible()
-    const todos = screen.getByRole("region", { name: "Session todos" })
+    const todos = screen.getByRole("region", { name: "Todos" })
     expect(within(todos).getAllByRole("listitem")).toHaveLength(2)
     expect(screen.queryByRole("button", { name: /^Secondary,/ })).toBeNull()
   })
@@ -355,7 +355,7 @@ describe("AosUiApp fixture composition", () => {
     ).toBeVisible()
     expect(screen.getByRole("textbox", { name: "Message input" })).toBeVisible()
     expect(screen.queryByText("Start your first session")).toBeNull()
-    expect(screen.queryByRole("region", { name: "Session todos" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Todos" })).toBeNull()
     expect(
       within(
         screen.getByRole("complementary", {
@@ -376,7 +376,7 @@ describe("AosUiApp fixture composition", () => {
         screen.getByRole("tab", { name: "Pricing analysis" })
       ).toHaveAttribute("aria-selected", "true")
     )
-    expect(screen.queryByRole("region", { name: "Session todos" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Todos" })).toBeNull()
   })
 
   // Full mount: `/new` is a composer command the workspace defines from the

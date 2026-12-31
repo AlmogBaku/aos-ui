@@ -225,6 +225,44 @@ describe("useFixtureRuntimeBundle", () => {
     ])
   })
 
+  it("gives a new chat's first message a Session of the Agent it is with", async () => {
+    let bundle: ReturnType<typeof useFixtureRuntimeBundle> | undefined
+    const Harness = () => {
+      const current = useFixtureRuntimeBundle({
+        sessionId: "thread-aster-market",
+        streamDelayMs: 0,
+      })
+      useLayoutEffect(() => {
+        bundle = current
+      })
+      return (
+        <AssistantRuntimeProvider runtime={current.assistantRuntime}>
+          {null}
+        </AssistantRuntimeProvider>
+      )
+    }
+    render(<Harness />)
+    const runtime = () => bundle!.assistantRuntime
+    const main = () => runtime().threads.mainItem.getState().remoteId
+    await waitFor(() => expect(main()).toBe("thread-aster-market"))
+
+    await act(async () => {
+      await bundle!.createSessionDraft("agent-nori")
+      await runtime().threads.switchToNewThread()
+    })
+    act(() => runtime().thread.append("Hello there"))
+
+    await waitFor(() =>
+      expect(
+        runtime()
+          .thread.getState()
+          .messages.map(({ role }) => role)
+      ).toEqual(["user", "assistant"])
+    )
+    const [session] = await bundle!.workspace.getSessionMetadata([main()!])
+    expect(session?.agentId).toBe("agent-nori")
+  })
+
   it("keeps one workspace instance across renders", () => {
     const { result, rerender } = renderHook(
       ({ sessionId }) =>

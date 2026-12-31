@@ -45,6 +45,23 @@ export function attentionLevel(
   return { count: counted.length, waiting, failed, top }
 }
 
+const PRIORITY: readonly AttentionTop[] = ["waiting", "failed", "unread"]
+
+/** Several Agents as one count. A run needs nobody, so it is left out. */
+export function combineAttention(
+  levels: readonly AttentionLevel[]
+): AttentionLevel {
+  const sum = (of: "count" | "waiting" | "failed") =>
+    levels.reduce((total, level) => total + level[of], 0)
+  return {
+    count: sum("count"),
+    waiting: sum("waiting"),
+    failed: sum("failed"),
+    top:
+      PRIORITY.find((top) => levels.some((each) => each.top === top)) ?? null,
+  }
+}
+
 type SetAgent = Pick<AgentSummary, "id" | "role" | "visibility" | "muted">
 
 function sessionsOf<Session extends Pick<SessionMetadata, "agentId">>(

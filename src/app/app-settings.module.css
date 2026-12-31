@@ -1,0 +1,168 @@
+/* Settings as the iPhone draws its own: groups of rows on a grey page, with
+   no outline around them. The rows bring 0.75rem of their own inline padding;
+   the card adds the rest of the 16 points. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  padding-block: 1rem calc(2rem + env(safe-area-inset-bottom, 0px));
+}
+
+.heading,
+.footnote {
+  padding-inline: 1rem;
+  color: var(--muted-foreground);
+}
+
+.heading {
+  margin-block-end: 0.4375rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.footnote {
+  margin-block-start: 0.4375rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.card {
+  overflow: hidden;
+  padding-inline: 0.25rem;
+  border-radius: 1.375rem;
+  background: var(--card);
+  font-size: 1.0625rem;
+}
+
+.card > * {
+  min-block-size: 3.25rem;
+}
+
+.card select {
+  font-size: inherit;
+}
+
+.card input:not([type="checkbox"]) {
+  block-size: 2.75rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  font-size: 1.0625rem;
+}
+
+.card form p {
+  font-size: 0.8125rem;
+}
+
+.link {
+  display: flex;
+  inline-size: 100%;
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline: 0.75rem;
+  text-align: start;
+}
+
+.link:active {
+  opacity: 0.5;
+}
+
+.server {
+  min-block-size: 5rem;
+}
+
+.mark {
+  display: grid;
+  inline-size: 3.25rem;
+  block-size: 3.25rem;
+  flex: none;
+  place-items: center;
+  border-radius: 0.875rem;
+  background: var(--secondary);
+}
+
+.mark img {
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+}
+
+.words {
+  display: flex;
+  min-inline-size: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.name {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.detail {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name + .detail {
+  font-size: 0.9375rem;
+}
+
+.forward {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  flex: none;
+  color: var(--muted-foreground);
+  opacity: 0.6;
+}
+
+[dir="rtl"] .forward {
+  transform: scaleX(-1);
+}
+
+.faces {
+  display: flex;
+  flex: none;
+}
+
+.faces > * {
+  overflow: hidden;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--card);
+}
+
+.faces > * + * {
+  margin-inline-start: -0.4375rem;
+}
+
+.glyph {
+  display: grid;
+  inline-size: 1.875rem;
+  block-size: 1.875rem;
+  flex: none;
+  place-items: center;
+  border-radius: 0.5rem;
+  background: oklch(0.55 0.02 265);
+  color: white;
+}
+
+.glyph[data-tone="agents"] {
+  background: oklch(0.55 0.2 285);
+}
+
+.glyph[data-tone="alerts"] {
+  background: oklch(0.6 0.21 25);
+}
+
+.glyph[data-tone="language"] {
+  background: oklch(0.58 0.16 250);
+}
+
+.glyph svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
