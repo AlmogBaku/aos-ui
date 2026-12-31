@@ -42,7 +42,7 @@ tauri-plugin-fs = "=2.7.1"
 # (`capabilities/main.json`).
 tauri-plugin-notifications = { version = "=0.5.0-rc.17", default-features = false, features = ["push-notifications"] }
 # The taps the iPhone answers a touch with (`feel`, src/host/host.ts).
-tauri-plugin-haptics = "=2.3.2"
+tauri-plugin-haptics = "=2.4.2"
 # The websocket plugin has no Rust API to wrap, so the shell dials with the
 # library and TLS setup that plugin uses (tokio-tungstenite + rustls/ring +
 # webpki roots).
