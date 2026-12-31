@@ -159,7 +159,7 @@ Each Session navigation row shows at most one status dot at a time. A state that
 - **Green (unread):** the Session has content you have not yet seen. Clears when you view the Session in a focused window. Browsing the Activity drawer does not mark anything read.
 - **Blue (running):** a run is in progress and nothing else is pending. The dot breathes, and holds steady under reduced motion.
 
-The selected visible and focused Session is already considered read, so its completion does not generate a separate alert. Events from other Sessions add unread markers and an in-app notice.
+The selected visible and focused Session is already considered read, so its completion does not generate a separate alert. Events from other Sessions add unread markers and an in-app notice that names the Agent and its state.
 
 ### Notification preferences and the one-time ask
 

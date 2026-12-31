@@ -10,6 +10,7 @@ import { startTransition, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Locale } from "@/lib/i18n/config"
 import { cn } from "@/lib/utils"
+import { isSessionUnread } from "@/lib/workspace-view-model"
 import type {
   SessionActionCapabilities,
   SessionPlatform,
@@ -229,7 +230,12 @@ function SessionRow({
             className={styles.pinGlyph}
           />
         ) : null}
-        <bdi className={cn(styles.rowTitle, "text-sm")}>{title}</bdi>
+        <bdi
+          className={cn(styles.rowTitle, "text-sm")}
+          data-new={isSessionUnread(session) ? "" : undefined}
+        >
+          {title}
+        </bdi>
       </span>
       {Number.isFinite(parsedDate.getTime()) ? (
         <time className="text-xs" dateTime={session.updatedAt}>

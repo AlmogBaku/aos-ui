@@ -294,17 +294,25 @@ describe("Activity coordinator", () => {
   it("coalesces unread foreground arrivals without moving focus or exposing content", async () => {
     const provider = source()
     const { result } = renderHook(useActivityCoordinator, {
-      initialProps: options(provider.workspace),
+      initialProps: {
+        ...options(provider.workspace),
+        sessions: [...sessions, { ...sessions[1]!, sessionId: "three" }],
+      },
     })
     const focused = document.activeElement
     act(() => {
       provider.emit("first")
       provider.emit("second", "two")
       provider.emit("second", "two")
+      provider.emit("third", "three")
     })
-    await waitFor(() => expect(result.current.items).toHaveLength(2))
+    await waitFor(() => expect(result.current.items).toHaveLength(3))
     expect(result.current.items.every((item) => !item.read)).toBe(true)
-    expect(result.current.notice).toEqual({ count: 1, urgent: true })
+    expect(result.current.notice).toEqual({
+      category: "input",
+      agentName: "Mica",
+      more: 1,
+    })
     expect(document.activeElement).toBe(focused)
     render(
       <ActivityNotice
@@ -315,6 +323,9 @@ describe("Activity coordinator", () => {
       />
     )
     expect(screen.getAllByRole("alert")).toHaveLength(1)
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Mica · Needs your input +1 more"
+    )
     expect(screen.getByRole("alert")).not.toHaveTextContent("Second")
   })
   it.each(["hidden", "blurred"])(
@@ -480,25 +491,34 @@ describe("Activity coordinator", () => {
       available: false,
     })
   })
-  it("rings once per burst of Sessions newly waiting elsewhere, never for the one on screen", async () => {
+  it("rings and sounds once per burst of Sessions newly waiting elsewhere, never for the one on screen", async () => {
     const clock = useFakeClock()
     const provider = source()
+    const sound = { play: vi.fn(), stop: vi.fn() }
     const waiting = sessions.map((session) => ({
       ...session,
       status: "waiting-for-input" as const,
     }))
     const { result } = renderHook(useActivityCoordinator, {
-      initialProps: { ...options(provider.workspace), sessions: waiting },
+      initialProps: {
+        ...options(provider.workspace),
+        sessions: waiting,
+        browser: { sound },
+      },
     })
     await act(async () => provider.emit("on-screen", "one"))
     expect(result.current.ring).toBe(0)
+    expect(sound.play).toHaveBeenCalledTimes(0)
     await act(async () => provider.emit("first", "two"))
     expect(result.current.ring).toBe(1)
+    expect(sound.play).toHaveBeenCalledTimes(1)
     await act(async () => provider.emit("burst", "two"))
     expect(result.current.ring).toBe(1)
+    expect(sound.play).toHaveBeenCalledTimes(1)
     await clock.advance(3000)
     await act(async () => provider.emit("later", "two"))
     expect(result.current.ring).toBe(2)
+    expect(sound.play).toHaveBeenCalledTimes(2)
   })
   it("validates and opens the owning Agent and Session then acknowledges it", async () => {
     const provider = source()
@@ -565,7 +585,7 @@ describe("Activity presentation", () => {
   it("uses a polite region for routine activity", () => {
     render(
       <ActivityNotice
-        notice={{ count: 1, urgent: false }}
+        notice={{ category: "completion", agentName: "Mica", more: 0 }}
         dictionary={en}
         onOpen={() => {}}
         onDismiss={() => {}}

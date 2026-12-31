@@ -39,8 +39,6 @@ export const he = {
     agentIsReady: "הסוכן {name} מוכן לעבודה",
     needsInput: "נדרשת תשובה שלכם",
     turnFinished: "התור הסתיים",
-    routineNotice: "פעילות חדשה זמינה לעיון",
-    urgentNotice: "פעילות חדשה דורשת תשומת לב",
     dismiss: "סגירת ההודעה",
     settings: "הגדרות התראות",
     backToActivity: "חזרה לפעילות",
@@ -635,8 +633,9 @@ export const he = {
         code: "קוד QR לצימוד ה-iPhone",
         cancel: "ביטול",
         remove: "הסרה",
-        failed:
-          "AOS לא הצליח ליצור קוד. אם סוכן משתמש ב-Mac הזה, יש לעצור אותו ולנסות שוב.",
+        failed: "AOS לא הצליח ליצור קוד. אפשר לנסות שוב.",
+        inUse:
+          "סוכן יכול להשתמש ב-Mac הזה עכשיו. יש לעצור אותו, ואז לצמד את ה-iPhone.",
       },
       control: "שליטה באפליקציות שלך",
       controlHint: "כדי שסוכן יוכל ללחוץ ולהקליד בהן.",

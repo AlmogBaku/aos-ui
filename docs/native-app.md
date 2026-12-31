@@ -35,6 +35,7 @@ bun run app:mac:dev        # run from source
 
 The last two are named `AOS Dev` and carry a DEV mark on their icon
 (`src-tauri/tauri.dev.json`), so they are not mistaken for the installed app.
+They never update themselves, since a release would replace them with it.
 A test build with a bundle id of its own adds a second `--config`.
 
 Without a signing identity, only the app's binary carries the linker's

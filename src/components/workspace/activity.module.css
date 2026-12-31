@@ -233,8 +233,11 @@
   font-size: 0.875rem;
   animation: notice-arrive 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-.noticeCount {
-  font-variant-numeric: tabular-nums;
+.noticeName {
+  font-weight: 600;
+}
+.noticeMore {
+  color: var(--muted-foreground);
 }
 @keyframes notice-arrive {
   from {

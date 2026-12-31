@@ -43,6 +43,7 @@ import { SystemNotice } from "@/components/ui/system-notice"
 import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 import { cn } from "@/lib/utils"
+import { isSessionUnread } from "@/lib/workspace-view-model"
 import type {
   SessionActionCapabilities,
   SessionPlatform,
@@ -603,7 +604,12 @@ function AgentsPanel({
                   />
                 </span>
                 <span className={styles.agentText}>
-                  <span className={cn(styles.agentName, "text-sm leading-5")}>
+                  <span
+                    className={cn(styles.agentName, "text-sm leading-5")}
+                    data-new={
+                      agent.attention?.count && !agent.muted ? "" : undefined
+                    }
+                  >
                     <bdi>{agent.name}</bdi>
                     {agent.muted ? (
                       <BellOff
@@ -857,6 +863,7 @@ function SessionTabs({
                     <SessionThreadListTrigger
                       className={styles.tab}
                       data-active={isActive ? "true" : undefined}
+                      data-new={isSessionUnread(session) ? "" : undefined}
                       data-closable={session.canClose ? "true" : undefined}
                       ref={(element) => {
                         if (element)

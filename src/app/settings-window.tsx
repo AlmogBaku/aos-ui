@@ -233,7 +233,9 @@ export function SettingsWindow({
                 tabIndex={selected ? 0 : -1}
                 onClick={() => select(name)}
                 onKeyDown={onTabKey}
-                className="flex min-w-16 cursor-default flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 text-[0.6875rem] text-muted-foreground outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/30 aria-selected:bg-foreground/8 aria-selected:text-primary"
+                // A whole-pixel line: half a pixel here puts every row below on
+                // half pixels, and WebKit then nudges them as anything animates.
+                className="flex min-w-16 cursor-default flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 text-[0.6875rem] leading-4 text-muted-foreground outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/30 aria-selected:bg-foreground/8 aria-selected:text-primary"
               >
                 <Icon aria-hidden="true" className="size-5" />
                 {labels[name]}

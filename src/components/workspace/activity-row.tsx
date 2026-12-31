@@ -1,6 +1,6 @@
 import { ContextMenu } from "@base-ui/react/context-menu"
 import { Check, ChevronRight } from "lucide-react"
-import { useEffect, useEffectEvent, useRef } from "react"
+import { useEffect, useEffectEvent, useRef, type CSSProperties } from "react"
 
 import { Button } from "@/components/ui/button"
 import { MenuPopup, useMenuPopupMount } from "@/components/ui/menu-popup"
@@ -87,6 +87,8 @@ export function ActivityRow({
     if (holder.current) onMarkRead(holder.current)
   })
   const direction = getLocaleDirection(locale)
+  /** Whether a line of its own names the Session. */
+  const named = Boolean(title) || row.state === "failed"
   const time = (
     <time dateTime={row.time}>
       {listTime(row.time, now, locale)}
@@ -142,6 +144,8 @@ export function ActivityRow({
       className={styles.row}
       data-follows={follows || undefined}
       data-waiting={!readable || undefined}
+      data-named={named || undefined}
+      style={{ "--row-icon": `${iconSize}px` } as CSSProperties}
     >
       {readable ? (
         <span className={styles.swipeAction} aria-hidden="true">
@@ -163,29 +167,24 @@ export function ActivityRow({
         </span>
         <span className={styles.rowText}>
           {follows ? null : (
-            <span className={styles.rowLead}>
-              <span className={styles.rowName}>
-                {before}
-                <bdi>{row.agent.name}</bdi>
-                {after}
-              </span>
-              {time}
+            <span className={styles.rowName}>
+              {before}
+              <bdi>{row.agent.name}</bdi>
+              {after}
             </span>
           )}
-          {title || row.state === "failed" ? (
-            <span className={styles.rowLead}>
-              <span className={styles.rowTitle}>
-                {row.state === "failed" ? (
-                  <span className={styles.rowFailed}>
-                    {dictionary.status.failed}
-                  </span>
-                ) : null}
-                {row.state === "failed" && title ? " · " : null}
-                <bdi>{title}</bdi>
-              </span>
-              {follows ? time : null}
+          {named ? (
+            <span className={styles.rowTitle}>
+              {row.state === "failed" ? (
+                <span className={styles.rowFailed}>
+                  {dictionary.status.failed}
+                </span>
+              ) : null}
+              {row.state === "failed" && title ? " · " : null}
+              <bdi>{title}</bdi>
             </span>
           ) : null}
+          {time}
           {row.request ? (
             <span className={styles.rowRequest}>
               <bdi>{row.request.text}</bdi>

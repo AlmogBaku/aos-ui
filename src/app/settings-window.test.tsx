@@ -463,6 +463,29 @@ it("says when agents cannot reach this Mac", async () => {
   expect(screen.queryByText(words.agents.add)).toBeNull()
 })
 
+it("pairs no iPhone while an agent may use this Mac, and says why", async () => {
+  settingsWindow({
+    initialTab: "computer",
+    shell: fakeShell({
+      macAccess: {
+        enabled: true,
+        agents: [
+          {
+            id: "agent-aster",
+            name: "Aster",
+            state: "using",
+            machine: "anakin",
+            usedAt: null,
+          },
+        ],
+      },
+    }),
+  })
+  const words = en.nativeApp.macAccess.phones
+  expect(await screen.findByText(words.inUse)).toBeVisible()
+  expect(screen.getByRole("button", { name: words.start })).toBeDisabled()
+})
+
 it("pairs an iPhone with a code that goes once it was used, and removes it", async () => {
   const user = userEvent.setup()
   const { shell } = settingsWindow({

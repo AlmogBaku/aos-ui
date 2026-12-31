@@ -196,8 +196,12 @@ fn preferences_file<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
 }
 
 /// Looks for a newer release and records it; with automatic updates on, starts
-/// installing it.
+/// installing it. A test build finds nothing: the release would replace it,
+/// with the installed app's name, icon and bundle id.
 async fn check<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
     let found = app
         .updater()
         .map_err(|e| e.to_string())?
