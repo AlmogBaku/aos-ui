@@ -260,9 +260,14 @@
   display: flex;
   align-items: center;
   overflow: hidden;
-  font-weight: 550;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Heavier still when something is new or waits for the person. */
+.agentName[data-new] {
+  font-weight: 800;
 }
 
 .agentName bdi {
@@ -474,9 +479,12 @@
   text-align: start;
 }
 
-.tab[aria-selected="true"] {
+.tab:is([aria-selected="true"], [data-new]) {
   color: var(--foreground);
-  font-weight: 550;
+}
+
+.tab[data-new] {
+  font-weight: 600;
 }
 
 .tabLabel {

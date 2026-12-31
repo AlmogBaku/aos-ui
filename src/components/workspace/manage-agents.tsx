@@ -23,8 +23,11 @@ import {
   useSensors,
   type Announcements,
   type DragEndEvent,
-  type Modifier,
 } from "@dnd-kit/core"
+import {
+  restrictToFirstScrollableAncestor,
+  restrictToVerticalAxis,
+} from "@dnd-kit/modifiers"
 import {
   SortableContext,
   useSortable,
@@ -718,7 +721,7 @@ export function ManageAgentsList({
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
-          modifiers={[alongList]}
+          modifiers={alongList}
           accessibility={{
             announcements,
             screenReaderInstructions: { draggable: copy.reorderInstructions },
@@ -1032,8 +1035,9 @@ type TextField = "name" | "description"
 const NAME_LIMIT = 256
 const DESCRIPTION_LIMIT = 4096
 
-// Rows only travel up and down the list.
-const alongList: Modifier = ({ transform }) => ({ ...transform, x: 0 })
+// Rows only travel up and down, and never past the list: a row beyond its end
+// would make the list longer, which then scrolls after the row without end.
+const alongList = [restrictToVerticalAxis, restrictToFirstScrollableAncestor]
 
 /**
  * One Agent's row, with a drag handle where the list can be reordered: a
@@ -1091,14 +1095,8 @@ function SortableAgentRow({
   const raised = isDragging || lifted
   return (
     <li
-      ref={setNodeRef}
       data-heads-group={groupLabel === undefined ? undefined : ""}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn(
-        "bg-inherit motion-reduce:transition-none!",
-        raised &&
-          "relative z-20 -mx-2 rounded-lg bg-background px-2 shadow-lg ring-2 shadow-foreground/10 ring-primary/60"
-      )}
+      className="bg-inherit"
     >
       {groupLabel !== undefined ? (
         <p
@@ -1112,13 +1110,19 @@ function SortableAgentRow({
           {groupLabel}
         </p>
       ) : null}
+      {/* What moves is the Agent alone; the heading above it stays. */}
       <div
-        className={
+        ref={setNodeRef}
+        style={{ transform: CSS.Translate.toString(transform), transition }}
+        className={cn(
+          "bg-inherit motion-reduce:transition-none!",
           phone
             ? // The line starts under the text, as in the phone's other lists.
               "relative flex items-center after:absolute after:start-12.5 after:-end-4 after:bottom-0 after:border-b-[0.5px] after:border-border in-[li:has(+[data-heads-group])]:after:hidden in-[li:last-child]:after:hidden"
-            : "flex items-start gap-3 py-2 @xs:items-center"
-        }
+            : "flex items-start gap-3 py-2 @xs:items-center",
+          raised &&
+            "relative z-20 -mx-2 rounded-lg bg-background px-2 shadow-lg ring-2 shadow-foreground/10 ring-primary/60"
+        )}
       >
         {handleLabel !== undefined ? (
           <button

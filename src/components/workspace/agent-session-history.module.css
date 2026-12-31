@@ -64,7 +64,7 @@
 .section h3 {
   margin: 0;
   color: var(--muted-foreground);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .list {
@@ -154,6 +154,11 @@
   flex: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Only what is new or waits for the person is bold, so it stands out. */
+.rowTitle[data-new] {
+  font-weight: 600;
 }
 
 /* A bdi resolves its own direction, so a Latin title would hug the left edge

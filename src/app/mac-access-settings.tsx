@@ -139,6 +139,7 @@ export function MacAccessSettings({
                 phones={status.phones}
                 access={access}
                 busy={busy}
+                inUse={status.agents.some(({ state }) => state === "using")}
                 onPaired={refresh}
                 remove={unpair}
                 dictionary={dictionary}

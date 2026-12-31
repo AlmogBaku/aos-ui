@@ -6,6 +6,7 @@ import type {
   BrowserPreferences,
   BrowserPermission,
 } from "@/lib/notifications/policy"
+import { phrases } from "@/lib/notifications/format"
 import type {
   ActivityNoticeState,
   ActivityView,
@@ -491,9 +492,13 @@ export function ActivityNotice({
   onDismiss: () => void
 }) {
   if (!notice) return null
+  const { category, agentName, more } = notice
   return (
     <div className={styles.notice} data-activity-notice="true">
-      <p role={notice.urgent ? "alert" : "status"} aria-atomic="true">
+      <p
+        role={category === "completion" ? "status" : "alert"}
+        aria-atomic="true"
+      >
         <Button
           className="h-auto min-h-8 py-1 text-start font-normal whitespace-normal"
           variant="ghost"
@@ -501,10 +506,20 @@ export function ActivityNotice({
           onClick={onOpen}
         >
           <span>
-            {notice.urgent
-              ? dictionary.activity.urgentNotice
-              : dictionary.activity.routineNotice}{" "}
-            <span className={styles.noticeCount}>({notice.count})</span>
+            <bdi className={styles.noticeName}>
+              {agentName ?? dictionary.productName}
+            </bdi>
+            {" · "}
+            {dictionary.activity[phrases[category]]}
+            {more > 0 ? " " : null}
+            {more > 0 ? (
+              <span className={styles.noticeMore}>
+                {dictionary.activity.requestMore.replace(
+                  "{count}",
+                  String(more)
+                )}
+              </span>
+            ) : null}
           </span>
         </Button>
       </p>

@@ -54,7 +54,7 @@ function noticeActivity(dismissNotice = () => {}): ActivityView {
     ring: 0,
     inbox: { waiting: [], unread: [], muted: [] },
     readNow: () => new Date(),
-    notice: { count: 2, urgent: true },
+    notice: { category: "input", agentName: "Aster", more: 1 },
     error: false,
     supported: true,
     openActivity: async () => false,
@@ -1540,9 +1540,7 @@ describe("WorkspaceShell", () => {
     ).toBeTruthy()
     expect(screen.getByText("Assistant UI conversation")).toBeVisible()
     // A transient notice no longer competes with it for one slot.
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      en.activity.urgentNotice
-    )
+    expect(screen.getByRole("alert")).toHaveTextContent(en.activity.needsInput)
   })
 
   it("opens Activity from the notice, clears it, and returns focus to the bell", async () => {
@@ -1553,7 +1551,7 @@ describe("WorkspaceShell", () => {
 
     await user.click(
       within(screen.getByRole("alert")).getByRole("button", {
-        name: `${en.activity.urgentNotice} (2)`,
+        name: `Aster · ${en.activity.needsInput} +1 more`,
       })
     )
 

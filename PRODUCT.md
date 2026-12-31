@@ -56,7 +56,9 @@ row menu. Activity
 presents the resulting history alongside inline conversation state, coalesced
 in-app notices, and default-on live browser notifications. Completion in the
 exact visible, focused Session is already read and suppresses alerts. Other
-Sessions in a focused workspace produce unread markers and one coalesced notice.
+Sessions in a focused workspace produce unread markers and one coalesced notice,
+which names the newest Agent, its state, and how many more Sessions arrived with
+it; one that needs the operator leads a finished one.
 Hidden tabs and visible but unfocused windows/apps deliver eligible OS
 notifications; when the gateway is configured for Web Push, notifications reach
 the operator's devices even with no AOS tab open.
@@ -76,7 +78,7 @@ once, from a click on an inline card that appears after the operator's first
 message; "Not now" opts out durably and settings can re-enable. Three
 categories: input requests, failures, completions. A short in-tab audio cue
 plays for input requests and failures (not completions) only in the focused tab
-for events in another Session. OS notifications use the OS default sound and
+for events in another Session, at most once within 3 s. OS notifications use the OS default sound and
 follow OS Do Not Disturb; the in-tab cue is page audio and does not. Bursts
 coalesce per category (3 s / 5 s / 20 s windows), but each window delivers one
 push per Session; a push older than one already sent for that Session is

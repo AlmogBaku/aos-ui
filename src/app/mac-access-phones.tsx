@@ -17,6 +17,7 @@ export function MacPhones({
   phones,
   access,
   busy,
+  inUse,
   onPaired,
   remove,
   dictionary,
@@ -25,6 +26,8 @@ export function MacPhones({
   phones: ShellMacPhone[]
   access: AppMacAccess
   busy: boolean
+  /** An agent may use this Mac now, and could read a code off the screen. */
+  inUse: boolean
   /** Reads the list again. */
   onPaired: () => Promise<void>
   remove: (id: string) => Promise<boolean>
@@ -36,7 +39,9 @@ export function MacPhones({
   const [failed, setFailed] = useState(false)
   const id = useId()
   const link =
-    pairing && phones.length <= pairing.before ? pairing.link : undefined
+    pairing && !inUse && phones.length <= pairing.before
+      ? pairing.link
+      : undefined
 
   useEffect(() => {
     if (!link) return
@@ -50,6 +55,8 @@ export function MacPhones({
       setPairing({ link: await access.pair(), before: phones.length })
     } catch {
       setFailed(true)
+      // An agent may have been allowed since; the row then says so.
+      await onPaired()
     }
   }
 
@@ -81,7 +88,7 @@ export function MacPhones({
             role="status"
             className="text-[0.6875rem] text-pretty text-muted-foreground"
           >
-            {link ? copy.scan : copy.hint}
+            {inUse ? copy.inUse : link ? copy.scan : copy.hint}
           </p>
         </div>
         {link ? (
@@ -96,6 +103,7 @@ export function MacPhones({
           <Button
             size="sm"
             variant="outline"
+            disabled={inUse}
             aria-describedby={id}
             onClick={() => void pair()}
           >
@@ -104,7 +112,7 @@ export function MacPhones({
         )}
       </div>
       {link ? <QrCode text={link} label={copy.code} /> : null}
-      {failed ? (
+      {failed && !inUse ? (
         <p role="alert" className="px-3 py-2 text-destructive">
           {copy.failed}
         </p>

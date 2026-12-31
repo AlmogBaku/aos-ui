@@ -168,10 +168,13 @@ do not become a second decorative typographic layer.
 Do not use uppercase label noise, artificial display type, or undersized text
 to make the workspace feel denser.
 
-**Bold means new.** In the phone's lists a title is regular weight, and only a
-Session that is unread or waits for the person is 600. A list where every title
-is bold points at nothing. Phone titles keep the system font's own letter
-spacing.
+**Bold means new.** In every list of Sessions, and in the tab strip, a title is
+regular weight, and only one that is unread or waits for the person is 600. A
+list where every title is bold points at nothing. The selected tab has its line.
+The desktop's Agent list goes one step up, since a name also heads its
+description: 600, and 800 when the Agent has something new. A muted Agent stays
+at 600. Activity holds only what is new, so there the weight names the Agent.
+Phone titles keep the system font's own letter spacing.
 
 **The macOS settings window** uses the Mac's own sizes instead of this scale,
 in the system font: 13px (`0.8125rem`) text and 11px (`0.6875rem`) hints and tab

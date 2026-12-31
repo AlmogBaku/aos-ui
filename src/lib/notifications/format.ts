@@ -20,7 +20,8 @@ export type NotificationContent = {
 
 const dictionaries = { en, he } satisfies Record<PushLocale, Dictionary>
 
-const phrases = {
+/** The state each category reads as, here and in the in-app notice. */
+export const phrases = {
   input: "needsInput",
   failure: "turnFailed",
   completion: "turnFinished",

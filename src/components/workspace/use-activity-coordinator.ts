@@ -39,6 +39,7 @@ import {
   createActivitySoundPort,
   type ActivitySoundPort,
 } from "@/lib/notifications/sound"
+import type { PushCategory } from "@harness-gw/sdk/protocol"
 import type {
   PushOpenTarget,
   PushSubscriptionManager,
@@ -65,9 +66,50 @@ export type ActivityItem = ActivityRecord & {
   sessionTitle?: string
   available: boolean
 }
-export type ActivityNoticeState = { count: number; urgent: boolean }
-/** The bell rings at most once in this long, however many Sessions start waiting. */
-const BELL_RING_INTERVAL_MS = 3000
+/** What newly arrived elsewhere: the Agent to name, and how many more. */
+export type ActivityNoticeState = {
+  category: PushCategory
+  agentName?: string | undefined
+  more: number
+}
+/** The bell and the sound each go once in this long, however many Sessions call. */
+const BURST_MS = 3000
+/** Runs at most once per burst. */
+function oncePerBurst(run: () => void) {
+  let ranAt = -Infinity
+  return () => {
+    const at = performance.now()
+    if (at - ranAt < BURST_MS) return
+    ranAt = at
+    run()
+  }
+}
+/**
+ * The newest arrival leads, and one that needs the operator leads a finished
+ * run. The rest are counted by Session, and only those of the same weight.
+ */
+function noticeOf(
+  arrivals: readonly ActivityRecord[],
+  agents: readonly ActivityAgent[]
+): ActivityNoticeState | null {
+  const bySession = new Map(
+    arrivals.map((record) => [
+      record.sessionId,
+      { ...record, category: categoryOf(record.type) ?? "completion" },
+    ])
+  )
+  const latest = [...bySession.values()]
+  const urgent = latest.filter(({ category }) => category !== "completion")
+  const shown = urgent.length ? urgent : latest
+  const lead = shown.at(-1)
+  return lead
+    ? {
+        category: lead.category,
+        agentName: agents.find(({ id }) => id === lead.agentId)?.name,
+        more: shown.length - 1,
+      }
+    : null
+}
 export type ActivityView = {
   items: ActivityItem[]
   /**
@@ -193,7 +235,8 @@ export function useActivityCoordinator(
   const [records, setRecords] = useDataState<ActivityRecord[]>([])
   /** Agents the creator made since this tab loaded, until the operator acts. */
   const [ready, setReady] = useState<readonly ReadyAgent[]>([])
-  const [notice, setNotice] = useState<{ urgent: boolean } | null>(null)
+  /** The arrivals the notice tells of, oldest first. */
+  const [notice, setNotice] = useState<readonly string[] | null>(null)
   const [ring, setRing] = useState(0)
   const reported = useRef<
     { sessionId: string | null; foreground: boolean; idle: boolean } | undefined
@@ -406,14 +449,8 @@ export function useActivityCoordinator(
         current.current.agents.some(
           ({ id, role }) => id === owner && role === "creator"
         ))
-    let rangAt = -Infinity
-    /** A burst of new waits rings the bell once. */
-    function ringBell() {
-      const at = performance.now()
-      if (at - rangAt < BELL_RING_INTERVAL_MS) return
-      rangAt = at
-      setRing((count) => count + 1)
-    }
+    const ringBell = oncePerBurst(() => setRing((count) => count + 1))
+    const chime = oncePerBurst(() => sound?.play())
     function ingest(input: unknown) {
       const parsed = activityEventSchema.safeParse(input)
       if (!parsed.success) return
@@ -454,14 +491,10 @@ export function useActivityCoordinator(
               getActivityPolicy(arrival, state, preferences, "unsupported")
                 .inAppNotice
             ) {
-              setNotice((previous) => ({
-                urgent:
-                  categoryOf(arrival.type) !== "completion" ||
-                  !!previous?.urgent,
-              }))
+              setNotice((previous) => [...(previous ?? []), arrival.id])
               if (arrival.type === "attention-requested") ringBell()
             }
-            if (shouldChime(arrival, state, preferences)) sound?.play()
+            if (shouldChime(arrival, state, preferences)) chime()
           }
         })
         .catch(() => {
@@ -723,7 +756,16 @@ export function useActivityCoordinator(
       quietSessionIds: options.quietSessionIds,
     }),
     readNow: options.readNow,
-    notice: notice ? { count: attention.count, urgent: notice.urgent } : null,
+    // One answered or read meanwhile has nothing left to tell.
+    notice: noticeOf(
+      (notice ?? []).flatMap(
+        (id) =>
+          records.find(
+            (record) => record.id === id && !record.read && !record.resolved
+          ) ?? []
+      ),
+      options.agents
+    ),
     error,
     supported: !!workspace.subscribeActivity,
     openActivity: actions.openActivity,

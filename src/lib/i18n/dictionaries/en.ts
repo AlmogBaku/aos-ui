@@ -39,8 +39,6 @@ export const en = {
     agentIsReady: "{name} is ready",
     needsInput: "Needs your input",
     turnFinished: "Finished",
-    routineNotice: "New activity is ready to review",
-    urgentNotice: "New activity needs your attention",
     dismiss: "Dismiss notice",
     settings: "Notification settings",
     backToActivity: "Back to Activity",
@@ -649,8 +647,9 @@ export const en = {
         code: "QR code that pairs your iPhone",
         cancel: "Cancel",
         remove: "Remove",
-        failed:
-          "AOS could not make a code. If an agent is using this Mac, stop it and try again.",
+        failed: "AOS could not make a code. Try again.",
+        inUse:
+          "An agent can use this Mac now. Stop it first, then pair your iPhone.",
       },
       control: "Control your apps",
       controlHint: "So an agent can click and type in them.",

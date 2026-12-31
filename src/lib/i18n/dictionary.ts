@@ -40,11 +40,9 @@ export type Dictionary = {
     turnFailed: string
     /** A row for an Agent the creator just made; `{name}` is substituted. */
     agentIsReady: string
-    /** An OS notification's lead, by category; failure reads `turnFailed`. */
+    /** A notification's or notice's state, by category; failure reads `turnFailed`. */
     needsInput: string
     turnFinished: string
-    routineNotice: string
-    urgentNotice: string
     dismiss: string
     settings: string
     backToActivity: string
@@ -615,6 +613,8 @@ export type Dictionary = {
         code: string
         cancel: string
         remove: string
+        /** Why Pair is off while an agent may use the Mac. */
+        inUse: string
         failed: string
       }
       control: string
