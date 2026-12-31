@@ -608,11 +608,25 @@ export const en = {
         "AOS on this iPhone will ask you when an agent wants to use that Mac. Pair only if you just scanned the code on your own Mac.",
       pair: "Pair",
       cancel: "Cancel",
+      pairing: "Pairing…",
+      paired: "Paired with {mac}",
       pairFailed:
-        "AOS could not pair. Check that this iPhone is on Tailscale, then make a new code on the Mac.",
+        "AOS could not reach {mac}. Check that it is awake and AOS is open on it, then try again.",
+      pairCodeEnded:
+        "This code no longer works. Make a new one on the Mac and scan it.",
+      pairInUse:
+        "An agent can use the Mac now. Stop it first, then scan a new code.",
       macs: "Macs",
       macsHint:
         "Agents can ask to use these Macs while AOS is open on this iPhone.",
+      noMac: "No Mac paired",
+      noMacHint:
+        "In AOS on your Mac, open Settings › Computer use and click Pair.",
+      macState: {
+        ready: "Paired",
+        away: "Paired. Not reachable now.",
+        removed: "Removed on the Mac. Pair it again to use it.",
+      },
       remove: "Remove",
     },
     macAccess: {
@@ -639,13 +653,16 @@ export const en = {
         failed: "AOS could not do this. Try again.",
       },
       phones: {
-        heading: "iPhone",
+        heading: "Devices that can approve",
+        since: "Can allow agents. Paired {date}",
         pair: "Approve from your iPhone",
         hint: "Pair your iPhone once. Then you can allow agents from it while this Mac is unlocked.",
         start: "Pair",
         scan: "Point your iPhone's Camera at this code to pair it with this Mac.",
         code: "QR code that pairs your iPhone",
         cancel: "Cancel",
+        paired: "{phone} is paired with this Mac",
+        done: "Done",
         remove: "Remove",
         failed: "AOS could not make a code. Try again.",
         inUse:

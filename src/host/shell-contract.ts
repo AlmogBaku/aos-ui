@@ -297,7 +297,12 @@ export type ShellMacAgent = {
 }
 
 /** An iPhone that may answer when an agent asks. */
-export type ShellMacPhone = { id: string; name: string }
+export type ShellMacPhone = {
+  id: string
+  name: string
+  /** When it was paired, in Unix seconds. */
+  paired: number
+}
 
 /** What one agent needs to connect. The code works once, for ten minutes. */
 export type ShellMacInvite = {
@@ -320,7 +325,15 @@ export type ShellMacAccess = {
 }
 
 /** iOS: a Mac this iPhone answers for (`src-tauri/src/approvals.rs`). */
-export type ShellPairedMac = { id: string; name: string }
+export type ShellPairedMac = {
+  id: string
+  name: string
+  /**
+   * How it took the last look for questions, null before the first:
+   * `removed` once it no longer knows this iPhone.
+   */
+  state: "ready" | "away" | "removed" | null
+}
 
 /** iOS: what an agent asks of a paired Mac. */
 export type ShellMacQuestion = {
@@ -401,7 +414,10 @@ export const SHELL_COMMANDS = {
   macAccessUnpair: "mac_access_unpair",
   /** `approvals_macs()`, iOS only, as are the next four. */
   approvalsMacs: "approvals_macs",
-  /** `approvals_pair({ link })`: the link of a Mac's QR code. */
+  /**
+   * `approvals_pair({ link })`: the link of a Mac's QR code. Fails with one
+   * of `PAIR_REFUSED` when the Mac says no, else because it was not reached.
+   */
   approvalsPair: "approvals_pair",
   /** `approvals_remove({ id })` */
   approvalsRemove: "approvals_remove",
@@ -523,6 +539,9 @@ export const NOTIFICATION_SETTINGS_URLS = {
  * The websocket plugin's `connect` is never granted to the page.
  */
 export const APP_LINK_SCHEME = "aos"
+
+/** Why a Mac refused to pair: its code ended, or an agent may use it now. */
+export const PAIR_REFUSED = { code: "code", inUse: "in-use" } as const
 
 /** How the link of a Mac's QR code starts, which `approvals_pair` takes. */
 export const PAIR_MAC_LINK = "aos://pair-mac/?"

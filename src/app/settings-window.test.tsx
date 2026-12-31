@@ -499,10 +499,27 @@ it("pairs an iPhone with a code that goes once it was used, and removes it", asy
     await screen.findByText("Dana's iPhone", {}, { timeout: 2500 })
   ).toBeVisible()
   expect(screen.queryByRole("img", { name: words.code })).toBeNull()
+  expect(
+    screen.getByText("Dana's iPhone is paired with this Mac")
+  ).toBeVisible()
   await user.click(screen.getByRole("button", { name: words.remove }))
   await waitFor(() => expect(screen.queryByText("Dana's iPhone")).toBeNull())
   expect(shell.calls.at(-1)).toEqual({
     command: SHELL_COMMANDS.macAccessUnpair,
     args: { id: "phone-1" },
   })
+})
+
+it("still removes an iPhone while agents may not ask for the Mac", async () => {
+  const user = userEvent.setup()
+  const phone = { id: "phone-1", name: "Dana's iPhone", paired: 1_798_000_000 }
+  const { shell } = settingsWindow({
+    initialTab: "computer",
+    shell: fakeShell({ macAccess: { enabled: false, phones: [phone] } }),
+  })
+  const words = en.nativeApp.macAccess.phones
+  await user.click(await screen.findByRole("button", { name: words.remove }))
+  await waitFor(() => expect(screen.queryByText("Dana's iPhone")).toBeNull())
+  expect(screen.queryByRole("button", { name: words.start })).toBeNull()
+  expect(shell.calls.at(-1)?.command).toBe(SHELL_COMMANDS.macAccessUnpair)
 })

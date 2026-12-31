@@ -12,19 +12,21 @@ import { Button } from "@/components/ui/button"
 import {
   currentHost,
   feel,
+  PAIR_REFUSED,
   type AppApprovals,
   type ShellMacQuestion,
   type ShellPairedMac,
 } from "@/host"
 import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
+import { cn } from "@/lib/utils"
 
 import type { SettingsGroup } from "./app-notification-settings"
 import styles from "./mac-approvals.module.css"
 
 /** How often the open app looks for a question on the paired Macs. */
 const LOOK_AGAIN = 3000
-/** How long "it can use the Mac" stays before it clears itself. */
+/** How long a good end, such as "it can use the Mac", stays before it clears itself. */
 const DONE_FOR = 1800
 
 /** The name the Mac's QR code gives it, to ask about before pairing. */
@@ -76,9 +78,10 @@ function Asking({
   const [link, setLink] = useState<string>()
   const [question, setQuestion] = useState<ShellMacQuestion>()
   const [answered, setAnswered] = useState<string>()
-  const [allowed, setAllowed] = useState<string>()
+  const [done, setDone] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [reason, setReason] = useState<unknown>()
 
   useEffect(
     () =>
@@ -90,10 +93,10 @@ function Asking({
   )
 
   useEffect(() => {
-    if (!allowed) return
-    const timer = window.setTimeout(() => setAllowed(undefined), doneFor)
+    if (!done) return
+    const timer = window.setTimeout(() => setDone(undefined), doneFor)
     return () => window.clearTimeout(timer)
-  }, [allowed, doneFor])
+  }, [done, doneFor])
 
   useEffect(() => {
     let active = true
@@ -118,10 +121,16 @@ function Asking({
     try {
       await action()
       done()
-    } catch {
+    } catch (error) {
+      setReason(error)
       setFailed(true)
     }
     setBusy(false)
+  }
+
+  const finish = (said: string) => {
+    feel("success")
+    setDone(said)
   }
 
   if (link)
@@ -130,7 +139,15 @@ function Asking({
         locale={locale}
         title={copy.pairTitle.replace("{mac}", macName(link))}
         body={copy.pairBody}
-        failed={failed ? copy.pairFailed : undefined}
+        failed={
+          !failed
+            ? undefined
+            : reason === PAIR_REFUSED.code
+              ? copy.pairCodeEnded
+              : reason === PAIR_REFUSED.inUse
+                ? copy.pairInUse
+                : copy.pairFailed.replace("{mac}", macName(link))
+        }
       >
         <Button
           variant="outline"
@@ -147,18 +164,21 @@ function Asking({
           onClick={() =>
             void attempt(
               () => approvals.pair(link),
-              () => setLink(undefined)
+              () => {
+                setLink(undefined)
+                finish(copy.paired.replace("{mac}", macName(link)))
+              }
             )
           }
         >
-          {copy.pair}
+          {busy ? copy.pairing : copy.pair}
         </Button>
       </Ask>
     )
 
-  if (allowed)
+  if (done)
     return (
-      <Ask locale={locale} title={allowed} done>
+      <Ask locale={locale} title={done} done>
         {null}
       </Ask>
     )
@@ -169,8 +189,7 @@ function Asking({
       () => {
         setAnswered(question.id)
         if (!yes) return
-        feel("success")
-        setAllowed(
+        finish(
           copy.allowed
             .replace("{agent}", question.agent)
             .replace("{mac}", question.mac)
@@ -235,7 +254,8 @@ function Ask({
   )
 }
 
-function DoneMark() {
+/** A check mark that draws itself. */
+export function DoneMark() {
   return (
     <svg
       viewBox="0 0 48 48"
@@ -249,7 +269,10 @@ function DoneMark() {
   )
 }
 
-/** Settings on an iPhone: the Macs it answers for, once there is one. */
+/**
+ * Settings on an iPhone: the Macs it answers for and whether each still knows
+ * it, or how to pair one.
+ */
 export function PairedMacs({
   approvals,
   dictionary,
@@ -260,21 +283,33 @@ export function PairedMacs({
   group: SettingsGroup
 }) {
   const copy = dictionary.nativeApp.approvals
-  const [macs, setMacs] = useState<ShellPairedMac[]>([])
+  const [macs, setMacs] = useState<ShellPairedMac[]>()
   const id = useId()
   useEffect(() => {
     let active = true
-    approvals.macs().then(
-      (macs) => {
-        if (active) setMacs(macs)
-      },
-      () => undefined
-    )
+    const read = () =>
+      void approvals.macs().then(
+        (macs) => {
+          if (active) setMacs(macs)
+        },
+        () => undefined
+      )
+    read()
+    const timer = window.setInterval(read, LOOK_AGAIN)
     return () => {
       active = false
+      window.clearInterval(timer)
     }
   }, [approvals])
-  if (macs.length === 0) return null
+  if (!macs) return null
+  if (macs.length === 0)
+    return (
+      <Group heading={copy.macs} footnote={copy.noMacHint}>
+        <p className="flex min-h-11 items-center px-3 text-muted-foreground">
+          {copy.noMac}
+        </p>
+      </Group>
+    )
   return (
     <Group heading={copy.macs} footnote={copy.macsHint}>
       {macs.map((mac) => (
@@ -282,9 +317,24 @@ export function PairedMacs({
           key={mac.id}
           className="flex min-h-11 items-center justify-between gap-4 px-3 py-1.5"
         >
-          <p id={`${id}-${mac.id}`} className="min-w-0 truncate">
-            <bdi>{mac.name}</bdi>
-          </p>
+          <div className="min-w-0">
+            <p id={`${id}-${mac.id}`} className="truncate">
+              <bdi>{mac.name}</bdi>
+            </p>
+            {mac.state ? (
+              <p
+                role="status"
+                className={cn(
+                  "text-sm text-pretty",
+                  mac.state === "removed"
+                    ? "text-destructive"
+                    : "text-muted-foreground"
+                )}
+              >
+                {copy.macState[mac.state]}
+              </p>
+            ) : null}
+          </div>
           <Button
             variant="outline"
             aria-describedby={`${id}-${mac.id}`}

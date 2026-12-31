@@ -76,6 +76,7 @@ export function fakeShell({
   automatic = true,
   macAccess = {},
   macQuestions = [],
+  macRefuses,
   macAllows = true,
   checks = [],
   signInSheet = true,
@@ -109,6 +110,8 @@ export function fakeShell({
   macAccess?: Partial<ShellMacAccess>
   /** iOS: what agents ask of the paired Macs. */
   macQuestions?: ShellMacQuestion[]
+  /** iOS: why pairing with a Mac fails. */
+  macRefuses?: string
   /** Whether the person allows what macOS asks, as soon as it asks. */
   macAllows?: boolean
   /** Releases later checks answer in turn, after `update`; the last repeats. */
@@ -296,7 +299,10 @@ export function fakeShell({
           // The iPhone scans it at once.
           mac = {
             ...mac,
-            phones: [...mac.phones, { id: "phone-1", name: "Dana's iPhone" }],
+            phones: [
+              ...mac.phones,
+              { id: "phone-1", name: "Dana's iPhone", paired: 1_798_000_000 },
+            ],
           }
           return "aos://pair-mac/?code=one-time-code" as T
         case SHELL_COMMANDS.macAccessUnpair:
@@ -313,7 +319,8 @@ export function fakeShell({
           macQuestions = macQuestions.filter(({ id }) => id !== named.question)
           return undefined as T
         case SHELL_COMMANDS.approvalsPair:
-          return [{ id: "mac-1", name: "Studio" }] as T
+          if (macRefuses) throw macRefuses
+          return [{ id: "mac-1", name: "Studio", state: "ready" }] as T
         case SHELL_COMMANDS.tailscaleStart:
         case SHELL_COMMANDS.tailscaleStatus:
         case SHELL_COMMANDS.tailscaleDeviceServers:

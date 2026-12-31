@@ -48,6 +48,8 @@ pub struct Phone {
 pub struct PhoneStatus {
     pub id: String,
     pub name: String,
+    /// Unix seconds.
+    pub paired: u64,
 }
 
 pub type Save = Box<dyn Fn(&[Phone]) -> Result<(), String> + Send + Sync>;
@@ -148,6 +150,7 @@ impl MacPhones {
         let status = |phone: &Phone| PhoneStatus {
             id: phone.id.clone(),
             name: phone.name.clone(),
+            paired: phone.paired,
         };
         self.inner().phones.iter().map(status).collect()
     }

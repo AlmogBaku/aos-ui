@@ -237,11 +237,15 @@ async fn the_iphone_app_pairs_reads_the_question_and_says_yes() {
     let here = Here(port);
 
     let code = mac.phones.invite().unwrap();
-    let link = format!("aos://pair-mac/?name=Mac&url=http://mac.tail1.ts.net:4180&code={code}");
-    let link = approvals::read_link(&link).unwrap();
+    let link = |code: &str| {
+        let url = "http://mac.tail1.ts.net:4180";
+        approvals::read_link(&format!("aos://pair-mac/?name=Mac&url={url}&code={code}")).unwrap()
+    };
     let signs = pair_key();
     let public = signs.public_key().as_ref();
-    let paired = approvals::pair(&here, link, "key".into(), "iPhone", public).await;
+    let old = approvals::pair(&here, link("OLD"), "key".into(), "iPhone", public).await;
+    assert_eq!(old, Err("code".into()));
+    let paired = approvals::pair(&here, link(&code), "key".into(), "iPhone", public).await;
     let paired = paired.unwrap();
     assert_eq!(approvals::questions(&here, &paired).await, Ok(vec![]));
 
@@ -253,4 +257,13 @@ async fn the_iphone_app_pairs_reads_the_question_and_says_yes() {
     let sent = approvals::answer(&here, &paired, asked[0].id(), signature).await;
     assert_eq!(sent, Ok(()));
     assert!(mac.agents.in_use());
+
+    let looked = approvals::questions(&here, &paired).await;
+    assert_eq!(approvals::state_after(&looked), approvals::MacState::Ready);
+    mac.phones.remove(&mac.phones.list()[0].id).unwrap();
+    let looked = approvals::questions(&here, &paired).await;
+    assert_eq!(
+        approvals::state_after(&looked),
+        approvals::MacState::Removed
+    );
 }
