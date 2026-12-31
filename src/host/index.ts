@@ -54,4 +54,4 @@ export {
   type AgentChat,
   type AppTheme,
 } from "./theme-sync"
-export { MAC_ACCESS_HOURS } from "./shell-contract"
+export { MAC_ACCESS_HOURS, PAIR_REFUSED } from "./shell-contract"

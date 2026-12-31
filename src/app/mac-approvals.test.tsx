@@ -1,14 +1,14 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it, vi } from "vitest"
 
-import type { ShellMacQuestion } from "@/host"
+import type { ShellMacQuestion, ShellPairedMac } from "@/host"
 import { fakeShell, shellStatus } from "@/host/fake-shell.test-helpers"
 import { createAppHost, setHostForTesting } from "@/host/host"
 import { SHELL_COMMANDS } from "@/host/shell-contract"
 import { en } from "@/lib/i18n/dictionaries/en"
 
-import { MacApprovals } from "./mac-approvals"
+import { MacApprovals, PairedMacs } from "./mac-approvals"
 
 const copy = en.nativeApp.approvals
 const asked: ShellMacQuestion = {
@@ -70,4 +70,40 @@ it("pairs with a scanned Mac only once the person confirms", async () => {
   expect(sent(SHELL_COMMANDS.approvalsPair)).toEqual([
     expect.objectContaining({ args: { link } }),
   ])
+  expect(
+    await screen.findByRole("alertdialog", { name: "Paired with Studio" })
+  ).toBeVisible()
+})
+
+it.each([
+  ["code", copy.pairCodeEnded],
+  ["in-use", copy.pairInUse],
+  ["the Mac did not answer", copy.pairFailed.replace("{mac}", "Studio")],
+])("says why it could not pair: %s", async (macRefuses, said) => {
+  const shell = fakeShell({ macRefuses })
+  setHostForTesting(createAppHost(shell.bridge, shellStatus({ os: "ios" })))
+  render(<MacApprovals locale="en" dictionary={en} />)
+  const link = "aos://pair-mac/?name=Studio&url=http://studio.ts.net&code=A"
+  act(() => void shell.openLink(link))
+  await screen.findByRole("alertdialog", { name: "Pair with Studio?" })
+  await press(copy.pair)
+  expect(await screen.findByRole("alert")).toHaveTextContent(said)
+})
+
+it("says in Settings when a Mac no longer knows this iPhone", async () => {
+  const shell = fakeShell()
+  const host = createAppHost(shell.bridge, shellStatus({ os: "ios" }))
+  const macs = vi.fn(async () => [] as ShellPairedMac[])
+  render(
+    <PairedMacs
+      approvals={{ ...host.approvals!, macs }}
+      dictionary={en}
+      group={({ children }) => children}
+    />
+  )
+  expect(await screen.findByText(copy.noMac)).toBeVisible()
+  macs.mockResolvedValue([{ id: "mac-1", name: "Studio", state: "removed" }])
+  expect(
+    await screen.findByText(copy.macState.removed, {}, { timeout: 3500 })
+  ).toBeVisible()
 })

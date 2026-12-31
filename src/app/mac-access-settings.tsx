@@ -67,6 +67,7 @@ export function MacAccessSettings({
   } = useMacAccess(access)
   const id = useId()
   const agentsShown = status?.enabled === true && permitted
+  const mayPair = agentsShown && status.url !== null
   useEffect(() => {
     if (agentsShown) onNeedsWorkspace()
   }, [agentsShown, onNeedsWorkspace])
@@ -133,21 +134,24 @@ export function MacAccessSettings({
               rowClassName={rowClassName}
             />
           </Group>
-          {status.url === null ? null : (
-            <Group heading={copy.phones.heading}>
-              <MacPhones
-                phones={status.phones}
-                access={access}
-                busy={busy}
-                inUse={status.agents.some(({ state }) => state === "using")}
-                onPaired={refresh}
-                remove={unpair}
-                dictionary={dictionary}
-                rowClassName={rowClassName}
-              />
-            </Group>
-          )}
         </>
+      ) : null}
+      {status && (mayPair || status.phones.length > 0) ? (
+        // A phone can be removed whatever else is off.
+        <Group heading={copy.phones.heading}>
+          <MacPhones
+            phones={status.phones}
+            mayPair={mayPair}
+            access={access}
+            busy={busy}
+            inUse={status.agents.some(({ state }) => state === "using")}
+            onPaired={refresh}
+            remove={unpair}
+            locale={locale}
+            dictionary={dictionary}
+            rowClassName={rowClassName}
+          />
+        </Group>
       ) : null}
     </>
   )

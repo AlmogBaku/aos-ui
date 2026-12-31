@@ -14,5 +14,18 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<!-- The link in a Mac's pairing code. The deep-link plugin adds it only when
+	     its build script runs, so a regenerated project loses it. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>aos</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>aos</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

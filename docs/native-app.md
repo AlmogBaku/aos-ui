@@ -514,7 +514,8 @@ use your Mac.
   agent is. Watching is not an action. A shorter limit applies at once, a longer
   one from your next yes.
 - **iPhone.** **Pair** in Settings shows a QR code that the iPhone's Camera
-  opens AOS with. It works once, within 10 minutes, and not while an agent may
+  opens AOS with. It works once, within 10 minutes (Settings makes a new one
+  while it shows it), and not while an agent may
   use this Mac, so an agent cannot pair itself. A paired iPhone talks to this
   Mac directly over Tailscale, never through the gateway. It signs each yes with
   a key that stays in its Secure Enclave, for that one question, agent and time

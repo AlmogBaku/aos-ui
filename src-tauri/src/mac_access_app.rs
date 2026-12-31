@@ -532,6 +532,7 @@ mod tests {
             phones: vec![PhoneStatus {
                 id: "1".into(),
                 name: "Dana's iPhone".into(),
+                paired: 0,
             }],
             permissions: MacPermissions::default(),
             hours: LIMIT,

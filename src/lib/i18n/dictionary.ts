@@ -570,9 +570,19 @@ export type Dictionary = {
       pairBody: string
       pair: string
       cancel: string
+      pairing: string
+      /** Said once both devices keep the pairing. `{mac}` is its name. */
+      paired: string
+      /** The Mac was not reached. `{mac}` is its name. */
       pairFailed: string
+      pairCodeEnded: string
+      pairInUse: string
       macs: string
       macsHint: string
+      /** Settings, while no Mac is paired, and how to pair one. */
+      noMac: string
+      noMacHint: string
+      macState: Record<"ready" | "away" | "removed", string>
       remove: string
     }
     macAccess: {
@@ -606,12 +616,17 @@ export type Dictionary = {
       }
       phones: {
         heading: string
+        /** Under a paired phone's name. `{date}` is a day. */
+        since: string
         pair: string
         hint: string
         start: string
         scan: string
         code: string
         cancel: string
+        /** Said once a phone used the code. `{phone}` is its name. */
+        paired: string
+        done: string
         remove: string
         /** Why Pair is off while an agent may use the Mac. */
         inUse: string
