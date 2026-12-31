@@ -12,6 +12,7 @@ afterEach(() => {
 })
 
 const closed = {
+  kind: "closed" as const,
   agentId: "aster",
   sessionId: "b",
   title: "Brief",

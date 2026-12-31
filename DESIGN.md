@@ -168,6 +168,11 @@ do not become a second decorative typographic layer.
 Do not use uppercase label noise, artificial display type, or undersized text
 to make the workspace feel denser.
 
+**Bold means new.** In the phone's lists a title is regular weight, and only a
+Session that is unread or waits for the person is 600. A list where every title
+is bold points at nothing. Phone titles keep the system font's own letter
+spacing.
+
 **The macOS settings window** uses the Mac's own sizes instead of this scale,
 in the system font: 13px (`0.8125rem`) text and 11px (`0.6875rem`) hints and tab
 names. Its title, tabs, and page are one `canvas` surface with no title bar of
@@ -200,9 +205,9 @@ line. In the macOS app the panel's top row stays clear for the window buttons
 and takes the panel's actions, except in full screen.
 
 At narrow capacity (below 64rem) the workspace is edge-to-edge, viewport-
-filling, with compact system-style chrome. Mobile has its own two-level drawer
-(Agent roster → Sessions) that opens from the logical-start edge; the tab strip
-is hidden. Pointer and hover media queries govern the _reveal behavior_ of
+filling, with compact system-style chrome. Mobile navigation has its own first
+screen (every Agent's face, then the latest Sessions of all of them) and a page
+per Agent, at the logical-start edge; the tab strip is hidden. Pointer and hover media queries govern the _reveal behavior_ of
 hover-only controls (for example `.tabClose`), and are the documented exception
 to the container-query rule because they are not expressible as container
 queries.
@@ -326,13 +331,50 @@ standard component cannot express and record that reason.
   and its second line reads "Draft · <start time>", or "Draft" when the runtime
   reports no start. Its accessible name is "<title>, draft", and it shows the
   status dot of its single creator-owned Session.
-- **Narrow capacity:** below 64rem the tab strip is hidden and a two-level
-  logical-start drawer (Agent roster → Sessions for the selected Agent)
-  provides Session navigation. The menu button opens it, and so does a swipe
-  in from the logical-start edge below the header, which the drawer follows;
-  every drawer closes on a swipe back toward its own edge. Choosing a Session
-  dismisses the drawer immediately; merely browsing does not mark anything
-  read. Preserve focus restoration on drawer close.
+- **Narrow capacity:** below 64rem the tab strip is hidden and the navigator
+  provides Session navigation. Its first screen shows every Agent's face, then
+  the latest Sessions of all Agents, whoever waits for the person first; a face
+  opens that Agent's own page. The header's start button opens it, and so does
+  a swipe toward the logical end from anywhere on it, which it follows.
+  Choosing a Session dismisses it immediately; merely browsing does not mark
+  anything read. Preserve focus restoration on close.
+- **Phone (below 40rem):** one page shows at a time. The conversation lies over
+  the navigator and slides off it, so the start button reads as Back and leads
+  to the page the conversation was opened from: its Agent's page, or the first
+  screen, and its name says which. Pages carry a title in the bar, round floating
+  controls, faces cut round, rows edge to edge with inset hairlines, and search
+  in reach of the thumb. Session rows look the same on both lists: a dot in the
+  gutter, the title with its pin and platform, the time and a chevron, then the
+  Agent and the state in words. The first screen's search also asks the
+  provider, so it finds Sessions no list has loaded. A list has no line under
+  its last row, and a heading stands nearer its own rows than the ones before.
+  Settings' Agents page lists every Agent the same way: touching one opens a
+  menu of what can change, and a handle at the row's end reorders it. The menus
+  read at the size of the lists they open over. Rows are compact: a 40-pixel
+  face, a 16-pixel title over a 14-pixel detail, about 60 pixels in all, and 44
+  for a title alone. The first screen shows no title; every other page's stands
+  in its bar, centered between the round buttons.
+  The conversation's bar is one 44-point row: Back, one capsule with the
+  Agent's face, its name and the Session's title, and Activity. The
+  conversation scrolls beneath it and fades out, and the Agent's identity above
+  a reply is left to screen readers, since the bar already names it. As the
+  conversation moves it has the screen's own rounded corners and casts a shadow,
+  and the page beneath moves less and lies in its shade.
+  While pages move, by finger or by tap, a bar's round controls stay where they
+  are (`data-hold`) and turn into the next page's: one glyph blurs into the
+  other, the capsule shrinks away, and that page's own controls take over once
+  it is in place.
+  What floats over a page is glass (`--glass`, `--glass-edge`, `--glass-blur`,
+  `--glass-material`): a body a shade darker than the page, a white rim, a dark
+  hairline, next to no shadow; opaque under reduced transparency. Mark a glass
+  button with `--glass-control: 1` and it answers a finger (Motion › Touch). An iPhone build with the
+  shell's `system-glass` feature has the system draw it instead. Use it for
+  controls of one line, clear of the safe areas, since the system squeezes its
+  glass out of them; the composer keeps the drawn glass (`--drawn-glass`).
+  The context gauge appears from 75% full, with its percentage; before that only
+  a keyboard or a screen reader reaches it.
+  What the person said sits in the accent color. From 40rem to 64rem the
+  navigator stays a drawer over a scrim that a swipe toward its edge closes.
 
 #### Session status dots
 
@@ -458,20 +500,28 @@ offers Mute or Unmute notifications only where the runtime can store the mute.
 **Character:** an inbox of Sessions, not a flat event history.
 
 - **Groups:** "Waiting for you" (Sessions expecting input), then "Unread".
-- **Rows:** each shows the Agent tile and name, a relative time, the Session
-  title, a status dot, the question on waiting rows, and "Turn failed" on failed
-  rows. The whole row opens the Session.
-- **Mark read:** clears one unread Session from the pane. Waiting rows have no
+- **Waiting rows:** each stands alone on a warning tint with its question, the
+  one thing in the pane that asks for attention.
+- **Unread rows:** an Agent's Sessions sit together under one tile, name, and
+  time; past the third they fold behind "+N more". A failed one says "Failed"
+  before its title. The group says they are unread, so rows carry no
+  dot. A row opens its Session.
+- **Mark read:** clears one unread Session from the pane. A mouse reveals it on
+  the row; a finger swipes the row toward its start, or presses and holds it. Waiting rows have no
   mark-read control; only answering the question clears waiting. Mark all read
   is enabled only when some counted Session is unread and not waiting.
 - **Empty state:** "Nothing needs you right now."
 - **Notification settings:** a header button opens a settings view inside the
-  same drawer; Back returns to the inbox.
+  same drawer; Back returns to the inbox. In the iOS app it opens the app's own
+  Settings instead.
+- **Phone:** Activity is a full page with the first screen's rows, so a waiting
+  one has the gutter's dot in place of the tint. Opened from the first screen it
+  is a page of the navigator, and Back returns there.
 - **Scope:** the bell, the inbox, and the Agent tile badges count only Sessions
   whose Agent has a rail row (visible or draft). Read Sessions leave the pane.
   Browsing marks nothing read.
 - **Muted group:** a muted Agent's Sessions are listed last under "Muted", with
-  rows like the others and a neutral dot. The bell does not count them; Mark all
+  rows like the others, folded until opened. The bell does not count them; Mark all
   read covers their unread rows, and only answering clears a waiting one.
 
 **Bell badge color.** The badge uses the status color of the highest state among
@@ -646,6 +696,25 @@ assistant's answer.
   (about 0.7 s) at the in-tab chime moment, even with sound off. It does not
   ring for the Session on screen, for re-sent gateway events, twice within 3 s,
   or under reduced motion.
+
+- **Menus:** a menu grows out of the control or finger that opened it and leaves
+  faster than it came. On the phone it is glass (`--menu-glass`, always drawn by
+  the page) and springs open: a button's menu takes the button's place, and a
+  long press blurs and darkens the page around the held row, face, or message,
+  which stays sharp with its menu beside it. Reduced motion keeps only the fade.
+- **Touch (phone):** glass swells, lights up where it is touched, and leans
+  after the finger; a held row sinks until its menu opens. A quick tap still
+  shows it (`touch-press.ts`). Reduced motion keeps only the light.
+- **A finished run (phone):** when the run on screen ends, the Agent's face nods
+  once with its eyes squeezed shut. A failed run, a question, or another Session
+  taking its place never nods.
+- **Agents at rest (phone):** where Activity has nothing for the person, up to
+  three Agents look about once and close their eyes. One at work stays awake.
+- **Taps (iPhone app):** the phone taps once, lightly, for whatever a finger
+  taps, a row or a menu's item too, and for a swipe that passes the point where
+  letting go acts; more firmly when a held row's menu lifts, the run on screen
+  finishes, or a Mac's question is allowed. One touch is never felt twice, and a
+  tap is never the only sign.
 
 **The Motion-Is-Optional Rule.** Motion may confirm a change, but the changed
 state must be legible without it. Do not make progress, errors, or focus depend

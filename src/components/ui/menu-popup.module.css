@@ -9,6 +9,25 @@
   color: var(--popover-foreground);
   box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
   outline: none;
+  /* It grows out of what opened it, and leaves faster than it came. */
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 120ms ease-out,
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.popup[data-starting-style] {
+  opacity: 0;
+  transform: scale(0.94);
+}
+.popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.97);
+  transition-duration: 120ms;
+}
+.heading {
+  padding: 0.375rem 0.5rem 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
 }
 .item {
   display: flex;
@@ -58,4 +77,90 @@
   margin-block: 0.25rem;
   margin-inline: 0.5rem;
   background: var(--border);
+}
+
+/* On the phone a menu reads at the size of the list it opens over. */
+@media (pointer: coarse) and (max-width: 40rem) {
+  .popup {
+    min-inline-size: 15.5rem;
+    padding: 0.375rem;
+    border-radius: 1.625rem;
+    background: var(--menu-glass);
+    box-shadow: var(--menu-glass-edge);
+    -webkit-backdrop-filter: var(--menu-glass-blur);
+    backdrop-filter: var(--menu-glass-blur);
+    transition:
+      opacity 140ms ease-out,
+      transform 560ms var(--spring);
+  }
+
+  .popup[data-starting-style] {
+    transform: scale(0.3);
+  }
+
+  .popup[data-ending-style] {
+    transform: scale(0.5);
+    transition-duration: 200ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.8, 0.4);
+  }
+
+  .item[data-highlighted] {
+    background: color-mix(in oklab, var(--foreground) 9%, transparent);
+    color: inherit;
+  }
+
+  .separator {
+    margin-inline: 0.75rem;
+  }
+
+  .item {
+    gap: 0.75rem;
+    border-radius: 1.25rem;
+    font-size: 1.0625rem;
+  }
+
+  .heading {
+    padding: 0.625rem 0.75rem 0.25rem;
+    font-size: 0.9375rem;
+  }
+
+  .item > svg {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+  }
+}
+
+/* What a long press does to a phone's page. */
+.lifted,
+.page {
+  position: fixed;
+  z-index: 49;
+  inset: 0;
+}
+.lifted {
+  transition: opacity 260ms ease-out;
+}
+.lifted:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+}
+.lifted[data-ending-style] {
+  transition-duration: 200ms;
+}
+.page {
+  background: var(--lift-shade);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+}
+.shadow {
+  position: fixed;
+  z-index: 49;
+  box-shadow: 0 0.75rem 2.5rem rgb(0 0 0 / 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popup,
+  .popup:is([data-starting-style], [data-ending-style]) {
+    transform: none;
+    transition: opacity 120ms linear;
+  }
 }

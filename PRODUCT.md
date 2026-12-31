@@ -97,14 +97,14 @@ devices receive the notification without content. Registrations idle for 90 days
 are removed.
 
 **Activity pane.** The bell opens an inbox of Sessions, not an event history.
-It has two groups, "Waiting for you" then "Unread". Each row shows the Agent
-tile and name, a relative time, the Session title, a status dot, the question on
-waiting rows, and "Turn failed" on failed rows. The whole row opens the Session.
+It has two groups, "Waiting for you" then "Unread". A waiting row stands alone
+with its question. Unread Sessions sit together under their Agent, each with its
+title and "Failed" where it failed. A row opens its Session.
 Mark read clears one Session; waiting rows have none, because only answering
 clears waiting. Mark all read is enabled only when some counted Session is
 unread and not waiting. An empty pane shows "Nothing needs you right now."
 Notification settings sit behind a header button, in a view inside the same
-drawer with Back. The bell, the inbox, and the Agent tile badges count only
+drawer with Back; the iOS app keeps them in its Settings. The bell, the inbox, and the Agent tile badges count only
 Sessions whose Agent has a rail row. Read Sessions leave the pane; the Session
 list is the history. Browsing the drawer marks nothing read.
 

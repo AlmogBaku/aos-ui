@@ -31,13 +31,14 @@ Implementation invariants:
 - Do not add department navigation, window traffic lights, dashboard cards, or ornamental effects.
 - Prefer native-feeling shadcn controls, comfortable spacing, clear contrast, and progressive disclosure.
 
-Mobile navigation uses one logical-start drawer with two levels. It opens on
-the selected Agent's Sessions, from the menu button or a swipe in from the
-logical-start edge that the drawer follows, returns to the Agent roster through
-a Back control, and only changes the active Agent when a Session is chosen.
-Choosing a Session dismisses the drawer immediately; a swipe back toward its
-edge does too. Activity remains visible at both levels, while merely browsing
-the drawer does not mark a conversation read.
+Mobile navigation starts at one screen: every Agent's face, then the latest
+Sessions of all Agents. A face opens that Agent's page; a row opens its Session.
+On a phone each is a full page and the conversation slides over them; Back, or a
+swipe toward the logical end that the page follows, returns to the page
+the conversation was opened from. Round controls and the conversation's one-row
+bar are glass that content passes beneath. The active Agent changes only when a Session
+is chosen. Activity is reachable from the first screen and the conversation,
+while merely browsing does not mark a conversation read.
 
 Any intentional visual departure must be called out before it is introduced.
 
@@ -101,7 +102,10 @@ Any intentional visual departure must be called out before it is introduced.
   exposes `interactions`, the question form surfaces beside the composer and
   the transcript keeps a read-only record. An "Other" free-text row is always
   offered when freeform is allowed.
-- **Mobile drawer changes (2026-09-20):** the two-level drawer opens when the
+- **Phone navigation (2026-12-31):** the two-level drawer became the first
+  screen, Agent pages, and a conversation that slides over them, as described
+  above. The phone's user messages take the accent color.
+- **Mobile drawer changes (2026-09-20), superseded on phones:** the two-level drawer opens when the
   operator taps the search / new-session control in the compact mobile header;
   the new-session control in the drawer is compact rather than a full-width
   button.

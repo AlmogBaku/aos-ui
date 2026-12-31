@@ -86,7 +86,7 @@ test("hidden tab failure names its Agent and Session, and click opens them", asy
   await expect(
     page
       .getByRole("dialog")
-      .getByRole("button", { name: /^Nori, Launch copy, Turn failed,/ })
+      .getByRole("button", { name: /^Nori, Launch copy, Failed,/ })
   ).toBeVisible()
   expect(await notificationCount(page)).toBe(0)
   expect(await permissionRequests(page)).toBe(0)

@@ -21,9 +21,9 @@ import type { SessionSearchResult } from "@/runtime-adapters/contracts"
 import { useFakeClock } from "../../../test/support/fake-clock"
 import {
   AgentSessionHistory,
-  SESSION_SEARCH_DEBOUNCE_MS,
   type AgentSessionHistoryCopy,
 } from "./agent-session-history"
+import { SESSION_SEARCH_DEBOUNCE_MS } from "./use-session-search"
 import type { AgentSessionNavigation } from "./workspace-navigation-catalog"
 
 afterEach(() => {
@@ -34,7 +34,7 @@ afterEach(() => {
 })
 
 const copy: AgentSessionHistoryCopy = {
-  searchSessions: "Search Sessions",
+  searchSessions: "Search sessions",
   searchingSessions: "Searching sessions…",
   newSession: "New session",
   openSessions: "Open sessions",
@@ -59,7 +59,7 @@ const copy: AgentSessionHistoryCopy = {
   },
   unread: "Unread",
   archivedSessions: "Archived",
-  noArchivedSessions: "No archived Sessions",
+  noArchivedSessions: "No archived sessions",
   pinned: "Pinned",
   archived: "In archive",
   platform: {
@@ -170,7 +170,7 @@ describe("AgentSessionHistory", () => {
 
     const controls = screen.getByRole("group", { name: "Session actions" })
     expect(
-      within(controls).getByRole("searchbox", { name: "Search Sessions" })
+      within(controls).getByRole("searchbox", { name: "Search sessions" })
     ).toBeVisible()
     await user.click(
       within(controls).getByRole("button", { name: "New session" })
@@ -198,6 +198,22 @@ describe("AgentSessionHistory", () => {
       })
     )
     expect(onOpenSession).toHaveBeenCalledWith("agent-a", "history-match")
+  })
+
+  it("lists every Session of a long History on the phone once it has slid in", async () => {
+    const historySessions = Array.from({ length: 30 }, (_, index) => ({
+      ...navigation.historySessions[0]!,
+      sessionId: `session-${index}`,
+      title: `Finding ${index}`,
+    }))
+    renderHistory({
+      phone: true,
+      navigation: { ...navigation, openSessions: [], historySessions },
+    })
+
+    const history = screen.getByRole("region", { name: "History" })
+    expect(within(history).getByText("Finding 0")).toBeVisible()
+    expect(await within(history).findByText("Finding 29")).toBeVisible()
   })
 
   it("names an unread Session last and shows its row indicator", () => {

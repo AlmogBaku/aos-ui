@@ -1,3 +1,4 @@
+import { AgentTile } from "@/components/agent-icons/agent-tile"
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -214,11 +215,20 @@ export function LaunchWaitingScreen({
 }) {
   return (
     <main
-      className="flex min-h-dvh items-center justify-center bg-background text-sm text-muted-foreground"
+      className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background text-muted-foreground"
       role="status"
       dir={locale === "he" ? "rtl" : "ltr"}
     >
-      {dictionary.nativeApp.launch.waiting}
+      {/* An Agent already awake; the words come only when it takes a while. */}
+      <AgentTile
+        avatar="peak/violet"
+        size={88}
+        state="running"
+        className="overflow-hidden rounded-full"
+      />
+      <span className="animate-in fill-mode-both [animation-delay:1500ms] [animation-duration:400ms] fade-in motion-reduce:animate-none">
+        {dictionary.nativeApp.launch.waiting}
+      </span>
     </main>
   )
 }

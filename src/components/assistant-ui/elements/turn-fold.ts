@@ -93,6 +93,10 @@ const TOOL_RUN_KINDS = {
   subagent: "delegated",
   think: "usedTools",
   switchMode: "usedTools",
+  chart: "usedTools",
+  map: "usedTools",
+  stats: "usedTools",
+  present: "usedTools",
   generic: "usedTools",
 } as const satisfies Record<ToolUiActionKind, ToolRunKind>
 

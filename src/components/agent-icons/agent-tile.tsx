@@ -11,7 +11,12 @@ import { cn } from "@/lib/utils"
 
 import styles from "./agent-tile.module.css"
 
-export type AgentTileState = "running" | "attention"
+export type AgentTileState =
+  | "running"
+  | "attention"
+  | "greeting"
+  | "finished"
+  | "resting"
 
 export type AgentTileProps = (
   | {
@@ -25,7 +30,9 @@ export type AgentTileProps = (
   size?: number
   /**
    * Animates the tile: the pair blinks while the Agent runs, and the tile
-   * looks around and hops while the Agent waits on the person.
+   * looks around and hops while the Agent waits on the person. A greeting
+   * plays once: the pair looks about, then blinks. A finished Agent nods once,
+   * its pair squeezed shut; a resting one looks about and closes its eyes.
    */
   state?: AgentTileState
   /** The side a waiting pair looks toward: where the conversation is. */
@@ -37,7 +44,12 @@ export type AgentTileProps = (
 export function AgentTile(props: AgentTileProps) {
   const { size = 40, state, lookToward = "inline-end", className } = props
   const side = lookToward === "inline-end" ? 1 : -1
-  const hop = state === "attention" ? styles.hop : undefined
+  const hop =
+    state === "attention"
+      ? styles.hop
+      : state === "finished"
+        ? styles.nod
+        : undefined
   const clipId = useId()
   // Keeps the corner radius visually steady across sizes, in view box units.
   const radius = ((size >= 40 ? 8 : 6) * 48) / size
@@ -158,6 +170,9 @@ function Shape({ shape }: { shape: SilhouetteShape }) {
 const barMotion: Record<AgentTileState, string | undefined> = {
   running: styles.blink,
   attention: styles.attentionBlink,
+  greeting: styles.greetingBlink,
+  finished: styles.finishedSqueeze,
+  resting: styles.restingShut,
 }
 
 /**
@@ -196,7 +211,11 @@ function Pair({
     >
       <span
         ref={trackPairSensor}
-        className={cn(styles.sensor, state === "attention" && styles.look)}
+        className={cn(
+          styles.sensor,
+          state === "attention" && styles.look,
+          (state === "greeting" || state === "resting") && styles.greetingLook
+        )}
         style={
           { left: x, top: y, color: fill, "--glance": glance } as CSSProperties
         }

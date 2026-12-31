@@ -137,7 +137,7 @@ export function MessageContextMenu({
       active instanceof HTMLElement && rootRef.current?.contains(active)
         ? active
         : null
-  })
+  }, rootRef)
 
   useEffect(() => {
     const root = rootRef.current
@@ -258,6 +258,8 @@ export function MessageContextMenu({
         <MenuPopup
           entries={{ items }}
           dir={dir}
+          held={rootRef}
+          lift={popup.lift}
           finalFocus={() =>
             editClosed() ? false : (returnFocusTo.current ?? rootRef.current)
           }

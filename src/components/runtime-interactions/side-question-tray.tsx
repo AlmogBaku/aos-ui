@@ -81,7 +81,7 @@ function SideQuestionRow({
     },
     entry.endedAt === undefined
   )
-  const { isCopied, copyToClipboard } = useCopyToClipboard()
+  const { isCopied, copy: copyText } = useCopyToClipboard()
   const [keeping, setKeeping] = useState(false)
   const Icon = statusIcons[state]
   // Announced once the question settles, as the words it renders, never its
@@ -172,7 +172,7 @@ function SideQuestionRow({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => copyToClipboard(answer)}
+              onClick={() => copyText(answer)}
             >
               {isCopied ? copy.copied : copy.copy}
             </Button>

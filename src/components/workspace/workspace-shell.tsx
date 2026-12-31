@@ -7,12 +7,16 @@ import {
 import { Drawer } from "@base-ui/react/drawer"
 import {
   BellOff,
+  ChevronLeft,
+  Ellipsis,
   Menu,
   PanelRightClose,
   PanelRightOpen,
   Pin,
   Plus,
+  Settings,
   Settings2,
+  SlidersHorizontal,
   X,
 } from "lucide-react"
 import {
@@ -32,6 +36,7 @@ import {
   type RefObject,
   type ReactNode,
 } from "react"
+import { flushSync } from "react-dom"
 
 import { Button } from "@/components/ui/button"
 import { SystemNotice } from "@/components/ui/system-notice"
@@ -51,6 +56,18 @@ import {
 } from "./agent-row-menu"
 import { WorkspacePreferences } from "./workspace-preferences"
 import { TailnetNotice } from "./tailnet-notice"
+import {
+  completesSwipe,
+  listenForSwipe,
+  PAGE_SLIDE_MS,
+  scrollsSideways,
+  slides,
+  changeBar,
+  slideTo,
+  stopSliding,
+  SWIPE_PARALLAX,
+  SWIPE_SHADE,
+} from "./page-swipe"
 import styles from "./workspace-shell.module.css"
 import { currentHost } from "@/host"
 import {
@@ -62,6 +79,7 @@ import {
 } from "./session-row-menu"
 import { SessionRenameDialog } from "./session-rename-dialog"
 import { SessionDeleteDialog } from "./session-delete-dialog"
+import { MobileSessionMenu } from "./mobile-session-menu"
 import { neighborAfterClose } from "./session-tab-undo"
 import {
   ActivityAsk,
@@ -79,6 +97,7 @@ import {
   mobileNavigatorReducer,
   type MobileAgentSessionCatalog,
   type MobileNavigatorCopy,
+  type SettingsPage,
 } from "./mobile-navigator"
 import type { AgentSessionNavigation } from "./workspace-navigation-catalog"
 import {
@@ -97,13 +116,27 @@ import { WorkspaceAgentTile } from "./workspace-agent-tile"
 import { AttentionBadge } from "./attention-badge"
 import { agentRowCopy, agentRowLabel } from "./agent-row-label"
 import { OpenAppSettingsContext } from "./workspace-status-notice"
-import { attentionLevel, type AttentionLevel } from "@/lib/attention-level"
+import {
+  attentionLevel,
+  combineAttention,
+  type AttentionLevel,
+} from "@/lib/attention-level"
 import { draftSessionId } from "@/runtime-adapters/draft-agents"
 
 /** The iOS app's Settings, loaded only inside the app. */
 const AppSettings = lazy(() =>
   import("@/app/app-settings").then(({ AppSettings }) => ({
     default: AppSettings,
+  }))
+)
+const AppServerSettings = lazy(() =>
+  import("@/app/app-settings").then(({ AppServerSettings }) => ({
+    default: AppServerSettings,
+  }))
+)
+const AppNotificationsPage = lazy(() =>
+  import("@/app/app-settings").then(({ AppNotificationsPage }) => ({
+    default: AppNotificationsPage,
   }))
 )
 
@@ -176,6 +209,8 @@ export type WorkspaceShellProps = {
   pagedAgentId?: string
   /** The Agent the phone navigator lists Sessions for, or `null` once it lists none. */
   onBrowseAgent?: (agentId: string | null) => void
+  /** The Agents and Sessions have not arrived yet. */
+  catalogLoading?: boolean
   selectedAgentId: string | null
   activeThreadId: string | null
   environmentLabel?: string
@@ -232,7 +267,12 @@ export type WorkspaceShellProps = {
    */
   conversationRevealRequest?: number
   onActionError?: (error: unknown) => void
-  tabUndo?: { title: string; onUndo: () => WorkspaceActionResult } | null
+  /** The last action that can be taken back, for as long as it can. */
+  tabUndo?: {
+    kind: "closed" | "archived" | "hidden"
+    title: string
+    onUndo: () => WorkspaceActionResult
+  } | null
   artifactOutputs?: ReactNode
   sidePanel?: ReactNode
   sidePanelOpen?: boolean
@@ -420,8 +460,7 @@ function mobileNavigatorCopy(dictionary: Dictionary): MobileNavigatorCopy {
     agents: dictionary.workspace.agents,
     sessions: dictionary.workspace.sessions,
     backToAgents: dictionary.mobileNavigation.backToAgents,
-    close: dictionary.actions.closePanel,
-    searchAgents: dictionary.mobileNavigation.searchAgents,
+    search: dictionary.mobileNavigation.search,
     searchSessions: dictionary.mobileNavigation.searchSessions,
     searchingSessions: dictionary.mobileNavigation.searchingSessions,
     openSessions: dictionary.mobileNavigation.openSessions,
@@ -437,6 +476,9 @@ function mobileNavigatorCopy(dictionary: Dictionary): MobileNavigatorCopy {
     noAgents: dictionary.empty.noAgents,
     noSessions: dictionary.empty.noSessions,
     noSearchResults: dictionary.mobileNavigation.noSearchResults,
+    nothingFound: dictionary.mobileNavigation.nothingFound,
+    newSessionWith: dictionary.mobileNavigation.newSessionWith,
+    holdForMore: dictionary.mobileNavigation.holdForMore,
     openSession: dictionary.actions.openSession,
     sessionActions: dictionary.actions.sessionActions,
     removeOpenSession: dictionary.mobileNavigation.removeOpenSession,
@@ -1056,7 +1098,129 @@ type FocusDrawerProps = {
   returnFocusRef?: RefObject<HTMLElement | null>
   children: ReactNode
   chrome?: boolean
+  swipeToClose?: boolean
+  /** Stays built while closed, for one that opens often. */
+  keepMounted?: boolean
   initialFocusSelector?: string
+}
+
+/**
+ * On a phone, a finger slides the conversation off the navigator and back over
+ * it. The pages are moved directly: the drawer's own progress is a custom
+ * property that Safari does not pass on to them while it changes.
+ */
+function useChatSwipe({
+  shellRef,
+  dir,
+  leads,
+  onOpen,
+  onClose,
+}: {
+  shellRef: RefObject<HTMLElement | null>
+  dir: "ltr" | "rtl"
+  leads: "to the navigator" | "back to chat" | null
+  onOpen: () => void
+  onClose: () => void
+}) {
+  const open = useEffectEvent(onOpen)
+  const close = useEffectEvent(onClose)
+  // A swipe opens the navigator as it starts, which changes where the next
+  // one leads; the one in hand goes on to its end.
+  const leading = useRef(leads)
+  useEffect(() => {
+    leading.current = leads
+  }, [leads])
+  useEffect(() => {
+    const side = dir === "ltr" ? 1 : -1
+    // Where a released conversation is on its way to; a finger may catch it.
+    let heading: "navigator" | "chat" | null = null
+    let settling: number | undefined
+    let start = 0
+    const width = () => shellRef.current?.clientWidth || window.innerWidth
+    const part = (name: string) =>
+      shellRef.current?.querySelector<HTMLElement>(`:scope > .${name}`)
+    const chat = () => part(styles.conversationColumn)
+    // The bar stays where it is and turns into the navigator's own.
+    const bar = () => part(styles.mobileHeader)
+    const navigator = () =>
+      shellRef.current?.querySelector<HTMLElement>(
+        `.${styles.drawer}[data-side="start"]`
+      )
+    /** Puts the conversation `x` px off the navigator. */
+    const place = (x: number, duration = 0) => {
+      const page = chat()
+      if (page) slideTo(page, side * x, duration)
+      const held = bar()
+      if (held) changeBar(held, x / width(), duration)
+      const under = navigator()
+      if (!under) return
+      slideTo(under, side * (x - width()) * SWIPE_PARALLAX, duration)
+      under.style.setProperty("--page-shade-time", `${duration}ms`)
+      under.style.setProperty(
+        "--page-shade",
+        String((1 - x / width()) * SWIPE_SHADE)
+      )
+    }
+    const settle = (away: boolean) => {
+      const duration = slides() ? PAGE_SLIDE_MS : 0
+      heading = away ? "navigator" : "chat"
+      place(away ? width() : 0, duration)
+      settling = window.setTimeout(() => {
+        heading = null
+        const shell = shellRef.current
+        // The bars trade places now, not after the time a tap's slide takes.
+        shell?.style.setProperty("--bar-wait", "0ms")
+        shell?.removeAttribute("data-chat-moving")
+        if (!away) flushSync(close)
+        for (const moved of [chat(), bar(), navigator()])
+          if (moved) stopSliding(moved)
+        void shell?.offsetWidth
+        shell?.style.removeProperty("--bar-wait")
+        navigator()?.style.removeProperty("--page-shade")
+        navigator()?.style.removeProperty("--page-shade-time")
+      }, duration)
+    }
+    const listen = (from: NonNullable<typeof leads>) => {
+      const opening = from === "to the navigator"
+      return listenForSwipe({
+        sign: opening === (side === 1) ? 1 : -1,
+        accepts: (target) =>
+          (heading
+            ? heading === (opening ? "chat" : "navigator")
+            : leading.current === from) &&
+          Boolean(shellRef.current?.contains(target)) &&
+          !target.closest('input[type="range"]') &&
+          !scrollsSideways(target) &&
+          // The handles of selected text are dragged too.
+          (window.getSelection()?.isCollapsed ?? true),
+        onClaim: () => {
+          window.clearTimeout(settling)
+          shellRef.current?.setAttribute("data-chat-moving", "")
+          const caught = heading !== null
+          heading = null
+          const page = chat()
+          start = opening ? 0 : width()
+          if (caught && page)
+            start = Math.abs(new DOMMatrix(getComputedStyle(page).transform).e)
+          else if (opening) flushSync(open)
+          place(start)
+        },
+        onMove: (offset) =>
+          place(
+            opening
+              ? Math.min(width(), start + offset)
+              : Math.max(0, start - offset)
+          ),
+        onRelease: (offset, velocity) =>
+          settle(opening === completesSwipe(offset, width(), velocity)),
+      })
+    }
+    const stops = [listen("to the navigator"), listen("back to chat")]
+    return () => {
+      window.clearTimeout(settling)
+      for (const stop of stops) stop()
+    }
+  }, [shellRef, dir])
 }
 
 /**
@@ -1077,6 +1241,8 @@ function FocusDrawer({
   returnFocusRef,
   children,
   chrome = true,
+  swipeToClose = true,
+  keepMounted = false,
   initialFocusSelector,
 }: FocusDrawerProps) {
   const popupRef = useRef<HTMLDivElement>(null)
@@ -1096,13 +1262,15 @@ function FocusDrawer({
           data-desktop={desktop || undefined}
         />
       ) : null}
-      <Drawer.Portal container={container}>
+      <Drawer.Portal container={container} keepMounted={keepMounted}>
         <Drawer.Backdrop
           className={styles.drawerScrim}
+          data-side={side}
           data-desktop={desktop || undefined}
         />
         <Drawer.Viewport
           className={styles.drawerLayer}
+          data-side={side}
           data-desktop={desktop || undefined}
         >
           <Drawer.Popup
@@ -1123,6 +1291,7 @@ function FocusDrawer({
             {chrome ? (
               <div className={styles.drawerHeader}>
                 <Drawer.Close
+                  data-hold=""
                   render={
                     <Button
                       type="button"
@@ -1132,13 +1301,15 @@ function FocusDrawer({
                     />
                   }
                 >
-                  <X />
+                  <X className={styles.menuGlyph} />
+                  <ChevronLeft className={styles.backGlyph} />
                 </Drawer.Close>
               </div>
             ) : null}
             <Drawer.Content
               className={styles.drawerContent}
               data-chrome={chrome || undefined}
+              data-base-ui-swipe-ignore={swipeToClose ? undefined : ""}
             >
               {children}
             </Drawer.Content>
@@ -1162,6 +1333,7 @@ export function WorkspaceShell({
   threadListRuntime,
   pagedAgentId,
   onBrowseAgent,
+  catalogLoading = false,
   selectedAgentId,
   activeThreadId,
   environmentLabel,
@@ -1225,6 +1397,8 @@ export function WorkspaceShell({
     name: string
   } | null>(null)
   const [desktopLayout, setDesktopLayout] = useState(false)
+  /** The navigator fills a phone, where nothing lies beside it to swipe to. */
+  const [phoneLayout, setPhoneLayout] = useState(false)
   const [artifactResizing, setArtifactResizing] = useState(false)
   const storedInspectorOpen = useSyncExternalStore(
     subscribeToInspectorPreference,
@@ -1248,6 +1422,40 @@ export function WorkspaceShell({
       // A draft has no Session list to browse.
       selectedAgentId: selectedAgentIsDraft ? null : selectedAgentId,
     })
+  // What lies, or last lay, where the chat's bar is, for its buttons to turn
+  // into: a page that is leaving still shows what it turns back from.
+  const covering = activityOpen
+    ? "activity"
+    : mobileNavigatorOpen
+      ? "navigator"
+      : null
+  const [covered, setCovered] = useState<"activity" | "navigator">("navigator")
+  if (covering && covering !== covered) setCovered(covering)
+  const pageBeneath =
+    mobileNavigator.view !== "closed"
+      ? mobileNavigator.view
+      : selectedAgentId && mobileNavigator.agentId === selectedAgentId
+        ? "sessions"
+        : "agents"
+  useChatSwipe({
+    shellRef,
+    dir: getLocaleDirection(locale),
+    // Between the conversation and the page it was opened from; the other
+    // pages go back by themselves.
+    leads:
+      !phoneLayout || navigationHidden
+        ? null
+        : mobileNavigator.view === "agents" ||
+            mobileNavigator.view === "sessions"
+          ? "back to chat"
+          : mobileNavigatorOpen ||
+              activityOpen ||
+              (sidePanelOpen && !desktopLayout)
+            ? null
+            : "to the navigator",
+    onOpen: openMobileNavigator,
+    onClose: () => dispatchMobileNavigator({ type: "DISMISS" }),
+  })
   const browsedAgentId =
     mobileNavigator.view === "sessions" ? mobileNavigator.agentId : null
   // Served as the request arrives, during render, so a drawer opened after it
@@ -1275,42 +1483,12 @@ export function WorkspaceShell({
     return () => onConversationObscuredChange?.(false)
   }, [modalDrawerOpen, onConversationObscuredChange])
   const openActivity = () => {
-    dispatchMobileNavigator({ type: "DISMISS" })
     activity?.dismissNotice()
-    setActivityOpen(true)
+    // Over the navigator it is one of its pages, so Back leads there.
+    if (mobileNavigatorOpen) dispatchMobileNavigator({ type: "OPEN_ACTIVITY" })
+    else setActivityOpen(true)
   }
   const host = currentHost()
-  // The iOS app keeps its Settings in the navigator, as a destination.
-  const appSettings =
-    host.kind === "app" && host.os === "ios" ? (
-      <Suspense fallback={null}>
-        <AppSettings
-          locale={locale}
-          dictionary={dictionary}
-          settings={browserSettings}
-          host={host}
-          tailnet={tailnet}
-          onManageAgents={
-            agentSettings
-              ? () =>
-                  dispatchMobileNavigator({
-                    type: "OPEN_AGENT_SETTINGS",
-                    from: "settings",
-                  })
-              : onManageAgents
-                ? () => {
-                    dispatchMobileNavigator({ type: "DISMISS" })
-                    onManageAgents()
-                  }
-                : undefined
-          }
-        />
-      </Suspense>
-    ) : undefined
-  // The status notice's way to the server settings on iOS.
-  const openAppSettings = appSettings
-    ? () => dispatchMobileNavigator({ type: "OPEN_SETTINGS" })
-    : undefined
   // One bell per layout. Closing Activity returns focus to the one on screen,
   // since the notice that may have opened it is gone by then.
   const headerBellRef = useRef<HTMLButtonElement>(null)
@@ -1355,6 +1533,54 @@ export function WorkspaceShell({
       ),
     [agentCreatorId, agents]
   )
+  // The iOS app keeps its Settings in the navigator, as a destination.
+  const appSettings =
+    host.kind === "app" && host.os === "ios" ? (
+      <Suspense fallback={null}>
+        <AppSettings
+          locale={locale}
+          dictionary={dictionary}
+          settings={browserSettings}
+          host={host}
+          faces={rosterAgents.slice(0, 4).map((agent) => (
+            <WorkspaceAgentTile key={agent.id} agent={agent} size={26} />
+          ))}
+          onOpenPage={(page) =>
+            dispatchMobileNavigator({ type: "OPEN_SETTINGS_PAGE", page })
+          }
+          onManageAgents={
+            agentSettings
+              ? () =>
+                  dispatchMobileNavigator({
+                    type: "OPEN_AGENT_SETTINGS",
+                    from: "settings",
+                  })
+              : onManageAgents
+                ? () => {
+                    dispatchMobileNavigator({ type: "DISMISS" })
+                    onManageAgents()
+                  }
+                : undefined
+          }
+        />
+      </Suspense>
+    ) : undefined
+  // The status notice's way to the server settings on iOS.
+  const openSettingsPage = (page: SettingsPage) =>
+    appSettings
+      ? () => {
+          setActivityOpen(false)
+          dispatchMobileNavigator({ type: "OPEN_SETTINGS_PAGE", page })
+        }
+      : undefined
+  const activityPanelProps = {
+    activity,
+    locale,
+    dictionary,
+    settings: browserSettings,
+    phone: phoneLayout,
+    onOpenSettings: openSettingsPage("notifications"),
+  }
   const activeTabId =
     activeThreadId && !selectedAgentIsDraft
       ? getTabId(activeThreadId)
@@ -1399,6 +1625,7 @@ export function WorkspaceShell({
       if (!entry) return
       const desktop = entry.contentRect.width >= 1024
       setDesktopLayout(desktop)
+      setPhoneLayout(entry.contentRect.width < 640)
       const navigationWidth = navigationHidden
         ? 0
         : (shell
@@ -1640,521 +1867,680 @@ export function WorkspaceShell({
     </a>
   )
 
-  return (
-    <div ref={containerRef} className={styles.workspaceContainer}>
-      <section
-        ref={shellRef}
-        className={styles.shell}
-        data-inspector-open={effectiveInspectorOpen ? "true" : "false"}
-        data-artifact-viewer-open={sidePanelOpen ? "true" : "false"}
-        data-tabs-replaced={inspectorShowsSessions ? "true" : undefined}
-        data-artifact-resizing={artifactResizing ? "true" : undefined}
-        data-navigation-hidden={navigationHidden ? "true" : undefined}
-        dir={getLocaleDirection(locale)}
-        style={
+  // An open navigator covers the shell, and the row acted on was in it, so the
+  // way back shows there.
+  const undoBar = tabUndo ? (
+    <div
+      key={`${tabUndo.kind}:${tabUndo.title}`}
+      ref={retainUndoFocus}
+      className={styles.tabUndo}
+      role="status"
+      aria-atomic="true"
+      aria-hidden={(modalDrawerOpen && !mobileNavigatorOpen) || undefined}
+      inert={modalDrawerOpen && !mobileNavigatorOpen ? true : undefined}
+    >
+      <span>
+        {
           {
-            ...(navigationHidden
-              ? {
-                  "--workspace-artifact-default-width": "min(40rem, 50cqi)",
-                }
-              : {}),
-            ...(effectiveArtifactWidth === null
-              ? {}
-              : {
-                  "--workspace-artifact-width": `${effectiveArtifactWidth}px`,
-                }),
-          } as CSSProperties
+            closed: dictionary.actions.tabClosed,
+            archived: dictionary.actions.sessionArchived,
+            hidden: dictionary.actions.agentHidden,
+          }[tabUndo.kind]
         }
+        : <bdi>{tabUndo.title}</bdi>
+      </span>
+      <Button
+        variant="ghost"
+        onClick={() => runAction(tabUndo.onUndo, onActionError)}
       >
-        {!navigationHidden ? skipLink : null}
+        {dictionary.actions.undo}
+      </Button>
+    </div>
+  ) : null
 
-        {!navigationHidden ? (
-          <header
-            className={styles.mobileHeader}
-            aria-hidden={modalDrawerOpen || undefined}
-            inert={modalDrawerOpen ? true : undefined}
-          >
-            <Button
-              className={styles.drawerTrigger}
-              ref={agentDrawerTriggerRef}
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={dictionary.actions.openAgents}
-              aria-expanded={mobileNavigatorOpen}
-              onClick={openMobileNavigator}
-            >
-              <Menu />
-            </Button>
-            {selectedAgent ? (
-              <div
-                className={styles.mobileIdentity}
-                role="group"
-                aria-label={[
-                  selectedAgent.name,
-                  activeSession?.title,
-                  `${dictionary.status.label}: ${agentStatusLabel(
-                    selectedAgent.status,
-                    dictionary
-                  )}`,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              >
-                <WorkspaceAgentTile agent={selectedAgent} size={28} />
-                <span className={styles.mobileIdentityText}>
-                  <bdi className={styles.mobileAgentName}>
-                    {selectedAgent.name}
-                  </bdi>
-                  {activeSession ? (
-                    <bdi className={styles.mobileSessionName}>
-                      {activeSession.title}
-                    </bdi>
-                  ) : null}
-                </span>
-                <StatusDot
-                  status={selectedAgent.status}
-                  label={agentStatusLabel(selectedAgent.status, dictionary)}
-                />
-              </div>
-            ) : (
-              <span className={styles.mobileAgentName}>
-                {dictionary.productName}
-              </span>
-            )}
-            <ActivityBell ref={headerBellRef} {...activityBellProps} />
-            {environmentLabel ? (
-              <span className={styles.environmentLabel}>
-                {environmentLabel}
-              </span>
-            ) : null}
-          </header>
-        ) : null}
-
-        {!navigationHidden ? (
-          <aside
-            className={styles.desktopAgents}
-            data-keyboard-region="agents"
-            aria-label={dictionary.workspace.agents}
-            aria-hidden={modalDrawerOpen || undefined}
-            inert={modalDrawerOpen ? true : undefined}
-          >
-            <AgentsPanel
-              {...agentsPanelProps}
-              activityButton={
-                <ActivityBell ref={railBellRef} {...activityBellProps} />
-              }
-              commandsHost
-            />
-          </aside>
-        ) : null}
-
-        <div
-          className={styles.conversationColumn}
-          aria-hidden={modalDrawerOpen || undefined}
-          inert={modalDrawerOpen ? true : undefined}
+  return (
+    <Drawer.Provider>
+      <div ref={containerRef} className={styles.workspaceContainer}>
+        {/* On a phone the conversation lies over the navigator and slides off
+          it, following the finger (`useChatSwipe`). */}
+        <section
+          ref={shellRef}
+          className={styles.shell}
+          data-navigator-open={mobileNavigatorOpen || undefined}
+          data-activity-open={activityOpen || undefined}
+          data-inspector-open={effectiveInspectorOpen ? "true" : "false"}
+          data-artifact-viewer-open={sidePanelOpen ? "true" : "false"}
+          data-tabs-replaced={inspectorShowsSessions ? "true" : undefined}
+          data-artifact-resizing={artifactResizing ? "true" : undefined}
+          data-navigation-hidden={navigationHidden ? "true" : undefined}
+          dir={getLocaleDirection(locale)}
+          style={
+            {
+              ...(navigationHidden
+                ? {
+                    "--workspace-artifact-default-width": "min(40rem, 50cqi)",
+                  }
+                : {}),
+              ...(effectiveArtifactWidth === null
+                ? {}
+                : {
+                    "--workspace-artifact-width": `${effectiveArtifactWidth}px`,
+                  }),
+            } as CSSProperties
+          }
         >
-          {navigationHidden ? skipLink : null}
-          {conversationHeader}
-          {!navigationHidden && !selectedAgentIsDraft ? (
-            <div data-keyboard-region="sessions" className="contents">
-              <SessionTabs
-                locale={locale}
-                dictionary={dictionary}
-                openSessions={openSessions}
-                activeThreadId={activeThreadId}
-                selectedAgentId={selectedAgentId}
-                onOpenSession={onOpenSession}
-                onCloseSession={onCloseSession}
-                onCreateSession={onCreateSession}
-                onActionError={onActionError}
-                threadListRuntime={threadListRuntime}
-                sessionActions={sessionActions}
-                surface={surface}
-                sessionMenu={sessionMenu}
-                replaced={inspectorShowsSessions}
-              />
-            </div>
-          ) : null}
-          {/* The one Sessions-pane toggle rides the conversation's end edge, so it
-              sits beside the inspector and travels with it. An App view in the
-              pane brings its own close control instead. */}
-          {inspectorAvailable && !sidePanelOpen ? (
-            <Button
-              className={styles.desktopInspectorToggle}
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={
-                effectiveInspectorOpen
-                  ? dictionary.actions.hideAgentDetails
-                  : dictionary.actions.showAgentDetails
-              }
-              aria-controls="workspace-agent-inspector"
-              aria-expanded={effectiveInspectorOpen}
-              onClick={toggleDesktopInspector}
-            >
-              {effectiveInspectorOpen ? (
-                <PanelRightClose
-                  style={{
-                    transform: locale === "he" ? "scaleX(-1)" : undefined,
-                  }}
-                />
-              ) : (
-                <PanelRightOpen
-                  style={{
-                    transform: locale === "he" ? "scaleX(-1)" : undefined,
-                  }}
-                />
-              )}
-            </Button>
-          ) : null}
-          {creatorNotice ? (
-            <div className={cn("px-4 pt-3", styles.conversationNotice)}>
-              <SystemNotice tone="info" title={creatorNotice} locale={locale} />
-            </div>
-          ) : null}
-          {tailnet?.state === "needs_login" ? (
-            <div className={cn("px-4 pt-3", styles.conversationNotice)}>
-              <TailnetNotice
-                tailnet={tailnet}
-                locale={locale}
-                dictionary={dictionary}
-              />
-            </div>
-          ) : null}
-          {/* The ask persists until answered, so it sits above the conversation
-              instead of over the composer. */}
-          {!navigationHidden && !modalDrawerOpen ? (
-            <div className={styles.conversationNotice}>
-              <ActivityAsk dictionary={dictionary} settings={browserSettings} />
-            </div>
-          ) : null}
-          <main
-            className={styles.conversation}
-            data-keyboard-region="conversation"
-            aria-label={dictionary.workspace.conversation}
-          >
-            <div
-              className={styles.conversationPanel}
-              id="workspace-conversation-panel"
-              role={inspectorShowsSessions ? "region" : "tabpanel"}
-              aria-labelledby={inspectorShowsSessions ? undefined : activeTabId}
-              aria-label={
-                inspectorShowsSessions ? activeSession?.title : undefined
-              }
-              tabIndex={-1}
-            >
-              <OpenAppSettingsContext.Provider value={openAppSettings}>
-                {children}
-              </OpenAppSettingsContext.Provider>
-            </div>
-          </main>
-        </div>
+          {!navigationHidden ? skipLink : null}
 
-        {inspectorAvailable || sidePanelOpen ? (
-          <aside
-            ref={artifactPanelRef}
-            id="workspace-agent-inspector"
-            className={styles.desktopInspector}
-            data-keyboard-region="inspector"
-            aria-label={
-              sidePanelOpen
-                ? (sidePanelLabel ?? dictionary.workspace.agentDetails)
-                : dictionary.workspace.agentDetails
-            }
-            aria-hidden={
-              modalDrawerOpen || !effectiveInspectorOpen || undefined
-            }
-            inert={
-              modalDrawerOpen || !effectiveInspectorOpen ? true : undefined
-            }
-            data-collapsed={effectiveInspectorOpen ? undefined : "true"}
-          >
-            {sidePanelOpen ? (
-              <div
-                className={styles.artifactResizeHandle}
-                role="separator"
-                aria-label={`${dictionary.workspace.resizeArtifact} ${(
-                  sidePanelLabel ?? dictionary.workspace.agentDetails
-                ).toLocaleLowerCase(locale)}`}
-                aria-orientation="vertical"
-                aria-valuemin={artifactWidthMin}
-                aria-valuemax={
-                  artifactWidthMaximum ??
-                  Math.max(artifactWidth ?? 0, artifactWidthDefault)
+          {!navigationHidden ? (
+            <header
+              className={styles.mobileHeader}
+              data-under-activity={covered === "activity" || undefined}
+              aria-hidden={modalDrawerOpen || undefined}
+              inert={modalDrawerOpen ? true : undefined}
+            >
+              <Button
+                className={styles.drawerTrigger}
+                ref={agentDrawerTriggerRef}
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-open-navigator
+                aria-label={
+                  !phoneLayout
+                    ? dictionary.actions.openAgents
+                    : selectedAgent &&
+                        mobileNavigator.view === "closed" &&
+                        mobileNavigator.agentId === selectedAgent.id
+                      ? dictionary.mobileNavigation.backTo.replace(
+                          "{name}",
+                          () => selectedAgent.name
+                        )
+                      : dictionary.mobileNavigation.backToAgents
                 }
-                aria-valuenow={effectiveArtifactWidth ?? artifactWidthDefault}
-                tabIndex={0}
-                onKeyDown={onArtifactResizeKeyDown}
-                onPointerDown={onArtifactResizePointerDown}
-                onPointerMove={onArtifactResizePointerMove}
-                onLostPointerCapture={() => setArtifactResizing(false)}
+                aria-expanded={mobileNavigatorOpen}
+                onClick={openMobileNavigator}
+              >
+                <Menu className={styles.menuGlyph} />
+                <ChevronLeft
+                  className={styles.backGlyph}
+                  data-glyph={
+                    covered === "navigator" && pageBeneath === "agents"
+                      ? "leaving"
+                      : undefined
+                  }
+                />
+                {covered === "navigator" &&
+                pageBeneath === "agents" &&
+                appSettings ? (
+                  <Settings
+                    className={styles.nextGlyph}
+                    data-glyph="arriving"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </Button>
+              {selectedAgent ? (
+                <div
+                  className={styles.mobileIdentity}
+                  role="group"
+                  aria-label={[
+                    selectedAgent.name,
+                    activeSession?.title,
+                    activeSession &&
+                      `${dictionary.status.label}: ${sessionStatusLabel(
+                        activeSession.status,
+                        dictionary
+                      )}`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                >
+                  <MobileSessionMenu
+                    session={activeSession}
+                    locale={locale}
+                    dictionary={dictionary}
+                    availability={sessionActions}
+                    handlers={withSessionLinks(
+                      sessionMenu,
+                      selectedAgent.id,
+                      sessionRowMenuCopy(dictionary),
+                      (error) => reportActionError(error, onActionError)
+                    )}
+                    className={styles.mobileIdentityButton}
+                    disabled={selectedAgentIsDraft}
+                    onNewSession={() =>
+                      runAction(
+                        () => onCreateSession(selectedAgent.id),
+                        onActionError
+                      )
+                    }
+                  >
+                    <WorkspaceAgentTile
+                      agent={selectedAgent}
+                      size={28}
+                      watches={
+                        activeSession && {
+                          id: activeSession.sessionId,
+                          status: activeSession.status,
+                        }
+                      }
+                      tells
+                    />
+                    <span className={styles.mobileIdentityText}>
+                      <bdi className={styles.mobileAgentName}>
+                        {selectedAgent.name}
+                      </bdi>
+                      {activeSession ? (
+                        <bdi className={styles.mobileSessionName}>
+                          {activeSession.title}
+                        </bdi>
+                      ) : null}
+                    </span>
+                    {activeSession ? (
+                      <StatusDot
+                        status={activeSession.status}
+                        label={sessionStatusLabel(
+                          activeSession.status,
+                          dictionary
+                        )}
+                      />
+                    ) : null}
+                  </MobileSessionMenu>
+                </div>
+              ) : (
+                <span className={styles.mobileAgentName}>
+                  {dictionary.productName}
+                </span>
+              )}
+              <ActivityBell
+                ref={headerBellRef}
+                {...activityBellProps}
+                next={
+                  covered === "activity" ? (
+                    <SlidersHorizontal />
+                  ) : pageBeneath === "sessions" ? (
+                    <Ellipsis />
+                  ) : undefined
+                }
               />
-            ) : null}
-            {sidePanelOpen && desktopLayout && sidePanel ? (
-              sidePanel
-            ) : (
-              <InspectorPanel
-                key={selectedAgentId ?? "no-agent"}
-                {...inspectorPanelProps}
+              {environmentLabel ? (
+                <span className={styles.environmentLabel}>
+                  {environmentLabel}
+                </span>
+              ) : null}
+            </header>
+          ) : null}
+
+          {!navigationHidden ? (
+            <aside
+              className={styles.desktopAgents}
+              data-keyboard-region="agents"
+              aria-label={dictionary.workspace.agents}
+              aria-hidden={modalDrawerOpen || undefined}
+              inert={modalDrawerOpen ? true : undefined}
+            >
+              <AgentsPanel
+                {...agentsPanelProps}
+                activityButton={
+                  <ActivityBell ref={railBellRef} {...activityBellProps} />
+                }
+                commandsHost
               />
-            )}
-          </aside>
-        ) : null}
+            </aside>
+          ) : null}
 
-        {!navigationHidden ? (
-          <WorkspaceKeyboard
-            locale={locale}
-            rootRef={shellRef}
-            agents={rosterAgents}
-            openSessions={openSessions}
-            olderSessions={olderSessions}
-            selectedAgentId={selectedAgentId}
-            activeThreadId={activeThreadId}
-            agentBuilderAvailable={agentBuilderAvailable}
-            canCreateSession={Boolean(selectedAgentId) && !selectedAgentIsDraft}
-            onSelectAgent={onSelectAgent}
-            onOpenSession={onOpenSession}
-            onCreateSession={onCreateSession}
-            onOpenAgentBuilder={onOpenAgentBuilder}
-            commands={commands}
-            surface={surface}
-          />
-        ) : null}
-
-        {tabUndo ? (
           <div
-            ref={retainUndoFocus}
-            className={styles.tabUndo}
-            role="status"
-            aria-atomic="true"
+            className={styles.conversationColumn}
             aria-hidden={modalDrawerOpen || undefined}
             inert={modalDrawerOpen ? true : undefined}
           >
-            <span>
-              {dictionary.actions.tabClosed}: <bdi>{tabUndo.title}</bdi>
-            </span>
-            <Button
-              variant="ghost"
-              onClick={() => runAction(tabUndo.onUndo, onActionError)}
-            >
-              {dictionary.actions.undo}
-            </Button>
-          </div>
-        ) : null}
-
-        {!navigationHidden ? (
-          <FocusDrawer
-            open={mobileNavigatorOpen}
-            side="start"
-            dir={getLocaleDirection(locale)}
-            container={shellRef}
-            onSwipeOpen={openMobileNavigator}
-            title={
-              mobileNavigator.view === "sessions"
-                ? dictionary.workspace.sessions
-                : dictionary.workspace.agents
-            }
-            closeLabel={dictionary.actions.closePanel}
-            onClose={() => dispatchMobileNavigator({ type: "DISMISS" })}
-            returnFocusRef={agentDrawerTriggerRef}
-            chrome={false}
-            initialFocusSelector="[data-mobile-navigator-heading]"
-          >
-            <MobileNavigator
-              state={mobileNavigator}
-              threadListRuntime={threadListRuntime}
-              pagedAgentId={pagedAgentId}
-              agents={rosterAgents}
-              selectedAgentId={selectedAgentId}
-              activeThreadId={activeThreadId}
-              sessionsByAgentId={
-                [
-                  ...navigationCatalog.values(),
-                ] satisfies MobileAgentSessionCatalog[]
-              }
-              otherAgentsUnread={rosterAgents.some(
-                (agent) =>
-                  agent.unread &&
-                  agent.id !==
-                    (mobileNavigator.view === "sessions"
-                      ? mobileNavigator.agentId
-                      : selectedAgentId)
-              )}
-              locale={locale}
-              copy={mobileNavigatorCopy(dictionary)}
-              availability={sessionActions}
-              sessionMenu={sessionMenu}
-              onActionError={onActionError}
-              onSearchSessions={onSearchSessions}
-              onStateChange={dispatchMobileNavigator}
-              onOpenSession={(agentId, sessionId) =>
-                runAction(
-                  () => onOpenSession(sessionId, agentId),
-                  onActionError
-                )
-              }
-              onCreateSession={(agentId) =>
-                runAction(() => onCreateSession(agentId), onActionError)
-              }
-              onRemoveOpenSession={(agentId, sessionId) =>
-                runAction(
-                  () => onCloseSession(sessionId, agentId),
-                  onActionError
-                )
-              }
-              onNewAgent={
-                agentBuilderAvailable
-                  ? () => {
-                      dispatchMobileNavigator({ type: "DISMISS" })
-                      runAction(onOpenAgentBuilder, onActionError)
-                    }
-                  : undefined
-              }
-              onManageAgents={
-                onManageAgents
-                  ? () => {
-                      dispatchMobileNavigator({ type: "DISMISS" })
-                      onManageAgents()
-                    }
-                  : undefined
-              }
-              settings={appSettings}
-              agentSettings={appSettings ? agentSettings : undefined}
-              preferences={
-                <WorkspacePreferences
+            {navigationHidden ? skipLink : null}
+            {conversationHeader}
+            {!navigationHidden && !selectedAgentIsDraft ? (
+              <div data-keyboard-region="sessions" className="contents">
+                <SessionTabs
                   locale={locale}
                   dictionary={dictionary}
-                  commandsHost
+                  openSessions={openSessions}
+                  activeThreadId={activeThreadId}
+                  selectedAgentId={selectedAgentId}
+                  onOpenSession={onOpenSession}
+                  onCloseSession={onCloseSession}
+                  onCreateSession={onCreateSession}
+                  onActionError={onActionError}
+                  threadListRuntime={threadListRuntime}
+                  sessionActions={sessionActions}
+                  surface={surface}
+                  sessionMenu={sessionMenu}
+                  replaced={inspectorShowsSessions}
                 />
+              </div>
+            ) : null}
+            {/* The one Sessions-pane toggle rides the conversation's end edge, so it
+              sits beside the inspector and travels with it. An App view in the
+              pane brings its own close control instead. */}
+            {inspectorAvailable && !sidePanelOpen ? (
+              <Button
+                className={styles.desktopInspectorToggle}
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={
+                  effectiveInspectorOpen
+                    ? dictionary.actions.hideAgentDetails
+                    : dictionary.actions.showAgentDetails
+                }
+                aria-controls="workspace-agent-inspector"
+                aria-expanded={effectiveInspectorOpen}
+                onClick={toggleDesktopInspector}
+              >
+                {effectiveInspectorOpen ? (
+                  <PanelRightClose
+                    style={{
+                      transform: locale === "he" ? "scaleX(-1)" : undefined,
+                    }}
+                  />
+                ) : (
+                  <PanelRightOpen
+                    style={{
+                      transform: locale === "he" ? "scaleX(-1)" : undefined,
+                    }}
+                  />
+                )}
+              </Button>
+            ) : null}
+            {creatorNotice ? (
+              <div className={cn("px-4 pt-3", styles.conversationNotice)}>
+                <SystemNotice
+                  tone="info"
+                  title={creatorNotice}
+                  locale={locale}
+                />
+              </div>
+            ) : null}
+            {tailnet?.state === "needs_login" ? (
+              <div className={cn("px-4 pt-3", styles.conversationNotice)}>
+                <TailnetNotice
+                  tailnet={tailnet}
+                  locale={locale}
+                  dictionary={dictionary}
+                />
+              </div>
+            ) : null}
+            {/* The ask persists until answered, so it sits above the conversation
+              instead of over the composer. */}
+            {!navigationHidden && !modalDrawerOpen ? (
+              <div className={styles.conversationNotice}>
+                <ActivityAsk
+                  dictionary={dictionary}
+                  settings={browserSettings}
+                />
+              </div>
+            ) : null}
+            <main
+              className={styles.conversation}
+              data-keyboard-region="conversation"
+              aria-label={dictionary.workspace.conversation}
+            >
+              <div
+                className={styles.conversationPanel}
+                id="workspace-conversation-panel"
+                role={inspectorShowsSessions ? "region" : "tabpanel"}
+                aria-labelledby={
+                  inspectorShowsSessions ? undefined : activeTabId
+                }
+                aria-label={
+                  inspectorShowsSessions ? activeSession?.title : undefined
+                }
+                tabIndex={-1}
+              >
+                <OpenAppSettingsContext.Provider
+                  value={openSettingsPage("server")}
+                >
+                  {children}
+                </OpenAppSettingsContext.Provider>
+              </div>
+            </main>
+          </div>
+
+          {inspectorAvailable || sidePanelOpen ? (
+            <aside
+              ref={artifactPanelRef}
+              id="workspace-agent-inspector"
+              className={styles.desktopInspector}
+              data-keyboard-region="inspector"
+              aria-label={
+                sidePanelOpen
+                  ? (sidePanelLabel ?? dictionary.workspace.agentDetails)
+                  : dictionary.workspace.agentDetails
               }
-              renderAgentIcon={(agent) => (
-                <WorkspaceAgentTile agent={agent} size={32} />
+              aria-hidden={
+                modalDrawerOpen || !effectiveInspectorOpen || undefined
+              }
+              inert={
+                modalDrawerOpen || !effectiveInspectorOpen ? true : undefined
+              }
+              data-collapsed={effectiveInspectorOpen ? undefined : "true"}
+            >
+              {sidePanelOpen ? (
+                <div
+                  className={styles.artifactResizeHandle}
+                  role="separator"
+                  aria-label={`${dictionary.workspace.resizeArtifact} ${(
+                    sidePanelLabel ?? dictionary.workspace.agentDetails
+                  ).toLocaleLowerCase(locale)}`}
+                  aria-orientation="vertical"
+                  aria-valuemin={artifactWidthMin}
+                  aria-valuemax={
+                    artifactWidthMaximum ??
+                    Math.max(artifactWidth ?? 0, artifactWidthDefault)
+                  }
+                  aria-valuenow={effectiveArtifactWidth ?? artifactWidthDefault}
+                  tabIndex={0}
+                  onKeyDown={onArtifactResizeKeyDown}
+                  onPointerDown={onArtifactResizePointerDown}
+                  onPointerMove={onArtifactResizePointerMove}
+                  onLostPointerCapture={() => setArtifactResizing(false)}
+                />
+              ) : null}
+              {sidePanelOpen && desktopLayout && sidePanel ? (
+                sidePanel
+              ) : (
+                <InspectorPanel
+                  key={selectedAgentId ?? "no-agent"}
+                  {...inspectorPanelProps}
+                />
               )}
-              agentMenu={agentMenu}
+            </aside>
+          ) : null}
+
+          {!navigationHidden ? (
+            <WorkspaceKeyboard
+              locale={locale}
+              rootRef={shellRef}
+              agents={rosterAgents}
+              openSessions={openSessions}
+              olderSessions={olderSessions}
+              selectedAgentId={selectedAgentId}
+              activeThreadId={activeThreadId}
+              agentBuilderAvailable={agentBuilderAvailable}
+              canCreateSession={
+                Boolean(selectedAgentId) && !selectedAgentIsDraft
+              }
+              onSelectAgent={onSelectAgent}
+              onOpenSession={onOpenSession}
+              onCreateSession={onCreateSession}
+              onOpenAgentBuilder={onOpenAgentBuilder}
+              commands={commands}
+              surface={surface}
             />
-          </FocusDrawer>
-        ) : null}
+          ) : null}
 
-        <FocusDrawer
-          open={artifactDrawerOpen}
-          side="end"
-          dir={getLocaleDirection(locale)}
-          container={shellRef}
-          title={sidePanelLabel ?? dictionary.workspace.agentDetails}
-          closeLabel={dictionary.actions.closePanel}
-          onClose={() => onCloseSidePanel?.()}
-          chrome={false}
-        >
-          {sidePanel}
-        </FocusDrawer>
+          {mobileNavigatorOpen ? null : undoBar}
 
-        {sessionDialog?.kind === "rename" && onRenameSession ? (
-          <SessionRenameDialog
-            key={sessionDialog.sessionId}
-            open
-            locale={locale}
-            copy={{
-              title: dictionary.actions.renameSessionTitle,
-              label: dictionary.actions.sessionTitleLabel,
-              save: dictionary.actions.save,
-              cancel: dictionary.actions.cancel,
-            }}
-            sessionTitle={sessionDialog.title}
-            finalFocus={() => sessionDialogOpener(sessionDialog.sessionId)}
-            onOpenChange={(open) => {
-              if (!open) setSessionDialog(null)
-            }}
-            onSave={(title) => {
-              setSessionDialog(null)
-              runAction(
-                () => onRenameSession(sessionDialog.sessionId, title),
-                onActionError
-              )
-            }}
-          />
-        ) : null}
+          {!navigationHidden ? (
+            <FocusDrawer
+              open={mobileNavigatorOpen}
+              side="start"
+              dir={getLocaleDirection(locale)}
+              container={shellRef}
+              onSwipeOpen={phoneLayout ? undefined : openMobileNavigator}
+              title={
+                mobileNavigator.view === "sessions"
+                  ? dictionary.workspace.sessions
+                  : mobileNavigator.view === "activity"
+                    ? dictionary.activity.title
+                    : dictionary.workspace.agents
+              }
+              closeLabel={dictionary.actions.closePanel}
+              onClose={() => dispatchMobileNavigator({ type: "DISMISS" })}
+              returnFocusRef={agentDrawerTriggerRef}
+              chrome={false}
+              swipeToClose={!phoneLayout}
+              keepMounted={phoneLayout && appSettings !== undefined}
+              initialFocusSelector="[data-mobile-navigator-heading]"
+            >
+              <MobileNavigator
+                state={mobileNavigator}
+                loading={catalogLoading}
+                title={dictionary.productName}
+                bell={<ActivityBell {...activityBellProps} />}
+                activity={{
+                  ...activityPanelProps,
+                  agents: rosterAgents,
+                  onOpened: () => dispatchMobileNavigator({ type: "DISMISS" }),
+                }}
+                threadListRuntime={threadListRuntime}
+                pagedAgentId={pagedAgentId}
+                agents={rosterAgents}
+                selectedAgentId={selectedAgentId}
+                activeThreadId={activeThreadId}
+                sessionsByAgentId={
+                  [
+                    ...navigationCatalog.values(),
+                  ] satisfies MobileAgentSessionCatalog[]
+                }
+                otherAgents={combineAttention(
+                  rosterAgents.flatMap(({ id, muted, attention }) =>
+                    muted ||
+                    !attention ||
+                    id ===
+                      (mobileNavigator.view === "sessions"
+                        ? mobileNavigator.agentId
+                        : selectedAgentId)
+                      ? []
+                      : [attention]
+                  )
+                )}
+                locale={locale}
+                copy={mobileNavigatorCopy(dictionary)}
+                availability={sessionActions}
+                sessionMenu={sessionMenu}
+                onActionError={onActionError}
+                onSearchSessions={onSearchSessions}
+                onStateChange={dispatchMobileNavigator}
+                onOpenSession={(agentId, sessionId) =>
+                  runAction(
+                    () => onOpenSession(sessionId, agentId),
+                    onActionError
+                  )
+                }
+                onCreateSession={(agentId) =>
+                  runAction(() => onCreateSession(agentId), onActionError)
+                }
+                onRemoveOpenSession={(agentId, sessionId) =>
+                  runAction(
+                    () => onCloseSession(sessionId, agentId),
+                    onActionError
+                  )
+                }
+                onNewAgent={
+                  agentBuilderAvailable
+                    ? () => {
+                        dispatchMobileNavigator({ type: "DISMISS" })
+                        runAction(onOpenAgentBuilder, onActionError)
+                      }
+                    : undefined
+                }
+                onManageAgents={
+                  onManageAgents
+                    ? () => {
+                        dispatchMobileNavigator({ type: "DISMISS" })
+                        onManageAgents()
+                      }
+                    : undefined
+                }
+                settings={appSettings}
+                settingsPages={
+                  appSettings && host.kind === "app"
+                    ? {
+                        server: {
+                          title: dictionary.nativeApp.settings.address,
+                          content: (
+                            <Suspense fallback={null}>
+                              <AppServerSettings
+                                dictionary={dictionary}
+                                host={host}
+                                tailnet={tailnet}
+                              />
+                            </Suspense>
+                          ),
+                        },
+                        notifications: {
+                          title: dictionary.nativeApp.settings.notifications,
+                          content: (
+                            <Suspense fallback={null}>
+                              <AppNotificationsPage
+                                dictionary={dictionary}
+                                host={host}
+                                settings={browserSettings}
+                              />
+                            </Suspense>
+                          ),
+                        },
+                      }
+                    : undefined
+                }
+                agentSettings={appSettings ? agentSettings : undefined}
+                preferences={
+                  <WorkspacePreferences
+                    locale={locale}
+                    dictionary={dictionary}
+                    commandsHost
+                  />
+                }
+                renderAgentIcon={(agent, size) => (
+                  <WorkspaceAgentTile
+                    agent={agent}
+                    size={size}
+                    watches={{
+                      id: agent.id,
+                      status: agent.attention?.failed ? "failed" : agent.status,
+                    }}
+                  />
+                )}
+                agentMenu={agentMenu}
+                notice={undoBar}
+              />
+            </FocusDrawer>
+          ) : null}
 
-        {onDiscardDraft && draftDiscard ? (
-          <SessionDeleteDialog
-            key={draftDiscard.agentId}
-            open
-            locale={locale}
-            copy={{
-              title: dictionary.creator.discardTitle,
-              description: dictionary.creator.discardDescription,
-              confirm: dictionary.actions.discardDraft,
-              cancel: dictionary.actions.cancel,
-            }}
-            sessionTitle={draftDiscard.name}
-            onOpenChange={(open) => {
-              if (!open) setDraftDiscard(null)
-            }}
-            onConfirm={() => {
-              const { agentId } = draftDiscard
-              setDraftDiscard(null)
-              runAction(() => onDiscardDraft(agentId), onActionError)
-            }}
-          />
-        ) : null}
-
-        {sessionDialog?.kind === "delete" && onDeleteSession ? (
-          <SessionDeleteDialog
-            key={sessionDialog.sessionId}
-            open
-            locale={locale}
-            copy={{
-              title: dictionary.actions.deleteSessionTitle,
-              description: dictionary.actions.deleteSessionDescription,
-              confirm: dictionary.actions.deleteSessionConfirm,
-              cancel: dictionary.actions.cancel,
-            }}
-            sessionTitle={sessionDialog.title}
-            finalFocus={() => sessionDialogOpener(sessionDialog.sessionId)}
-            onOpenChange={(open) => {
-              if (!open) setSessionDialog(null)
-            }}
-            onConfirm={() => {
-              setSessionDialog(null)
-              runAction(
-                () => onDeleteSession(sessionDialog.sessionId),
-                onActionError
-              )
-            }}
-          />
-        ) : null}
-
-        {!navigationHidden && !modalDrawerOpen ? (
-          <ActivityNotice
-            notice={activity?.notice ?? null}
-            dictionary={dictionary}
-            onOpen={openActivity}
-            onDismiss={() => activity?.dismissNotice()}
-          />
-        ) : null}
-        {!navigationHidden ? (
           <FocusDrawer
-            open={activityOpen}
-            desktop
+            open={artifactDrawerOpen}
             side="end"
             dir={getLocaleDirection(locale)}
             container={shellRef}
-            title={dictionary.activity.title}
+            title={sidePanelLabel ?? dictionary.workspace.agentDetails}
             closeLabel={dictionary.actions.closePanel}
-            onClose={() => setActivityOpen(false)}
-            returnFocusRef={desktopLayout ? railBellRef : headerBellRef}
+            onClose={() => onCloseSidePanel?.()}
+            chrome={false}
           >
-            <ActivityPanel
-              activity={activity}
-              locale={locale}
-              dictionary={dictionary}
-              settings={browserSettings}
-              onOpened={() => setActivityOpen(false)}
-            />
+            {sidePanel}
           </FocusDrawer>
-        ) : null}
-      </section>
-    </div>
+
+          {sessionDialog?.kind === "rename" && onRenameSession ? (
+            <SessionRenameDialog
+              key={sessionDialog.sessionId}
+              open
+              locale={locale}
+              copy={{
+                title: dictionary.actions.renameSessionTitle,
+                label: dictionary.actions.sessionTitleLabel,
+                save: dictionary.actions.save,
+                cancel: dictionary.actions.cancel,
+              }}
+              sessionTitle={sessionDialog.title}
+              finalFocus={() => sessionDialogOpener(sessionDialog.sessionId)}
+              onOpenChange={(open) => {
+                if (!open) setSessionDialog(null)
+              }}
+              onSave={(title) => {
+                setSessionDialog(null)
+                runAction(
+                  () => onRenameSession(sessionDialog.sessionId, title),
+                  onActionError
+                )
+              }}
+            />
+          ) : null}
+
+          {onDiscardDraft && draftDiscard ? (
+            <SessionDeleteDialog
+              key={draftDiscard.agentId}
+              open
+              locale={locale}
+              copy={{
+                title: dictionary.creator.discardTitle,
+                description: dictionary.creator.discardDescription,
+                confirm: dictionary.actions.discardDraft,
+                cancel: dictionary.actions.cancel,
+              }}
+              sessionTitle={draftDiscard.name}
+              onOpenChange={(open) => {
+                if (!open) setDraftDiscard(null)
+              }}
+              onConfirm={() => {
+                const { agentId } = draftDiscard
+                setDraftDiscard(null)
+                runAction(() => onDiscardDraft(agentId), onActionError)
+              }}
+            />
+          ) : null}
+
+          {sessionDialog?.kind === "delete" && onDeleteSession ? (
+            <SessionDeleteDialog
+              key={sessionDialog.sessionId}
+              open
+              locale={locale}
+              copy={{
+                title: dictionary.actions.deleteSessionTitle,
+                description: dictionary.actions.deleteSessionDescription,
+                confirm: dictionary.actions.deleteSessionConfirm,
+                cancel: dictionary.actions.cancel,
+              }}
+              sessionTitle={sessionDialog.title}
+              finalFocus={() => sessionDialogOpener(sessionDialog.sessionId)}
+              onOpenChange={(open) => {
+                if (!open) setSessionDialog(null)
+              }}
+              onConfirm={() => {
+                setSessionDialog(null)
+                runAction(
+                  () => onDeleteSession(sessionDialog.sessionId),
+                  onActionError
+                )
+              }}
+            />
+          ) : null}
+
+          {!navigationHidden && !modalDrawerOpen ? (
+            <ActivityNotice
+              notice={activity?.notice ?? null}
+              dictionary={dictionary}
+              onOpen={openActivity}
+              onDismiss={() => activity?.dismissNotice()}
+            />
+          ) : null}
+          {!navigationHidden ? (
+            <FocusDrawer
+              open={activityOpen}
+              desktop
+              side="end"
+              dir={getLocaleDirection(locale)}
+              container={shellRef}
+              title={dictionary.activity.title}
+              closeLabel={dictionary.actions.closePanel}
+              onClose={() => setActivityOpen(false)}
+              returnFocusRef={desktopLayout ? railBellRef : headerBellRef}
+            >
+              <ActivityPanel
+                {...activityPanelProps}
+                onOpened={() => setActivityOpen(false)}
+              />
+            </FocusDrawer>
+          ) : null}
+        </section>
+      </div>
+    </Drawer.Provider>
   )
 }

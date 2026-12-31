@@ -1,9 +1,11 @@
 "use client"
 
 import { ContextMenu } from "@base-ui/react/context-menu"
-import { Bell, BellOff, EyeOff, Trash2 } from "lucide-react"
+import { Menu } from "@base-ui/react/menu"
+import { Bell, BellOff, Ellipsis, EyeOff, Trash2 } from "lucide-react"
 import { useRef, type ReactElement } from "react"
 
+import { Button } from "@/components/ui/button"
 import {
   MenuPopup,
   useMenuPopupMount,
@@ -14,6 +16,8 @@ import type { Dictionary } from "@/lib/i18n/dictionary"
 import { isDraftAgentId } from "@/runtime-adapters/draft-agents"
 
 export type AgentRowMenuCopy = {
+  /** Names the visible menu button. */
+  actions: string
   mute: string
   unmute: string
   hide: string
@@ -22,6 +26,7 @@ export type AgentRowMenuCopy = {
 
 export function agentRowMenuCopy(dictionary: Dictionary): AgentRowMenuCopy {
   return {
+    actions: dictionary.actions.agentActions,
     mute: dictionary.actions.muteNotifications,
     unmute: dictionary.actions.unmuteNotifications,
     hide: dictionary.actions.hideAgent,
@@ -107,7 +112,7 @@ export function AgentRowContextMenu({
   children: ReactElement
 }) {
   const triggerRef = useRef<HTMLDivElement>(null)
-  const popup = useMenuPopupMount()
+  const popup = useMenuPopupMount(undefined, triggerRef)
   const entries = agentMenuEntries(agentId, copy, handlers)
   if (!entries.items.length && !entries.destructive) return children
 
@@ -117,14 +122,56 @@ export function AgentRowContextMenu({
         ref={triggerRef}
         render={children}
         className="select-none"
+        data-lifts=""
       />
       {popup.mounted ? (
         <MenuPopup
           entries={entries}
           dir={getLocaleDirection(locale)}
+          held={triggerRef}
+          lift={popup.lift}
           finalFocus={() => triggerRef.current}
         />
       ) : null}
     </ContextMenu.Root>
+  )
+}
+
+/** The same menu behind a visible button, on the phone's Agent page. */
+export function AgentRowMenuButton({
+  agentId,
+  label,
+  locale,
+  copy,
+  className,
+  hold,
+  ...handlers
+}: AgentRowMenuHandlers & {
+  /** One of a phone page's round controls, which stay while pages move. */
+  hold?: boolean
+  agentId: string
+  /** The Agent the menu acts on. */
+  label: string
+  locale: Locale
+  copy: AgentRowMenuCopy
+  className?: string
+}) {
+  const popup = useMenuPopupMount()
+  const entries = agentMenuEntries(agentId, copy, handlers)
+  if (!entries.items.length && !entries.destructive) return null
+
+  return (
+    <Menu.Root {...popup.rootProps}>
+      <Menu.Trigger
+        render={<Button variant="ghost" size="icon" className={className} />}
+        aria-label={`${copy.actions}: ${label}`}
+        data-hold={hold ? "end" : undefined}
+      >
+        <Ellipsis aria-hidden="true" />
+      </Menu.Trigger>
+      {popup.mounted ? (
+        <MenuPopup entries={entries} dir={getLocaleDirection(locale)} />
+      ) : null}
+    </Menu.Root>
   )
 }

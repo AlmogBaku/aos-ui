@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import type { SessionMetadata } from "@/runtime-adapters/contracts"
 
-import { attentionLevel, bellSessions, railSessions } from "./attention-level"
+import {
+  attentionLevel,
+  bellSessions,
+  combineAttention,
+  railSessions,
+} from "./attention-level"
 
 const session = (
   sessionId: string,
@@ -122,5 +127,20 @@ describe("the inbox set and the bell set", () => {
     expect(tiles.reduce((total, tile) => total + tile.count, 0)).toBe(
       bell.count
     )
+  })
+})
+
+describe("combineAttention", () => {
+  it("adds the counts, leads with what waits, and leaves a run out", () => {
+    expect(
+      combineAttention([
+        { count: 2, waiting: 0, failed: 1, top: "failed" },
+        { count: 1, waiting: 1, failed: 0, top: "waiting" },
+        { count: 0, waiting: 0, failed: 0, top: "running" },
+      ])
+    ).toEqual({ count: 3, waiting: 1, failed: 1, top: "waiting" })
+    expect(
+      combineAttention([{ count: 0, waiting: 0, failed: 0, top: "running" }])
+    ).toMatchObject({ count: 0, top: null })
   })
 })

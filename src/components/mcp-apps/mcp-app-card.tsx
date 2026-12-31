@@ -251,7 +251,15 @@ function HostedMcpApp({
       lang={locale}
     >
       {state.status === "failed" ? (
-        <AppUnavailable onTryAgain={state.mayRecover ? tryAgain : undefined} />
+        <AppUnavailable
+          {...(state.mayRecover && isMacScreen(toolName)
+            ? {
+                title: labels.mcpApp.macUnreachable,
+                detail: labels.mcpApp.macUnreachableDetail,
+              }
+            : undefined)}
+          onTryAgain={state.mayRecover ? tryAgain : undefined}
+        />
       ) : state.status === "loading" ? (
         <AppLoading />
       ) : (
@@ -280,6 +288,10 @@ function HostedMcpApp({
     </div>
   )
 }
+
+/** The live screen AOS serves from a Mac, whatever that Mac is called. */
+const isMacScreen = (toolName: string | undefined) =>
+  /^mcp__.+__show_screen$/.test(toolName ?? "")
 
 /** `mcp__guest_desktop__open_desktop` reads as `Guest desktop`; any other tool keeps its name. */
 const appName = (toolName: string) => {

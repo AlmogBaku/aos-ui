@@ -108,10 +108,15 @@ function toModelGroups(
   return groups
 }
 
+/** 40rem, where the workspace shows one page at a time. */
+const PHONE_WIDTH = 640
+
 type ModelSelectorContextValue = {
   readonly models: readonly ModelOption[]
   readonly selection: ModelSelectorSelectionState
   readonly labels: ModelSelectorLabels
+  readonly trigger: HTMLButtonElement | null
+  readonly setTrigger: (trigger: HTMLButtonElement | null) => void
   /** Reasoning efforts of the selected model; absent when it reports none. */
   readonly efforts?: readonly string[] | undefined
   readonly effortValue?: string | undefined
@@ -182,8 +187,11 @@ export function ModelSelectorRoot({
       filter.contains(model, query, modelSearchText),
     [filter]
   )
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null)
   const context = useMemo(
     () => ({
+      trigger,
+      setTrigger,
       models,
       selection,
       labels,
@@ -191,7 +199,7 @@ export function ModelSelectorRoot({
       effortValue,
       onEffortChange,
     }),
-    [models, selection, labels, efforts, effortValue, onEffortChange]
+    [trigger, models, selection, labels, efforts, effortValue, onEffortChange]
   )
 
   return (
@@ -237,12 +245,14 @@ export function ModelSelectorTrigger({
   children,
   ...props
 }: ModelSelectorTriggerProps) {
+  const { setTrigger } = useModelSelectorContext()
   const context = useModelSelectorContext()
   const { labels } = context
   const level = currentEffort(context)
   const pending = context.selection.status === "pending"
   return (
     <ComboboxTrigger
+      ref={setTrigger}
       aria-busy={pending || undefined}
       data-slot="model-selector-trigger"
       className={cn(
@@ -371,17 +381,24 @@ export function ModelSelectorContent({
   /** Defaults to searching only once the roster stops fitting on screen. */
   searchable?: boolean | undefined
 }) {
-  const { labels, models, selection } = useModelSelectorContext()
+  const { labels, models, selection, trigger } = useModelSelectorContext()
   const direction = useDirection()
   const showSearch = searchable ?? models.length > 8
 
+  // On a phone the menu stands on the composer, not over what is written in it.
+  const anchor = () => {
+    const composer = trigger?.closest('[data-slot="aui_composer-shell"]')
+    return composer && composer.clientWidth < PHONE_WIDTH ? composer : trigger
+  }
+
   return (
     <ComboboxContent
+      anchor={anchor}
       align="start"
       className={cn(
         // Wide enough for a provider-qualified name and its description, and
         // rounded like the rest of the composer's popovers.
-        "w-80 rounded-xl motion-reduce:animate-none",
+        "w-80 rounded-xl data-[chips=true]:min-w-0 motion-reduce:animate-none",
         className
       )}
       data-slot="model-selector-content"

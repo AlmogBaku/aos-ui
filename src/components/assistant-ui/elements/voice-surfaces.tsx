@@ -12,7 +12,7 @@ export const iconSwap =
   "[grid-area:1/1] transition-[opacity,scale,filter] duration-200 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none"
 export const iconSwapIn = "scale-100 opacity-100 blur-none"
 export const iconSwapOut = "scale-[0.25] opacity-0 blur-[4px]"
-export const mono = "font-mono text-[11px] tracking-tight"
+export const mono = "font-mono text-xs tracking-tight"
 
 export function ShimmerLabel({
   active = true,

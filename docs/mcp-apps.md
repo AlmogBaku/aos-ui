@@ -217,15 +217,15 @@ Even though the Agent HTML frame is opaque, it has two capabilities:
 
 ## Host requests
 
-| Request                   | Behavior                                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------------------- |
-| `tools/call`              | Calls an app-visible tool on the view's own server; a tool with no `visibility` is visible        |
+| Request                   | Behavior                                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `tools/call`              | Calls an app-visible tool on the view's own server; a tool with no `visibility` is visible                           |
 | `resources/read`          | Reads a `ui://` resource on the view's own server, or reads one of the view's own file addresses through that server |
-| `ui/open-link`            | Opens an `https` URL, or one of the view's own files, in a new tab                                |
-| `ui/download-file`        | Saves one of the view's own files; offered only to a view given files                             |
-| `ui/message`              | Sends a user text message into the same conversation; other content is refused                    |
-| `ui/request-display-mode` | Grants `inline`, `fullscreen`, or `pip` if the view declared it; otherwise keeps the current mode |
-| `ui/update-model-context` | Refused                                                                                           |
+| `ui/open-link`            | Opens an `https` URL, or one of the view's own files, in a new tab                                                   |
+| `ui/download-file`        | Saves one of the view's own files; offered only to a view given files                                                |
+| `ui/message`              | Sends a user text message into the same conversation; other content is refused                                       |
+| `ui/request-display-mode` | Grants `inline`, `fullscreen`, or `pip` if the view declared it; otherwise keeps the current mode                    |
+| `ui/update-model-context` | Refused                                                                                                              |
 
 Every request goes through the gateway, scoped to the tool call's own Session.
 The browser never talks to the MCP server. The page may answer a repeated

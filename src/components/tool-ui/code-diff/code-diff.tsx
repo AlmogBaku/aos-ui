@@ -29,10 +29,8 @@ import type { FileDiffMetadata, ThemesType } from "@pierre/diffs"
 import { Copy, Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import type { ToolDiffLabels } from "../locale"
-import { useCopyToClipboard } from "../shared/use-copy-to-clipboard"
+import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import { Button, cn } from "./_adapter"
-
-const COPY_ID = "codediff-code"
 
 const PIERRE_THEMES: ThemesType = {
   dark: "github-dark",
@@ -200,8 +198,7 @@ function CodeDiffRoot({
 }: CodeDiffRootProps) {
   const resolvedTheme = useResolvedTheme()
   const [expandedState, setExpandedState] = useState(defaultExpanded)
-  const { copiedId, copy } = useCopyToClipboard()
-  const isCopied = copiedId === COPY_ID
+  const { isCopied, copy } = useCopyToClipboard()
 
   const expanded = expandedProp ?? expandedState
   const setExpanded = useCallback(
@@ -272,7 +269,7 @@ function CodeDiffRoot({
   const isCollapsed = shouldCollapse && !expanded
 
   const copyCode = useCallback(() => {
-    void copy(copyableCode, COPY_ID)
+    copy(copyableCode)
   }, [copyableCode, copy])
 
   const toggleExpanded = useCallback(() => {

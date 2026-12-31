@@ -12,6 +12,12 @@ export type ClosedSessionTab = {
   clearedLastSelected?: boolean
 }
 
+/** What the last action was, with what taking it back needs. */
+export type UndoableAction =
+  | ({ kind: "closed" } & ClosedSessionTab)
+  | { kind: "archived"; agentId: string; sessionId: string; title: string }
+  | { kind: "hidden"; agentId: string; title: string }
+
 export function neighborAfterClose(
   ids: readonly string[],
   closed: string,
@@ -37,15 +43,15 @@ export function restoreBackgroundLastSelected(
 }
 
 export function useSessionTabUndo() {
-  const [pending, setPending] = useState<ClosedSessionTab | null>(null)
-  const latest = useRef<ClosedSessionTab | null>(null)
+  const [pending, setPending] = useState<UndoableAction | null>(null)
+  const latest = useRef<UndoableAction | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
 
-  function remember(tab: ClosedSessionTab) {
+  function remember(action: UndoableAction) {
     clearTimeout(timer.current)
-    latest.current = tab
-    setPending(tab)
+    latest.current = action
+    setPending(action)
     timer.current = setTimeout(() => {
       latest.current = null
       setPending(null)
@@ -54,10 +60,10 @@ export function useSessionTabUndo() {
 
   function take() {
     clearTimeout(timer.current)
-    const tab = latest.current
+    const action = latest.current
     latest.current = null
     setPending(null)
-    return tab
+    return action
   }
 
   return { pending, remember, take }

@@ -16,13 +16,13 @@ opaque Session observation. Each runtime adapter should own its official client,
 native identities, connection topology, replay/reconciliation, and cancellation
 mapping.
 
-| Runtime | Native connection and event model | Native Session/run identity | Resume/reconnect and stop |
-| --- | --- | --- | --- |
-| Hermes | One persistent JSON-RPC WebSocket per exact backend scope, multiplexing Sessions | Durable stored ID plus process-local live ID | `session.resume` remaps stored to live identity; socket replay uses Session sequence; interruption uses the live Session |
+| Runtime  | Native connection and event model                                                                    | Native Session/run identity                                                                             | Resume/reconnect and stop                                                                                                            |
+| -------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Hermes   | One persistent JSON-RPC WebSocket per exact backend scope, multiplexing Sessions                     | Durable stored ID plus process-local live ID                                                            | `session.resume` remaps stored to live identity; socket replay uses Session sequence; interruption uses the live Session             |
 | OpenCode | Ordinary HTTP RPCs; SSE is available as a server-wide live stream or a replayable per-Session stream | Stable `sessionID`; admitted prompt has a caller-supplied or generated message ID, but no public run ID | Reopen Session SSE from a durable aggregate sequence; `prompt.resume` is a wake flag, not identity resume; interrupt is Session-wide |
-| OpenClaw | One persistent, multiplexed WebSocket per authenticated client/listener | Stable `sessionKey`, rotating transcript-generation `sessionId`, and native `runId` | Reconnect the client, resubscribe, and reconcile from history/current active runs; abort can target an exact `runId` |
+| OpenClaw | One persistent, multiplexed WebSocket per authenticated client/listener                              | Stable `sessionKey`, rotating transcript-generation `sessionId`, and native `runId`                     | Reconnect the client, resubscribe, and reconcile from history/current active runs; abort can target an exact `runId`                 |
 
-The three runtimes therefore share a lifecycle *shape*, not a connection or
+The three runtimes therefore share a lifecycle _shape_, not a connection or
 Session-resume algorithm.
 
 ## Verified facts

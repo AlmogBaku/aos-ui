@@ -35,13 +35,13 @@ one origin. Read each program's log wherever you run it. Keep any access log in 
 reverse proxy free of query strings, because a file address carries its file
 access token in the query.
 
-| Response | Where it comes from |
-| --- | --- |
-| `421 Misdirected Request` | The gateway: the request's `Host` is not one of the listener's origins or exactly `localhost`, `127.0.0.1`, or `[::1]`. List the origin the browser uses in the gateway configuration, and keep your reverse proxy from rewriting `Host`. |
-| `502 Bad Gateway` | Your reverse proxy cannot reach the web server or the gateway port it targets. On the guest `/api/v1` with no gateway guest listener, turn the web server's guest listener off too; see [Run without the guest listener](deployment.md#run-without-the-guest-listener). |
-| `404` on an `/api` path | The web server answers no `/api` path, and the gateway answers nothing outside `/api/v1`; operator-only gateway routes such as invitations and push answer 404 on the guest listener. A request for `/api/v1` sent to the web port, not the gateway's, gets 404 too: route `/api/v1` to the gateway. |
-| `405` | The web server accepts only GET and HEAD. |
-| `503` on `/runtime-config.json` | The web server cannot read its `AOS_UI_RUNTIME_CONFIG_FILE`, or the file is not a JSON object. |
+| Response                        | Where it comes from                                                                                                                                                                                                                                                                                  |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `421 Misdirected Request`       | The gateway: the request's `Host` is not one of the listener's origins or exactly `localhost`, `127.0.0.1`, or `[::1]`. List the origin the browser uses in the gateway configuration, and keep your reverse proxy from rewriting `Host`.                                                            |
+| `502 Bad Gateway`               | Your reverse proxy cannot reach the web server or the gateway port it targets. On the guest `/api/v1` with no gateway guest listener, turn the web server's guest listener off too; see [Run without the guest listener](deployment.md#run-without-the-guest-listener).                              |
+| `404` on an `/api` path         | The web server answers no `/api` path, and the gateway answers nothing outside `/api/v1`; operator-only gateway routes such as invitations and push answer 404 on the guest listener. A request for `/api/v1` sent to the web port, not the gateway's, gets 404 too: route `/api/v1` to the gateway. |
+| `405`                           | The web server accepts only GET and HEAD.                                                                                                                                                                                                                                                            |
+| `503` on `/runtime-config.json` | The web server cannot read its `AOS_UI_RUNTIME_CONFIG_FILE`, or the file is not a JSON object.                                                                                                                                                                                                       |
 
 ## The gateway does not start
 
@@ -286,10 +286,10 @@ The gateway drops a declared `domain` and opens the view on the shared sandbox
 when the domain's first label does not match the key it computed for the URL it
 dialed. Check the gateway log for `mcp_app.domain.dropped`:
 
-| `reason`    | Meaning                                                                   | Fix                                                                                                    |
-| ----------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `reason`    | Meaning                                                                             | Fix                                                                                                                               |
+| ----------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `mismatch`  | The domain is a valid host name but its first label does not equal the expected key | Confirm `AOS_UI_TOOLS_MCP_URL` equals the URL the gateway dials — including any `mcpApps.fallback` override in the gateway config |
-| `malformed` | The declared value is not a valid lowercase host name                     | Confirm the tools server starts without error and declares a domain; check `AOS_UI_MCP_APP_STABLE_ORIGINS` |
+| `malformed` | The declared value is not a valid lowercase host name                               | Confirm the tools server starts without error and declares a domain; check `AOS_UI_MCP_APP_STABLE_ORIGINS`                        |
 
 The log carries the server name but never the URL. The most common mismatch is
 `AOS_UI_TOOLS_MCP_URL` naming a different URL than `mcpApps.fallback.servers.aos-ui.url` in the gateway configuration. With no override, the gateway dials the URL the harness registered, such as `http://127.0.0.1:4110/mcp`; set `AOS_UI_TOOLS_MCP_URL` to the same URL.
@@ -364,13 +364,13 @@ Once the gateway has returned addresses, the `aos-ui` tools server reads the fil
 from the file route server to server. A failure there is logged on the server's
 own stderr as `aos-ui: the file read at <path> failed: <reason>`. The card shows:
 
-| Card message              | `reason` | Meaning                                                                             |
-| ------------------------- | -------- | ----------------------------------------------------------------------------------- |
-| "Can't reach this file."  | `unreachable` | The file route answered neither 2xx nor 403 (an expired token's 401, a missing file's 404, 429, 5xx), gave no answer within 30 s, or the server already had 32 reads waiting for its 4 at a time, or one waited 30 s |
-| "Showing this file isn't allowed." | `denied` | The file route answered 403                                             |
-| "This file is too large to preview." | `tooLarge` | The file exceeds 64 MiB, or its kind's own preview limit (25 MiB for HTML or a Word document, 10 MiB for a spreadsheet, 2 MiB for text) |
-| "Preview isn't available here." | `unavailable` | The gateway could not forward the read (OpenClaw, no server or viewer, no answer) |
-| "No preview is available for this file." | — | The file's type has no preview; Download and Open still work |
+| Card message                             | `reason`      | Meaning                                                                                                                                                                                                              |
+| ---------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Can't reach this file."                 | `unreachable` | The file route answered neither 2xx nor 403 (an expired token's 401, a missing file's 404, 429, 5xx), gave no answer within 30 s, or the server already had 32 reads waiting for its 4 at a time, or one waited 30 s |
+| "Showing this file isn't allowed."       | `denied`      | The file route answered 403                                                                                                                                                                                          |
+| "This file is too large to preview."     | `tooLarge`    | The file exceeds 64 MiB, or its kind's own preview limit (25 MiB for HTML or a Word document, 10 MiB for a spreadsheet, 2 MiB for text)                                                                              |
+| "Preview isn't available here."          | `unavailable` | The gateway could not forward the read (OpenClaw, no server or viewer, no answer)                                                                                                                                    |
+| "No preview is available for this file." | —             | The file's type has no preview; Download and Open still work                                                                                                                                                         |
 
 **"Preview isn't available here."** also shows when the workspace opened at an
 address not in `AOS_UI_PUBLIC_ORIGIN`, or when the tools server is not reachable

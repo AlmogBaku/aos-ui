@@ -1,6 +1,7 @@
 export {
   asConnectError,
   currentHost,
+  feel,
   isAppPage,
   startAppHost,
   type AppApprovals,

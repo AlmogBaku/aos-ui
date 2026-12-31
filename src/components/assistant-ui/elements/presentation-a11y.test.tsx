@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { ToolUiLocaleProvider } from "@/components/tool-ui"
 import { Collapsible } from "@/components/ui/collapsible"
@@ -42,6 +42,7 @@ describe("localized conversation presentation", () => {
   })
 
   it("localizes markdown code copy feedback", async () => {
+    vi.stubGlobal("isSecureContext", true)
     const user = userEvent.setup()
     render(
       <ToolUiLocaleProvider locale="he">
@@ -51,7 +52,8 @@ describe("localized conversation presentation", () => {
 
     const copy = screen.getByRole("button", { name: "העתקת קוד" })
     await user.click(copy)
-    expect(screen.getByRole("button", { name: "הועתק" })).toBeVisible()
+    expect(await screen.findByRole("button", { name: "הועתק" })).toBeVisible()
+    vi.unstubAllGlobals()
   })
 })
 

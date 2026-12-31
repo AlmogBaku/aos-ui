@@ -27,7 +27,7 @@ the server's orphan policy.
 ## Connection and multiplexing model
 
 - Upstream describes the topology directly: one primary/window socket plus one
-  persistent secondary for each *other profile with live work*; all feed the
+  persistent secondary for each _other profile with live work_; all feed the
   same Session-keyed event handler. Single-profile use has only the primary.
   ([`apps/desktop/src/store/gateway.ts:17-25`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/apps/desktop/src/store/gateway.ts#L17-L25))
 - Each secondary owns one `HermesGateway` and is keyed by a scoped backend
@@ -71,12 +71,12 @@ the server's orphan policy.
 
 ## Session lifecycle and socket ownership
 
-| Operation | Current upstream behavior |
-| --- | --- |
-| `session.create` | Mints a process-local runtime ID and durable stored ID, associates the current request transport, schedules lazy agent construction, and normally defers the database row until first prompt. |
-| `session.resume` | Accepts the durable stored ID. If the same profile already has the Session live, it attaches the caller to that live runtime; otherwise it hydrates/mints a new runtime according to resume mode. ([`methods_session.py:658-680`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_session.py#L658-L680), [`methods_session.py:819-850`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_session.py#L819-L850)) |
-| `session.activate` | Accepts a live runtime ID and attaches the current transport without closing the previously focused Session. ([`methods_session.py:922-934`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_session.py#L922-L934)) |
-| `prompt.submit` | Looks up the runtime ID, attaches the request's current transport, cancels any orphan-reap timer, starts a daemon turn thread, and immediately returns `status: streaming`; completion arrives as events. ([`tui_gateway/methods_prompt.py:544-604`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_prompt.py#L544-L604), [`methods_prompt.py:650-662`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_prompt.py#L650-L662)) |
+| Operation          | Current upstream behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `session.create`   | Mints a process-local runtime ID and durable stored ID, associates the current request transport, schedules lazy agent construction, and normally defers the database row until first prompt.                                                                                                                                                                                                                                                                                                                                                                |
+| `session.resume`   | Accepts the durable stored ID. If the same profile already has the Session live, it attaches the caller to that live runtime; otherwise it hydrates/mints a new runtime according to resume mode. ([`methods_session.py:658-680`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_session.py#L658-L680), [`methods_session.py:819-850`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_session.py#L819-L850))                 |
+| `session.activate` | Accepts a live runtime ID and attaches the current transport without closing the previously focused Session. ([`methods_session.py:922-934`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_session.py#L922-L934))                                                                                                                                                                                                                                                                           |
+| `prompt.submit`    | Looks up the runtime ID, attaches the request's current transport, cancels any orphan-reap timer, starts a daemon turn thread, and immediately returns `status: streaming`; completion arrives as events. ([`tui_gateway/methods_prompt.py:544-604`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_prompt.py#L544-L604), [`methods_prompt.py:650-662`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/tui_gateway/methods_prompt.py#L650-L662)) |
 
 Current upstream attachment is additive: a Session can have multiple live
 transport members through `FanoutTransport`; attaching a new client does not
@@ -146,7 +146,7 @@ single-flight `session.resume` and one bounded retry.
 [`apps/desktop/src/app/session/hooks/use-prompt-actions/utils.ts:110-149`](https://github.com/NousResearch/hermes-agent/blob/5eb99eb2844b22ebb723711b8e6a0bbb80bb5f04/apps/desktop/src/app/session/hooks/use-prompt-actions/utils.ts#L110-L149))
 
 Secondary sockets use the same jittered reconnect shape. Current upstream parks
-a secondary after three *stalled* automatic dials (slot wait/timeout), while fast
+a secondary after three _stalled_ automatic dials (slot wait/timeout), while fast
 transport failures keep retrying; an explicit open/wake rearms the budget.
 Desktop prunes secondaries that are neither active, retained, foreground-pinned,
 nor serving running/needs-input work. Open sockets are touched so the backend

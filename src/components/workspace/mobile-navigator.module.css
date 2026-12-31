@@ -1,4 +1,5 @@
 .navigator {
+  position: relative;
   display: flex;
   min-block-size: 0;
   flex: 1;
@@ -10,11 +11,28 @@
   box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 var(--background);
 }
 
+/* Settings are cards on a grey page, up into the status bar. */
+.navigator:has(.page .grouped) {
+  --page-ground: color-mix(in oklch, var(--muted), var(--background) 30%);
+  background: var(--page-ground);
+  box-shadow: 0 calc(-1 * max(1.25rem, env(safe-area-inset-top, 0px))) 0
+    var(--page-ground);
+}
+
+:global(.dark) .navigator:has(.page .grouped) {
+  --page-ground: var(--background);
+}
+
+:is(.page, .underPage):has(.grouped) {
+  background: var(--page-ground);
+}
+
 /* A page with a back button sits on a stack: a back swipe drags it off
    toward the inline end and the page it goes back to shows beneath, set
    back toward the start edge and coming forward as the swipe goes. */
 .pageStack {
   position: relative;
+  container-type: inline-size;
   display: flex;
   min-block-size: 0;
   flex: 1;
@@ -49,6 +67,135 @@
     12px 0 32px rgb(0 0 0 / 0.12);
 }
 
+/* A page one level down arrives over the page it came from. */
+.pageStack[data-sliding-in] > .page {
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.12);
+  animation: page-in 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.pageStack[data-sliding-in] > .underPage {
+  animation: page-under 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.navigator {
+  --page-side: 1;
+}
+
+.navigator[dir="rtl"] {
+  --page-side: -1;
+}
+
+@keyframes page-in {
+  from {
+    transform: translateX(calc(var(--page-side) * 100%));
+  }
+}
+
+@keyframes page-under {
+  from {
+    transform: none;
+  }
+}
+
+/* As the system does it, a page's round controls stay where they are while the
+   pages move, and turn into the next page's. */
+.pageStack[data-sliding-in] > .page [data-hold] {
+  animation: hold-in 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.pageStack[data-sliding-in] > .underPage [data-hold] {
+  animation: hold-under 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+/* The page on top has its own button over this one. */
+.pageStack:is([data-sliding-in], [data-back-swiping])
+  > .underPage
+  [data-hold=""] {
+  visibility: hidden;
+}
+
+@keyframes hold-in {
+  from {
+    transform: translateX(calc(var(--page-side) * -100cqi));
+  }
+}
+
+@keyframes hold-under {
+  to {
+    transform: translateX(calc(var(--page-side) * 30cqi));
+  }
+}
+
+.navigator .nextGlyph {
+  display: none;
+}
+
+.pageStack:is([data-sliding-in], [data-back-swiping]) > .page {
+  & [data-glyph="arriving"] {
+    position: absolute;
+    display: block;
+  }
+
+  & :is([data-glyph], [data-hold="end"], .backButton > span) {
+    transition-duration: var(--bar-time, 0ms);
+    transition-property: opacity, scale, filter;
+    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  & [data-glyph="leaving"],
+  & .backButton > span {
+    opacity: calc(1 - 2 * var(--bar-gone, 0));
+    scale: calc(1 - 0.5 * var(--bar-gone, 0));
+    filter: blur(calc(4px * var(--bar-gone, 0)));
+  }
+
+  & [data-glyph="arriving"] {
+    opacity: calc(2 * var(--bar-gone, 0) - 1);
+    scale: calc(0.5 + 0.5 * var(--bar-gone, 0));
+    filter: blur(calc(4px * (1 - var(--bar-gone, 0))));
+  }
+
+  & [data-hold="end"] {
+    opacity: calc(4 - 4 * var(--bar-gone, 0));
+  }
+}
+
+.pageStack[data-sliding-in] > .page [data-glyph="leaving"] {
+  animation: glyph-in 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.pageStack[data-sliding-in] > .page [data-glyph="arriving"] {
+  animation: glyph-out 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@keyframes glyph-out {
+  from {
+    opacity: 1;
+    scale: 1;
+    filter: none;
+  }
+
+  to {
+    opacity: 0;
+    scale: 0.5;
+    filter: blur(4px);
+  }
+}
+
+@keyframes glyph-in {
+  from {
+    opacity: 0;
+    scale: 0.5;
+    filter: blur(4px);
+  }
+
+  to {
+    opacity: 1;
+    scale: 1;
+    filter: none;
+  }
+}
+
 .underPage {
   position: absolute;
   inset: 0;
@@ -57,6 +204,11 @@
 
 [dir="rtl"] .underPage {
   transform: translateX(30%);
+}
+
+/* Under a page that covers it whole, the first screen is not drawn. */
+.underPage[data-covered] {
+  visibility: hidden;
 }
 
 .header {
@@ -162,21 +314,27 @@ nav.list {
   padding-inline: 0.5rem;
 }
 
-/* The app's Settings: a large title, then grouped rows that scroll. */
+/* A page's title stands in its bar, centered past Back. */
 .settingsHeading {
+  min-inline-size: 0;
+  flex: 1;
+  overflow: hidden;
   margin: 0;
-  padding: 0.75rem 1rem 0;
-  font-size: 1.75rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  padding-inline: 0.5rem 3.25rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   outline: none;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .settings {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-inline: 1rem;
+  padding: 0.75rem 1rem 0;
 }
 
 .navigationRow {
@@ -194,10 +352,29 @@ nav.list {
   text-align: start;
 }
 
-.navigationRow:hover,
-.navigationRow[aria-current="true"] {
+.navigationRow[aria-current="true"],
+.navigationRow[data-popup-open],
+[data-popup-open] > .navigationRow {
   --badge-cutout: var(--muted);
   background: var(--muted);
+}
+
+/* A tap leaves hover behind on a touch screen, which would read as chosen. */
+@media (hover: hover) {
+  .navigationRow:hover {
+    --badge-cutout: var(--muted);
+    background: var(--muted);
+  }
+}
+
+/* A press answers at once and lets go softly. */
+.navigationRow {
+  transition: background-color 250ms ease-out;
+}
+
+.navigationRow:active {
+  background: var(--accent);
+  transition-duration: 0ms;
 }
 
 .navigationRow:focus-visible {
@@ -265,8 +442,13 @@ nav.list {
   font-weight: 550;
 }
 
+.agentIdentity h2 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
 .rowDescription,
-.agentIdentity bdi {
+.agentIdentity .rowText > bdi {
   color: var(--muted-foreground);
   font-size: 0.875rem;
 }
@@ -342,4 +524,72 @@ nav.list {
 
 :global(:root[data-app="ios"]) .header {
   min-block-size: 2.75rem;
+}
+
+/* Pages past the first: Back and the page's menu float as round buttons. */
+.header {
+  padding-inline: 1rem;
+  border-block-end: 0;
+}
+
+.backButton,
+.header > .iconButton {
+  position: relative;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--glass);
+  box-shadow: var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  -apple-visual-effect: var(--glass-material);
+  --glass-control: 1;
+}
+
+.backButton > svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  stroke-width: 2.25;
+}
+
+.backButton > span {
+  position: absolute;
+  inset-block-start: 0.125rem;
+  inset-inline-end: 0.125rem;
+}
+
+.footerButton {
+  min-block-size: 2.75rem;
+  justify-content: flex-start;
+}
+
+/* An Agent's page opens on its face. */
+.agentIdentity {
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-block-start: -1.75rem;
+  padding: 0 4rem 0.75rem;
+  pointer-events: none;
+  text-align: center;
+}
+
+.agentIdentity .rowText {
+  align-items: center;
+  max-inline-size: 100%;
+}
+
+.agentIdentity h2 {
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+
+.agentIdentity .rowText > bdi {
+  max-inline-size: 100%;
+  font-size: 0.9375rem;
+}
+
+.portrait > * {
+  overflow: hidden;
+  border-radius: 50%;
 }

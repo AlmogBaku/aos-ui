@@ -63,12 +63,13 @@ import {
   type ConversationSearchLabels,
 } from "@/components/assistant-ui/elements/conversation-search"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
+import { ConversationSkeleton } from "@/components/conversation-skeleton"
 import { SystemNotice } from "@/components/ui/system-notice"
 import { en } from "@/lib/i18n/dictionaries/en"
 import { he } from "@/lib/i18n/dictionaries/he"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 import { runErrorMessage } from "@/lib/i18n/run-errors"
+import { feel } from "@/host"
 import { cn } from "@/lib/utils"
 import {
   isCollapsedCaretAtVisualLineBoundary,
@@ -183,6 +184,8 @@ export type ThreadComponents = {
   BeforeComposer?: ComponentType | undefined
   Composer?: ComponentType<ThreadComposerOverrideProps> | undefined
   Welcome?: ComponentType | undefined
+  /** Who the empty conversation is with, above the default Welcome. */
+  WelcomeIdentity?: ComponentType | undefined
   ToolFallback?: ToolCallMessagePartComponent | undefined
 }
 
@@ -414,16 +417,20 @@ const ThreadComposerFeaturesContext = createContext<ComposerFeatureViewModel>(
 )
 
 // Startup exposes a loading placeholder thread; treat it as a new chat so
-// the composer mounts centered. Loads after startup keep the docked layout.
+// the composer mounts centered. A Session the provider already has is no
+// placeholder, however long the list around it takes to refresh.
+const isPlaceholder = (s: AssistantState) =>
+  s.threads.isLoading && s.threadListItem.remoteId === undefined
+
 const isNewChatView = (s: AssistantState) =>
-  s.thread.messages.length === 0 && (!s.thread.isLoading || s.threads.isLoading)
+  s.thread.messages.length === 0 && (!s.thread.isLoading || isPlaceholder(s))
 
 // A switched thread that is still fetching its history: skeleton, not welcome.
 const isHistoryLoadingView = (s: AssistantState) =>
   s.thread.messages.length === 0 &&
   s.thread.isLoading &&
   !s.thread.isDisabled &&
-  !s.threads.isLoading
+  !isPlaceholder(s)
 
 const hasMessages = (s: AssistantState) => s.thread.messages.length > 0
 
@@ -461,20 +468,10 @@ const ThreadHistorySkeleton: FC = () => {
     <div
       data-slot="aui_thread-history-skeleton"
       role="status"
-      className="flex animate-in flex-col gap-y-6 fill-mode-both [animation-delay:150ms] [animation-duration:200ms] fade-in motion-reduce:animate-none"
+      className="animate-in fill-mode-both [animation-delay:150ms] [animation-duration:200ms] fade-in motion-reduce:animate-none"
     >
       <span className="sr-only">{labels.loadingConversation}</span>
-      <Skeleton className="ms-auto h-9 w-2/5 rounded-xl motion-reduce:animate-none" />
-      <div className="flex flex-col gap-y-2">
-        <Skeleton className="h-4 w-11/12 motion-reduce:animate-none" />
-        <Skeleton className="h-4 w-4/5 motion-reduce:animate-none" />
-        <Skeleton className="h-4 w-3/5 motion-reduce:animate-none" />
-      </div>
-      <Skeleton className="ms-auto h-9 w-1/3 rounded-xl motion-reduce:animate-none" />
-      <div className="flex flex-col gap-y-2">
-        <Skeleton className="h-4 w-10/12 motion-reduce:animate-none" />
-        <Skeleton className="h-4 w-2/3 motion-reduce:animate-none" />
-      </div>
+      <ConversationSkeleton />
     </div>
   )
 }
@@ -659,6 +656,7 @@ const ThreadRoot: FC<{
     if (sessionId) readingPosition.follow(sessionId)
   }, [readingPosition, sessionId])
   useAuiEvent("thread.runStart", followLatest)
+  useAuiEvent("composer.send", () => feel("send"))
   const readingBookmark = useCallback(
     () => (sessionId ? readingPosition.bookmark(sessionId) : undefined),
     [readingPosition, sessionId]
@@ -706,7 +704,7 @@ const ThreadRoot: FC<{
         ref={viewportRef}
         {...THREAD_VIEWPORT_SCROLL_BEHAVIOR}
         data-slot="aui_thread-viewport"
-        className="relative flex flex-1 flex-col overflow-x-hidden overflow-y-scroll scroll-smooth motion-reduce:scroll-auto"
+        className="relative flex flex-1 scroll-pt-(--chat-bar,0px) flex-col overflow-x-hidden overflow-y-scroll scroll-smooth pt-(--chat-bar,0px) motion-reduce:scroll-auto"
         onKeyDown={handleThreadKeyDown}
       >
         <ThreadConversationSearch
@@ -838,8 +836,10 @@ const ThreadScrollToBottom: FC<{ onClick: () => void }> = ({ onClick }) => {
 
 const ThreadWelcome: FC = () => {
   const labels = useContext(ThreadLabelsContext)
+  const { WelcomeIdentity } = useContext(ThreadComponentsContext)
   return (
     <div className="aui-thread-welcome-root mb-6 flex flex-col items-center px-4 text-center">
+      {WelcomeIdentity ? <WelcomeIdentity /> : null}
       <h1 className="aui-thread-welcome-message-inner animate-in text-2xl font-medium tracking-tight duration-200 fill-mode-both fade-in slide-in-from-bottom-1 motion-reduce:animate-none">
         {labels.welcome}
       </h1>
@@ -2425,7 +2425,8 @@ const AssistantActionBar: FC = () => {
           render={
             <TooltipIconButton
               tooltip={labels.more}
-              className="data-[state=open]:bg-accent"
+              // Its one action is in the message's long press menu.
+              className="data-[state=open]:bg-accent touch-primary:hidden"
             />
           }
         >

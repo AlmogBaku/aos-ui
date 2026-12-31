@@ -89,6 +89,9 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
 
+/** From this share of the context on, a phone shows the gauge too. */
+const NEARLY_FULL = 0.75
+
 // Assistant UI Elements' ComposerContext, localized for AOS. Usage values are
 // expressed in thousands of tokens, matching the upstream component contract.
 // The panel is a popover in the page's top layer: inside the composer, the
@@ -133,6 +136,9 @@ export function ComposerContext({
   const used = usage.system + usage.tools + usage.messages
   const fraction = usage.total === 0 ? 0 : used / usage.total
   const warn = fraction > 0.85
+  // A phone has no room for a gauge that has nothing to say yet: until the
+  // context fills up, only a screen reader or a keyboard finds it there.
+  const quiet = fraction < NEARLY_FULL && !open
   const circumference = 2 * Math.PI * 6
   const segments = [
     {
@@ -165,7 +171,8 @@ export function ComposerContext({
         data-slot="composer-context-trigger"
         className={cn(
           ghostButton,
-          "size-8",
+          "h-8 min-w-8 gap-1",
+          quiet && "@max-[40rem]/workspace:not-focus-visible:sr-only",
           warn && "text-red-500 dark:text-red-400",
           className
         )}
@@ -191,6 +198,12 @@ export function ComposerContext({
             strokeDashoffset={circumference * (1 - clamp(fraction, 0, 1))}
           />
         </svg>
+        <span
+          aria-hidden
+          className="hidden text-xs tabular-nums @max-[40rem]/workspace:inline"
+        >
+          {Math.round(fraction * 100)}%
+        </span>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner
@@ -221,7 +234,7 @@ export function ComposerContext({
                     "tabular-nums",
                     warn
                       ? "text-red-500 dark:text-red-400"
-                      : "text-foreground/35"
+                      : "text-muted-foreground"
                   )}
                 >
                   {Math.round(fraction * 100)}%
@@ -259,36 +272,38 @@ export function ComposerContext({
               {segments.map((segment) => (
                 <div
                   key={segment.label}
-                  className="flex items-center gap-1.5 text-xs leading-4 text-foreground/55"
+                  className="flex items-center gap-1.5 text-xs leading-4 text-muted-foreground"
                 >
                   <span
                     aria-hidden
                     className={cn("size-1.5 rounded-full", segment.className)}
                   />
                   <span className="flex-1">{segment.label}</span>
-                  <span className={cn(mono, "text-foreground/40 tabular-nums")}>
+                  <span
+                    className={cn(mono, "text-muted-foreground tabular-nums")}
+                  >
                     {segment.value}k
                   </span>
                 </div>
               ))}
             </div>
             <div className="h-px bg-foreground/[0.06]" />
-            <div className="flex items-center justify-between text-xs leading-4 text-foreground/55">
+            <div className="flex items-center justify-between text-xs leading-4 text-muted-foreground">
               <span>{labels.total}</span>
-              <span className={cn(mono, "text-foreground/40 tabular-nums")}>
+              <span className={cn(mono, "text-muted-foreground tabular-nums")}>
                 {used}k / {usage.total}k
               </span>
             </div>
             {accounting.map((row) => (
               <div
                 key={row.label}
-                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs leading-4 text-foreground/55"
+                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs leading-4 text-muted-foreground"
               >
                 <span>{row.label}</span>
                 <span
                   className={cn(
                     mono,
-                    "ms-auto whitespace-nowrap text-foreground/40 tabular-nums"
+                    "ms-auto whitespace-nowrap text-muted-foreground tabular-nums"
                   )}
                 >
                   {row.value}

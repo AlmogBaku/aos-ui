@@ -48,6 +48,7 @@ import { queueControlsExtras } from "@/runtime-adapters/queue-controls"
 import { childSessionExtras } from "@/runtime-adapters/child-sessions"
 import { threadHistoryExtras } from "@/runtime-adapters/thread-history"
 import { readAosToolArtifact } from "@/lib/tool-artifact"
+import { useFakeClock } from "../../../../test/support/fake-clock"
 
 import {
   acpExtras,
@@ -560,6 +561,7 @@ describe("useAcpRuntime", () => {
   })
 
   it("tells its listeners once for a replay, however many updates it carries", async () => {
+    const clock = useFakeClock()
     const fake = createFakeConnection()
     const onStateChange = vi.fn()
     const { result } = renderHook(() =>
@@ -589,13 +591,36 @@ describe("useAcpRuntime", () => {
       { id: "a1", role: "assistant", text: "Working on it" },
     ])
     // Once the replay is over, a live update is told as it lands.
+    await clock.advance(50)
     act(() => {
       fake.emit(chunkUpdate("a1", " now"))
     })
     expect(onStateChange).toHaveBeenCalledTimes(2)
+    // Text right behind it is told together, a moment later.
+    act(() => {
+      fake.emit(chunkUpdate("a1", " and"))
+      fake.emit(chunkUpdate("a1", " then"))
+    })
+    expect(onStateChange).toHaveBeenCalledTimes(2)
+    await act(() => clock.advance(50))
+    expect(onStateChange).toHaveBeenCalledTimes(3)
+    expect(visible(result.current).at(-1)?.text).toBe(
+      "Working on it now and then"
+    )
+    // Anything else is told at once, with the text that came before it.
+    act(() => {
+      fake.emit(chunkUpdate("a1", " done"))
+      fake.emit(textUpdate("user_message", "u2", "Thanks"))
+    })
+    expect(visible(result.current).map(({ text }) => text)).toEqual([
+      "Ship it",
+      "Working on it now and then done",
+      "Thanks",
+    ])
   })
 
   it("keeps the transcript in view until a resync's replay settles, and after a refused or dropped one, gone if reported so", async () => {
+    const clock = useFakeClock()
     const fake = createFakeConnection()
     const { result, rerender } = renderHook(
       ({ isDisabled }: { isDisabled: boolean }) =>
@@ -614,6 +639,7 @@ describe("useAcpRuntime", () => {
       fake.emit(textUpdate("user_message", "u1", "Ship it"))
       fake.emit(chunkUpdate("a1", "On it"))
     })
+    await act(() => clock.advance(50))
     const prior = visible(result.current)
 
     await act(() =>
@@ -676,6 +702,7 @@ describe("useAcpRuntime", () => {
   })
 
   it("converts only the streaming turn per chunk, however long the transcript", async () => {
+    const clock = useFakeClock()
     const fake = createFakeConnection()
     const { result } = await mount(fake)
     act(() => {
@@ -684,11 +711,13 @@ describe("useAcpRuntime", () => {
         fake.emit(chunkUpdate(`a${turn}`, `Answer ${turn}`))
       }
     })
+    await act(() => clock.advance(50))
     const before = result.current.thread.getState().messages
     const convert = vi.spyOn(ExportedMessageRepository, "fromArray")
     act(() => {
       fake.emit(chunkUpdate("a199", " and more"))
     })
+    await act(() => clock.advance(50))
     const after = result.current.thread.getState().messages
     expect(convert.mock.calls.flatMap(([messages]) => messages)).toHaveLength(1)
     expect(
@@ -1364,6 +1393,43 @@ describe("useAcpRuntime", () => {
       { id: "a1", role: "assistant", text: "Shipping it" },
     ])
   })
+
+  it.each([
+    { outcome: "made", kept: true },
+    { outcome: "refused", kept: false },
+  ])(
+    "shows a draft's first message while its Session is $outcome",
+    async ({ kept }) => {
+      const fake = createFakeConnection()
+      const session = Promise.withResolvers<string>()
+      const { result } = renderHook(() =>
+        useAcpRuntime({
+          connection: fake.connection,
+          sessionId: undefined,
+          agentId: "agent-1",
+          resolveSessionId: () => session.promise,
+        })
+      )
+      const running = () => result.current.thread.getState().isRunning
+      const shown = () =>
+        visible(result.current).filter(({ role }) => role === "user")
+
+      await queue(result.current, "Ship it")
+      expect(shown()).toMatchObject([{ text: "Ship it" }])
+      expect(running()).toBe(true)
+
+      await act(async () => {
+        if (kept) session.resolve(SESSION_ID)
+        else session.reject(new Error("no Session"))
+      })
+      if (kept)
+        await act(async () => {
+          await fake.settleResume()
+        })
+      await waitFor(() => expect(shown()).toHaveLength(kept ? 1 : 0))
+      if (!kept) expect(running()).toBe(false)
+    }
+  )
 
   it.each([
     {

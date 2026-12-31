@@ -203,8 +203,8 @@ test("wrapped history navigation restores a nonempty draft at both visual bounda
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/en/agent-aster/thread-aster-market")
-  await page.getByRole("button", { name: "Open Agents" }).click()
-  const navigator = page.getByRole("dialog", { name: "Sessions" })
+  await page.getByRole("button", { name: "Back to Agents" }).click()
+  const navigator = page.getByRole("dialog", { name: "Agents" })
   await navigator
     .getByRole("button", { name: /Open Session: Customer interviews/i })
     .click()
@@ -214,7 +214,9 @@ test("wrapped history navigation restores a nonempty draft at both visual bounda
   // The closing panel returns focus to its trigger once it is gone, which
   // would take it from the input focused before then.
   await expect(navigator).toBeHidden()
-  await expect(page.getByRole("button", { name: "Open Agents" })).toBeFocused()
+  await expect(
+    page.getByRole("button", { name: "Back to Agents" })
+  ).toBeFocused()
 
   const input = page.getByRole("textbox", { name: "Message input" })
   const draft =

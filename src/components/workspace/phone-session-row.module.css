@@ -1,0 +1,79 @@
+.dot {
+  display: grid;
+  inline-size: 0.625rem;
+  flex: none;
+  place-items: center;
+}
+
+.text {
+  display: flex;
+  min-inline-size: 0;
+  flex: 1;
+  flex-direction: column;
+  padding-block: 0.625rem;
+  padding-inline-end: 0.875rem;
+  /* A list turns the line off under its last row. */
+  border-block-end: 0.5px solid var(--row-line, var(--border));
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.title {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 0.3125rem;
+}
+
+.name {
+  overflow: hidden;
+  font-size: 1rem;
+  line-height: 1.25rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Only what is new or waits for the person is bold, so it stands out. */
+.name[data-new] {
+  font-weight: 600;
+}
+
+.glyph {
+  flex: none;
+  inline-size: 0.8125rem;
+  block-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+
+.time {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.125rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.time svg {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  opacity: 0.6;
+}
+
+[dir="rtl"] .time svg {
+  transform: scaleX(-1);
+}
+
+.detail {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

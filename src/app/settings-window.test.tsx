@@ -264,6 +264,7 @@ it("shows which agents connected, from where, and lets each go", async () => {
   const words = en.nativeApp.macAccess.agents
   expect(await screen.findByText(/^Connected from .*anakin/u)).toBeVisible()
   expect(screen.getByText(/^Can use this Mac now.*anakin/u)).toBeVisible()
+  expect(screen.queryByText(words.none)).toBeNull()
   // A connected agent needs no Fix, and can still be sent the setup again.
   expect(screen.queryByRole("button", { name: words.fix })).toBeNull()
   // The name the workspace shows now, not the one it connected with.
@@ -439,6 +440,8 @@ it("sets how long one yes can last", async () => {
     shell: fakeShell({ macAccess: { enabled: true } }),
   })
   const words = en.nativeApp.macAccess
+  // On with no agent connected is not ready yet, and says so.
+  expect(await screen.findByText(words.agents.none)).toBeVisible()
   const limit = await screen.findByRole("combobox", { name: words.limit })
   expect(limit).toHaveDisplayValue(words.hours[4])
   await user.selectOptions(limit, words.hours[1])

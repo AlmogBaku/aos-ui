@@ -19,6 +19,7 @@ import { DocumentLocale } from "@/components/document-locale"
 import { appWindowLabel, isAppPage, SETTINGS_WINDOW_LABEL } from "@/host/detect"
 import { PageNotFound } from "@/components/page-not-found"
 import { RuntimeUnavailable } from "@/components/runtime-unavailable"
+import { WorkspaceLoading } from "@/components/workspace-loading"
 import { ThemeProvider } from "@/components/theme-provider"
 import { defaultLocale, type Locale } from "@/lib/i18n/config"
 import {
@@ -149,13 +150,10 @@ function RuntimeApp({
 
 function LoadingWorkspace({ locale }: { locale: Locale }) {
   return (
-    <main
-      className="flex min-h-dvh items-center justify-center bg-background text-sm text-muted-foreground"
-      role="status"
-      dir={locale === "he" ? "rtl" : "ltr"}
-    >
-      {locale === "he" ? "סביבת העבודה נטענת…" : "Loading workspace…"}
-    </main>
+    <WorkspaceLoading
+      direction={locale === "he" ? "rtl" : "ltr"}
+      label={locale === "he" ? "סביבת העבודה נטענת…" : "Loading workspace…"}
+    />
   )
 }
 

@@ -76,6 +76,7 @@ function FixtureRuntimeProvider({
   return children({
     assistantRuntime: bundle.assistantRuntime,
     workspace: bundle.workspace,
+    createSessionDraft: bundle.createSessionDraft,
     startTurn: bundle.startTurn,
     sideQuestion: bundle.sideQuestion,
     composer: composerFeatureViewModel,

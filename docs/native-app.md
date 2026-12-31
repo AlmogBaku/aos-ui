@@ -79,6 +79,14 @@ iOS targets, ahead of any other Rust on `PATH`. `tauri ios dev` with
 `--no-dev-server` does not serve the bundled page, so build and install as
 above.
 
+On an iPhone or iPad the Agents' eyes follow the way the device is tilted
+(`src-tauri/src/tilt.rs`). The sensor runs only while a face that can look is on
+screen, not under reduced motion, and its readings never leave the page.
+
+The iPhone answers some touches with a small tap (Tauri's haptics plugin),
+which follows the phone's own System Haptics setting. `DESIGN.md` › Motion lists
+when.
+
 On an iPhone the app runs upright only (`src-tauri/Info.ios.plist`); an iPad
 keeps every orientation.
 
@@ -394,7 +402,7 @@ types the server's name.
    **Try again**'s.
 
 To change the address: **AOS → Settings…** (Cmd+,) → **Server** →
-**Change address**; on iOS, **Settings** at the foot of the navigator. The
+**Change address**; on iOS, **Settings** (the gear) on the first screen. The
 shell forgets the address and ends its grant in the same run: it adds a
 runtime capability that denies the old origin to every window it was granted
 to (Tauri can add a capability but not remove one, and the http plugin
@@ -439,10 +447,17 @@ workspace shows the same notice a browser does, **Add this workspace to
 your tailnet**; in the app, **Sign in to Tailscale** opens the sign-in link in
 the system browser. See
 [Approve the gateway's Tailscale node](deployment.md#approve-the-gateways-tailscale-node).
-On iOS, Settings is a destination of the navigator with the
-same Server and Notifications rows, an Agents row that opens Manage Agents,
-and appearance and language; there is no Updates, since the App Store updates
-the app.
+On iOS, Settings is a destination of the navigator. **Server**,
+**Notifications**, and **Agents** (Manage Agents, with a menu on each row) each open a page of their own,
+and appearance and language are chosen in place. There is no Updates, since the
+App Store updates the app.
+
+### The iPhone's glass
+
+The phone's floating buttons are glass. By default the page draws it. A build
+with `--features system-glass` has iOS draw its own, through a private WebKit
+preference (`use_system_glass` in `src-tauri/src/ios.rs`). App Review can refuse
+a private preference, so leave the feature off for TestFlight and the App Store.
 
 ## Computer use
 

@@ -102,6 +102,29 @@ describe("workspace keyboard discovery", () => {
     )
   })
 
+  it.each([
+    ["a popover opened by hovering", { "data-align": "end" }, false, true],
+    ["a popover the focus is in", { "data-align": "end" }, true, false],
+    ["a dialog", {}, false, false],
+  ])(
+    "under %s, answers shortcuts only when it holds no focus",
+    async (_, attributes, focused, answers) => {
+      renderShell()
+      const dialog = document.createElement("div")
+      dialog.setAttribute("role", "dialog")
+      dialog.tabIndex = -1
+      for (const [name, value] of Object.entries(attributes))
+        dialog.setAttribute(name, value)
+      document.body.append(dialog)
+      if (focused) dialog.focus()
+      await userEvent.setup().keyboard("{Control>}k{/Control}")
+      expect(Boolean(screen.queryByRole("dialog", { name: "Commands" }))).toBe(
+        answers
+      )
+      dialog.remove()
+    }
+  )
+
   it("anchors Shift+F10's context menu inside the focused control", async () => {
     const user = userEvent.setup()
     renderShell()

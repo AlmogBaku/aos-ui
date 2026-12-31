@@ -92,9 +92,26 @@
   text-align: start;
 }
 
-.sessionNavigation:hover,
-.sessionNavigation[aria-current="true"] {
+.sessionNavigation[aria-current="true"],
+[data-popup-open] > .sessionNavigation {
   background: var(--muted);
+}
+
+/* A tap leaves hover behind on a touch screen, which would read as chosen. */
+@media (hover: hover) {
+  .sessionNavigation:hover {
+    background: var(--muted);
+  }
+}
+
+/* A press answers at once and lets go softly. */
+.sessionNavigation {
+  transition: background-color 250ms ease-out;
+}
+
+.sessionNavigation:active {
+  background: var(--accent);
+  transition-duration: 0ms;
 }
 
 .sessionNavigation:focus-visible {
@@ -295,10 +312,150 @@
 }
 
 @media (pointer: coarse) {
+  .searchField input {
+    font-size: 1rem;
+  }
+
   .searchField,
   .sessionNavigation,
   .sessionStatic,
   .archivedSummary {
     min-block-size: 2.75rem;
+  }
+}
+
+/* On the phone's Agent page the search and New session float at the bottom,
+   in reach of the thumb, and the rows run edge to edge. */
+:global([data-mobile-navigator]) {
+  & .historyControls {
+    position: absolute;
+    inset-inline: 1.125rem;
+    inset-block-end: max(1rem, env(safe-area-inset-bottom, 0px));
+    z-index: 1;
+    margin: 0;
+    gap: 0.625rem;
+  }
+
+  /* What scrolls behind the bar fades, so its own words stay the clearest. */
+  & .historyControls::before {
+    position: absolute;
+    z-index: -1;
+    inset-block: -1.5rem -4rem;
+    inset-inline: -1.125rem;
+    background: linear-gradient(
+      color-mix(in oklch, var(--background), transparent 100%),
+      color-mix(in oklch, var(--background), transparent 25%) 60%
+    );
+    content: "";
+    pointer-events: none;
+  }
+
+  & .searchField,
+  & .createSessionButton {
+    block-size: 2.75rem;
+    border: 0;
+    border-radius: 1.375rem;
+    background: var(--glass);
+    box-shadow: var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    -apple-visual-effect: var(--glass-material);
+    --glass-control: 1;
+  }
+
+  & .searchField {
+    padding-inline: 0.875rem;
+  }
+
+  & .searchField svg {
+    inline-size: 1.125rem;
+  }
+
+  & .createSessionButton svg {
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+    stroke-width: 2.25;
+  }
+
+  & .empty {
+    gap: 0.5rem;
+    padding: 2.5rem 1rem;
+  }
+
+  & .empty button {
+    min-block-size: 2.75rem;
+    color: var(--primary);
+    font-size: 0.9375rem;
+  }
+
+  & .list > :last-child {
+    --row-line: transparent;
+  }
+
+  /* A heading stands nearer the rows it names than the ones before it. */
+  & .section + .section {
+    margin-block-start: 0.75rem;
+  }
+
+  & .searchField input {
+    font-size: 1.0625rem;
+  }
+
+  & .searchField input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  & .clearSearch {
+    display: grid;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    flex: none;
+    place-items: center;
+    margin-inline-end: -0.875rem;
+    border-radius: 50%;
+    outline: none;
+  }
+
+  & .clearSearch:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--ring);
+  }
+
+  & .createSessionButton {
+    inline-size: 2.75rem;
+    background: var(--glass-tint), var(--primary);
+    box-shadow: var(--glass-tint-edge);
+    -apple-visual-effect: none;
+    --press-glow: rgb(255 255 255 / 0.4);
+    color: var(--primary-foreground);
+  }
+
+  & .sessionScroller {
+    padding: 0 0 calc(5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  & .section h3 {
+    padding-inline: 1.625rem;
+    padding-block: 0.25rem 0;
+    font-size: 0.8125rem;
+  }
+
+  & .archivedSummary {
+    padding-inline: 1.625rem 1.125rem;
+  }
+
+  & .archivedSummary h3 {
+    padding: 0;
+  }
+
+  & .archivedChevron {
+    order: 1;
+  }
+
+  & .sessionNavigation,
+  & .sessionStatic {
+    gap: 0.625rem;
+    padding-block: 0;
+    padding-inline: 0.375rem 0;
+    border-radius: 0;
   }
 }

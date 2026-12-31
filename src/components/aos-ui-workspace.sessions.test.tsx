@@ -407,7 +407,7 @@ describe("reversible local Session tabs", () => {
     await waitFor(() => expect(openTabIds(view.nav)).toEqual([]))
     expect(view.nav.visibleThreadId).toBeNull()
     expect(view.nav.tabUndo.pending?.title).toBe("Competitive scan")
-    await act(() => view.nav.undoCloseSession())
+    await act(() => view.nav.undoLastAction())
     await waitFor(() =>
       expect(view.nav.visibleThreadId).toBe("thread-aster-scan")
     )
@@ -446,7 +446,7 @@ describe("reversible local Session tabs", () => {
     await act(() => view.nav.closeSession("thread-aster-market"))
     expect(openTabIds(view.nav)).not.toContain("thread-aster-market")
     expect(view.nav.tabUndo.pending?.title).toBe("Market brief")
-    await act(() => view.nav.undoCloseSession())
+    await act(() => view.nav.undoLastAction())
     await waitFor(() =>
       expect(view.nav.visibleThreadId).toBe("thread-aster-market")
     )
@@ -465,7 +465,7 @@ describe("reversible local Session tabs", () => {
       expect(view.nav.visibleThreadId).toBe("thread-aster-market")
     )
     await act(() => view.nav.closeSession("thread-aster-pricing"))
-    await act(() => view.nav.undoCloseSession())
+    await act(() => view.nav.undoLastAction())
     await waitFor(() =>
       expect(openTabIds(view.nav)).toContain("thread-aster-pricing")
     )
@@ -716,19 +716,7 @@ describe("paged Session History", () => {
     await user.click(
       screen.getByRole("button", { name: en.actions.openAgents })
     )
-    let drawer = screen.getByRole("dialog", { name: en.workspace.sessions })
-    expect(
-      within(drawer).getByRole("button", {
-        name: en.mobileNavigation.loadMoreSessions,
-      })
-    ).toBeVisible()
-
-    await user.click(
-      within(drawer).getByRole("button", {
-        name: en.mobileNavigation.backToAgents,
-      })
-    )
-    drawer = screen.getByRole("dialog", { name: en.workspace.agents })
+    let drawer = screen.getByRole("dialog", { name: en.workspace.agents })
     await user.click(within(drawer).getByRole("button", { name: /^Mica,/ }))
     drawer = screen.getByRole("dialog", { name: en.workspace.sessions })
     expect(within(drawer).getByRole("heading", { name: "Mica" })).toBeVisible()
@@ -739,9 +727,7 @@ describe("paged Session History", () => {
     ).toBeVisible()
     expect(scopes).toEqual(["agent-aster", "agent-mica"])
 
-    await user.click(
-      within(drawer).getByRole("button", { name: en.actions.closePanel })
-    )
+    await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(scopes).toEqual(["agent-aster", "agent-mica", "agent-aster"])
     )

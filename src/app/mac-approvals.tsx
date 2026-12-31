@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button"
 import {
   currentHost,
+  feel,
   type AppApprovals,
   type ShellMacQuestion,
   type ShellPairedMac,
@@ -19,9 +20,12 @@ import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
 
 import type { SettingsGroup } from "./app-notification-settings"
+import styles from "./mac-approvals.module.css"
 
 /** How often the open app looks for a question on the paired Macs. */
 const LOOK_AGAIN = 3000
+/** How long "it can use the Mac" stays before it clears itself. */
+const DONE_FOR = 1800
 
 /** The name the Mac's QR code gives it, to ask about before pairing. */
 const macName = (link: string) => new URL(link).searchParams.get("name") ?? ""
@@ -35,10 +39,12 @@ export function MacApprovals({
   locale,
   dictionary,
   interval = LOOK_AGAIN,
+  doneFor = DONE_FOR,
 }: {
   locale: Locale
   dictionary: Dictionary
   interval?: number
+  doneFor?: number
 }) {
   const [host] = useState(currentHost)
   const approvals = host.kind === "app" ? host.approvals : undefined
@@ -48,6 +54,7 @@ export function MacApprovals({
       locale={locale}
       dictionary={dictionary}
       interval={interval}
+      doneFor={doneFor}
     />
   ) : null
 }
@@ -57,16 +64,19 @@ function Asking({
   locale,
   dictionary,
   interval,
+  doneFor,
 }: {
   approvals: AppApprovals
   locale: Locale
   dictionary: Dictionary
   interval: number
+  doneFor: number
 }) {
   const copy = dictionary.nativeApp.approvals
   const [link, setLink] = useState<string>()
   const [question, setQuestion] = useState<ShellMacQuestion>()
   const [answered, setAnswered] = useState<string>()
+  const [allowed, setAllowed] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -78,6 +88,12 @@ function Asking({
       }),
     [approvals]
   )
+
+  useEffect(() => {
+    if (!allowed) return
+    const timer = window.setTimeout(() => setAllowed(undefined), doneFor)
+    return () => window.clearTimeout(timer)
+  }, [allowed, doneFor])
 
   useEffect(() => {
     let active = true
@@ -140,11 +156,26 @@ function Asking({
       </Ask>
     )
 
+  if (allowed)
+    return (
+      <Ask locale={locale} title={allowed} done>
+        {null}
+      </Ask>
+    )
   if (!question || question.id === answered) return null
   const answer = (yes: boolean) =>
     void attempt(
       () => approvals.answer(question.id, yes),
-      () => setAnswered(question.id)
+      () => {
+        setAnswered(question.id)
+        if (!yes) return
+        feel("success")
+        setAllowed(
+          copy.allowed
+            .replace("{agent}", question.agent)
+            .replace("{mac}", question.mac)
+        )
+      }
     )
   return (
     <Ask
@@ -172,29 +203,49 @@ function Ask({
   title,
   body,
   failed,
+  done,
   children,
 }: {
   locale: Locale
   title: string
-  body: string
+  body?: string
   failed?: string
+  /** Only says how it ended, with a mark that draws itself. */
+  done?: boolean
   children: ReactNode
 }) {
   return (
     <AlertDialog open>
       <AlertDialogContent size="sm" dir={getLocaleDirection(locale)}>
         <AlertDialogHeader>
+          {done ? <DoneMark /> : null}
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{body}</AlertDialogDescription>
+          {body ? (
+            <AlertDialogDescription>{body}</AlertDialogDescription>
+          ) : null}
           {failed ? (
             <p role="alert" className="text-sm text-pretty text-destructive">
               {failed}
             </p>
           ) : null}
         </AlertDialogHeader>
-        <AlertDialogFooter>{children}</AlertDialogFooter>
+        {done ? null : <AlertDialogFooter>{children}</AlertDialogFooter>}
       </AlertDialogContent>
     </AlertDialog>
+  )
+}
+
+function DoneMark() {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      className={styles.done}
+      aria-hidden="true"
+      fill="none"
+    >
+      <circle cx="24" cy="24" r="22" />
+      <path d="M15 24.5l6.5 6.5L33.5 18" pathLength={1} />
+    </svg>
   )
 }
 
@@ -229,7 +280,7 @@ export function PairedMacs({
       {macs.map((mac) => (
         <div
           key={mac.id}
-          className="flex min-h-11 items-center justify-between gap-4 px-3 py-1.5 text-[0.9375rem]"
+          className="flex min-h-11 items-center justify-between gap-4 px-3 py-1.5"
         >
           <p id={`${id}-${mac.id}`} className="min-w-0 truncate">
             <bdi>{mac.name}</bdi>

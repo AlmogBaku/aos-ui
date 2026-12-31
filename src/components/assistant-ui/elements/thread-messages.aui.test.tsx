@@ -1,5 +1,9 @@
-import { type ThreadMessageLike } from "@assistant-ui/react"
 import {
+  type AssistantRuntime,
+  type ThreadMessageLike,
+} from "@assistant-ui/react"
+import {
+  act,
   fireEvent,
   render,
   screen,
@@ -24,6 +28,7 @@ import type {
 import {
   resetThreadTestEnvironment,
   TURN_TIMING,
+  LoadingSessionThread,
   LocalThread,
   openMessageMenu,
 } from "./thread.aui.test-helpers"
@@ -34,6 +39,20 @@ vi.mock("@/components/mcp-apps/mcp-app-frame", () => ({
 }))
 
 afterEach(resetThreadTestEnvironment)
+
+it("keeps a stored Session's loading view while the thread list refreshes", async () => {
+  let runtime: AssistantRuntime | undefined
+  render(<LoadingSessionThread exposeRuntime={(next) => (runtime = next)} />)
+  expect(await screen.findByText("Loading conversation")).toBeInTheDocument()
+
+  act(() => void runtime!.threads.reload())
+
+  await waitFor(() => expect(runtime!.threads.getState().isLoading).toBe(true))
+  expect(screen.getByText("Loading conversation")).toBeInTheDocument()
+  expect(
+    screen.queryByRole("heading", { name: "What would you like to work on?" })
+  ).toBeNull()
+})
 
 describe("composer history performance", () => {
   it("keeps history stable across assistant-only streaming updates", () => {

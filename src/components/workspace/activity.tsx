@@ -10,15 +10,33 @@ import type {
   ActivityNoticeState,
   ActivityView,
 } from "./use-activity-coordinator"
-import { useId, useLayoutEffect, useRef, useState, type Ref } from "react"
-import { ArrowLeft, Bell, SlidersHorizontal, X } from "lucide-react"
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Ref,
+  type ReactNode,
+} from "react"
+import {
+  ChevronLeft,
+  ChevronRight,
+  Bell,
+  Settings,
+  SlidersHorizontal,
+  X,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { attentionLabels, type AttentionLevel } from "@/lib/attention-level"
 import type { Inbox, InboxRow } from "@/lib/notifications/inbox"
 import { cn } from "@/lib/utils"
+import { isDraftAgentId } from "@/runtime-adapters/draft-agents"
 import { ActivityRow, rowCopy } from "./activity-row"
 import { AttentionBadge } from "./attention-badge"
 import styles from "./activity.module.css"
+import { WorkspaceAgentTile } from "./workspace-agent-tile"
+import type { WorkspaceAgent } from "./workspace-shell"
 
 export type BrowserSettingsView = {
   status: BrowserPermission | "not-configured"
@@ -48,6 +66,7 @@ export function ActivityBell({
   ring,
   open,
   onOpen,
+  next,
 }: {
   ref?: Ref<HTMLButtonElement>
   dictionary: Dictionary
@@ -56,6 +75,8 @@ export function ActivityBell({
   ring: number
   open: boolean
   onOpen: () => void
+  /** The glyph a phone's bell turns into as the page under it changes. */
+  next?: ReactNode
 }) {
   const [mountedRing] = useState(ring)
   return (
@@ -73,7 +94,7 @@ export function ActivityBell({
       onClick={onOpen}
     >
       {/* The badge rides the glyph, not the button, whose size the pointer sets. */}
-      <span className={styles.glyph}>
+      <span className={styles.glyph} data-glyph={next ? "leaving" : undefined}>
         {/* A new key restarts the one-shot swing from the start. */}
         <Bell
           key={ring}
@@ -91,11 +112,95 @@ export function ActivityBell({
           />
         ) : null}
       </span>
+      {next ? (
+        <span className={styles.next} data-glyph="arriving" aria-hidden="true">
+          {next}
+        </span>
+      ) : null}
     </Button>
   )
 }
 
 const emptyInbox: Inbox = { waiting: [], unread: [], muted: [] }
+
+/** How many of one Agent's Sessions show before the rest fold. */
+const AGENT_ROWS = 3
+
+/** The rows of each Agent together, the Agent with the newest one first. */
+function byAgent(rows: readonly InboxRow[]) {
+  const agents = new Map<string, InboxRow[]>()
+  for (const row of rows) {
+    const known = agents.get(row.agentId)
+    // Each question asks for its own answer, so a waiting row stands alone.
+    if (known && row.state !== "waiting") known.push(row)
+    else agents.set(row.state === "waiting" ? row.key : row.agentId, [row])
+  }
+  return [...agents.values()]
+}
+
+function AgentRows({
+  rows,
+  more,
+  children,
+}: {
+  rows: readonly InboxRow[]
+  /** "+{count} more" */
+  more: string
+  children: (row: InboxRow, follows: boolean) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const shown = open ? rows : rows.slice(0, AGENT_ROWS)
+  const hidden = rows.length - shown.length
+  const label = more.replace("{count}", () => String(hidden))
+  return (
+    <>
+      {shown.map((row, index) => children(row, index > 0))}
+      {hidden ? (
+        <li>
+          <button
+            type="button"
+            className={styles.more}
+            aria-label={`${rows[0]!.agent.name}: ${label}`}
+            onClick={() => setOpen(true)}
+          >
+            {label}
+          </button>
+        </li>
+      ) : null}
+    </>
+  )
+}
+
+/** How many Agents show at rest. */
+const RESTING_AGENTS = 3
+
+/**
+ * Nothing needs the person, and it shows: a few Agents look about and close
+ * their eyes one after the other. One still at work stays awake.
+ */
+function AgentsAtRest({ agents }: { agents: readonly WorkspaceAgent[] }) {
+  const shown = agents
+    .filter(({ id, muted }) => !muted && !isDraftAgentId(id))
+    .slice(0, RESTING_AGENTS)
+  if (!shown.length) return null
+  return (
+    <span className={styles.resting}>
+      {shown.map((agent, index) => (
+        <span
+          key={agent.id}
+          style={{ "--rest-wait": `${index * 320}ms` } as CSSProperties}
+        >
+          <WorkspaceAgentTile
+            agent={agent}
+            size={52}
+            rests
+            className="overflow-hidden rounded-full! [&>rect]:[rx:50%]"
+          />
+        </span>
+      ))}
+    </span>
+  )
+}
 
 /**
  * The Sessions that need the operator, one row each, waiting ones first. The
@@ -107,16 +212,30 @@ export function ActivityPanel({
   dictionary,
   onOpened,
   settings,
+  phone = false,
+  agents = [],
+  onBack,
+  onOpenSettings,
 }: {
   activity?: ActivityView
   locale: Locale
   dictionary: Dictionary
   onOpened: () => void
   settings?: BrowserSettingsView
+  /** Draws the Agents at the size the phone's lists use. */
+  phone?: boolean
+  /** The Agents that settle down where nothing needs the person. */
+  agents?: readonly WorkspaceAgent[]
+  /** Shown as Back where no drawer brings its own way out. */
+  onBack?: () => void
+  /** Leads to the app's own Settings in place of the browser's here. */
+  onOpenSettings?: () => void
 }) {
   const copy = dictionary.activity
   const prefix = useId()
   const [opening, setOpening] = useState(false)
+  // Muted Agents are asked to stay out of the way, so theirs starts folded.
+  const [mutedOpen, setMutedOpen] = useState(false)
   // Each step in or out moves focus, as the phone drawer's levels do: to the
   // settings heading, then back to the button that opened them.
   const [view, setView] = useState({ settings: false, moved: false })
@@ -144,10 +263,12 @@ export function ActivityPanel({
       text: arrivals.map((row) => rowCopy(row, dictionary).summary).join(". "),
     })
   const groups = [
-    { title: copy.waitingGroup, rows: inbox.waiting, quiet: false },
-    { title: copy.unreadGroup, rows: inbox.unread, quiet: false },
-    { title: copy.mutedGroup, rows: inbox.muted, quiet: true },
+    { title: copy.waitingGroup, rows: inbox.waiting, folds: false },
+    { title: copy.unreadGroup, rows: inbox.unread, folds: false },
+    { title: copy.mutedGroup, rows: inbox.muted, folds: true },
   ].filter(({ rows }) => rows.length)
+  /** The first group Mark all read can clear. */
+  const firstUnread = groups.findIndex(({ rows }) => rows !== inbox.waiting)
   // Only answering clears a waiting Session, muted or not.
   const markable =
     inbox.unread.length > 0 ||
@@ -180,7 +301,11 @@ export function ActivityPanel({
   }
 
   return (
-    <div className={styles.panel} data-activity-panel>
+    <div
+      className={styles.panel}
+      data-activity-panel
+      data-activity-settings={view.settings || undefined}
+    >
       {view.settings ? (
         <div className={styles.heading}>
           <Button
@@ -190,7 +315,7 @@ export function ActivityPanel({
             aria-label={copy.backToActivity}
             onClick={() => setView({ settings: false, moved: true })}
           >
-            <ArrowLeft />
+            <ChevronLeft />
           </Button>
           <h2 ref={settingsHeading} tabIndex={-1}>
             {copy.settings}
@@ -198,22 +323,49 @@ export function ActivityPanel({
         </div>
       ) : (
         <div className={styles.heading}>
-          <h2 tabIndex={-1}>{copy.title}</h2>
-          {/* Only answering clears a waiting Session, so only unread rows enable it. */}
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!markable}
-            onClick={() => activity?.markAllRead()}
-          >
-            {copy.markAllRead}
-          </Button>
+          {onBack ? (
+            <Button
+              className={styles.back}
+              data-hold=""
+              variant="ghost"
+              size="icon-sm"
+              aria-label={dictionary.mobileNavigation.backToAgents}
+              onClick={onBack}
+            >
+              <ChevronLeft data-glyph="leaving" />
+              <Settings
+                className={styles.next}
+                data-glyph="arriving"
+                aria-hidden="true"
+              />
+            </Button>
+          ) : null}
+          <h2 tabIndex={-1} data-mobile-navigator-heading>
+            {copy.title}
+          </h2>
+          {/* Only answering clears a waiting Session, so only unread rows enable
+              it. The phone keeps it beside the rows it reads. */}
+          {phone ? null : (
+            <Button
+              className={styles.markAll}
+              variant="ghost"
+              size="sm"
+              disabled={!markable}
+              onClick={() => activity?.markAllRead()}
+            >
+              {copy.markAllRead}
+            </Button>
+          )}
           <Button
             ref={settingsButton}
+            className={styles.settingsButton}
+            data-hold="end"
             variant="ghost"
             size="icon-sm"
             aria-label={copy.settings}
-            onClick={() => setView({ settings: true, moved: true })}
+            onClick={
+              onOpenSettings ?? (() => setView({ settings: true, moved: true }))
+            }
           >
             <SlidersHorizontal />
           </Button>
@@ -239,36 +391,82 @@ export function ActivityPanel({
               <p className={styles.explanation}>{copy.activityUnavailable}</p>
             ) : null}
             {now && groups.length ? (
-              groups.map((group, index) => (
-                <section
-                  className={styles.group}
-                  key={group.title}
-                  aria-labelledby={`${prefix}-${index}`}
-                >
-                  <h3 id={`${prefix}-${index}`}>
-                    {group.title}{" "}
-                    <span className={styles.groupCount}>
-                      {group.rows.length}
-                    </span>
-                  </h3>
-                  <ul className={styles.rows}>
-                    {group.rows.map((row) => (
-                      <ActivityRow
-                        key={row.key}
-                        row={row}
-                        quiet={group.quiet}
-                        dictionary={dictionary}
-                        locale={locale}
-                        now={now}
-                        onOpen={() => open(row)}
-                        onMarkRead={(from) => markRead(row, from)}
-                      />
-                    ))}
-                  </ul>
-                </section>
-              ))
+              groups.map((group, index) => {
+                const folded = group.folds && !mutedOpen
+                const count = (
+                  <span className={styles.groupCount}>{group.rows.length}</span>
+                )
+                return (
+                  <section
+                    className={styles.group}
+                    key={group.title}
+                    aria-labelledby={`${prefix}-${index}`}
+                  >
+                    <h3 id={`${prefix}-${index}`}>
+                      {group.folds ? (
+                        <button
+                          type="button"
+                          className={styles.fold}
+                          aria-expanded={!folded}
+                          onClick={() => setMutedOpen(folded)}
+                        >
+                          {group.title} {count}
+                          <ChevronRight aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <>
+                          {group.title} {count}
+                        </>
+                      )}
+                    </h3>
+                    {phone && markable && index === firstUnread ? (
+                      <Button
+                        className={styles.markAll}
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => activity?.markAllRead()}
+                      >
+                        {copy.markAllRead}
+                      </Button>
+                    ) : null}
+                    {folded ? null : (
+                      <ul className={styles.rows}>
+                        {byAgent(group.rows).map((rows) => (
+                          <AgentRows
+                            // Not the first row's: that one may leave before the rest.
+                            key={
+                              rows[0]!.state === "waiting"
+                                ? rows[0]!.key
+                                : rows[0]!.agentId
+                            }
+                            rows={rows}
+                            more={copy.requestMore}
+                          >
+                            {(row, follows) => (
+                              <ActivityRow
+                                key={row.key}
+                                row={row}
+                                follows={follows}
+                                iconSize={phone ? 40 : 32}
+                                dictionary={dictionary}
+                                locale={locale}
+                                now={now}
+                                onOpen={() => open(row)}
+                                onMarkRead={(from) => markRead(row, from)}
+                              />
+                            )}
+                          </AgentRows>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                )
+              })
             ) : (
               <div className={styles.empty}>
+                {activity?.supported && !activity.error ? (
+                  <AgentsAtRest agents={agents} />
+                ) : null}
                 <p>{copy.emptyTitle}</p>
                 <p className={styles.explanation}>{copy.emptyDetail}</p>
               </div>

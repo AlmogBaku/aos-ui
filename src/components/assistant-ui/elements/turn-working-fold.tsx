@@ -39,7 +39,7 @@ export function useInsideTurnFold() {
 }
 
 const TRACE_ROW =
-  "flex items-center gap-1 rounded-md py-0 text-start text-sm leading-4 text-foreground/55"
+  "flex items-center gap-1 rounded-md py-0 text-start text-sm leading-4 text-muted-foreground"
 
 /**
  * The single disclosure a settled turn collapses its work into. Its contents

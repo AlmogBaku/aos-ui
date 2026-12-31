@@ -61,6 +61,8 @@ fn main() {
             "approvals_remove",
             "approvals_questions",
             "approvals_answer",
+            "tilt_start",
+            "tilt_stop",
             "tailscale_start",
             "tailscale_status",
             "tailscale_device_servers",

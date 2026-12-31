@@ -133,17 +133,17 @@ CL4 + idle shared writer -> I2 main OpenClaw integration -> Phase 3 gate
 Phase 3 gate -> final stable-tree verification and result review
 ```
 
-| Surface | Exclusive owner | Files/outcome |
-| --- | --- | --- |
-| Shared integration | main agent | package/lock, protocol/core, config, central factory, routes, auth, guest projection, browser, deployment, docs |
-| OpenCode foundation/assembly | OpenCode lead | `client.ts`, then `adapter.ts`, `factory.ts`, integration tests |
-| OpenCode data | data leaf | `native-schemas.ts`, `workspace.ts`, `history.ts` and tests |
-| OpenCode runs | run leaf | `run.ts`, `events.ts` and tests |
-| OpenCode content | content leaf | `interactions.ts`, `content.ts`, `capabilities.ts` and tests |
-| OpenClaw foundation/assembly | OpenClaw lead | `client.ts`, credential helper, then `adapter.ts`, `factory.ts`, integration tests |
-| OpenClaw data | data leaf | `native-schemas.ts`, `workspace.ts`, `history.ts` and tests |
-| OpenClaw runs | run leaf | `run.ts`, `subscriptions.ts` and tests |
-| OpenClaw content | content leaf | `interactions.ts`, `content.ts`, `capabilities.ts` and tests |
+| Surface                      | Exclusive owner | Files/outcome                                                                                                   |
+| ---------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------- |
+| Shared integration           | main agent      | package/lock, protocol/core, config, central factory, routes, auth, guest projection, browser, deployment, docs |
+| OpenCode foundation/assembly | OpenCode lead   | `client.ts`, then `adapter.ts`, `factory.ts`, integration tests                                                 |
+| OpenCode data                | data leaf       | `native-schemas.ts`, `workspace.ts`, `history.ts` and tests                                                     |
+| OpenCode runs                | run leaf        | `run.ts`, `events.ts` and tests                                                                                 |
+| OpenCode content             | content leaf    | `interactions.ts`, `content.ts`, `capabilities.ts` and tests                                                    |
+| OpenClaw foundation/assembly | OpenClaw lead   | `client.ts`, credential helper, then `adapter.ts`, `factory.ts`, integration tests                              |
+| OpenClaw data                | data leaf       | `native-schemas.ts`, `workspace.ts`, `history.ts` and tests                                                     |
+| OpenClaw runs                | run leaf        | `run.ts`, `subscriptions.ts` and tests                                                                          |
+| OpenClaw content             | content leaf    | `interactions.ts`, `content.ts`, `capabilities.ts` and tests                                                    |
 
 Each leaf starts from its provider's tested foundation checkpoint in an
 isolated worktree and returns one tested commit. The provider lead integrates

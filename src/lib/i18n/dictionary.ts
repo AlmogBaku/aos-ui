@@ -97,7 +97,7 @@ export type Dictionary = {
   }
   mobileNavigation: {
     backToAgents: string
-    searchAgents: string
+    search: string
     searchSessions: string
     searchingSessions: string
     openSessions: string
@@ -107,6 +107,13 @@ export type Dictionary = {
     loadMoreSessions: string
     loadingMoreSessions: string
     noSearchResults: string
+    /** Neither an Agent nor a Session matches. */
+    nothingFound: string
+    newSessionWith: string
+    /** The Session menu has no button on a phone. */
+    holdForMore: string
+    /** "Back to {name}" */
+    backTo: string
     removeOpenSession: string
     selected: string
     lastSelected: string
@@ -124,6 +131,7 @@ export type Dictionary = {
     closeSession: string
     closeTab: string
     sessionActions: string
+    agentActions: string
     rename: string
     renameSessionTitle: string
     sessionTitleLabel: string
@@ -148,11 +156,16 @@ export type Dictionary = {
     actionUnavailable: string
     undo: string
     tabClosed: string
+    sessionArchived: string
+    agentHidden: string
+    searchConversation: string
+    conversationMenu: string
     openSession: string
     showAgentDetails: string
     hideAgentDetails: string
     /** Removes one Agent from the rail, the same visibility rule as management. */
     hideAgent: string
+    showAgent: string
     /** Retires an unfinished creator interview, which owns nothing else. */
     discardDraft: string
     /** Silences an Agent's notifications everywhere, or brings them back. */
@@ -372,7 +385,10 @@ export type Dictionary = {
     nameField: (name: string) => string
     descriptionField: (name: string) => string
     /** Shown on an editable row that has no description yet. */
+    describe: string
     addDescription: string
+    phoneHint: string
+    phoneHintReorder: string
     /** Refused locally: an Agent's name cannot be blank. */
     nameRequired: string
     /** Characters left, shown only as a field nears its limit. */
@@ -548,6 +564,8 @@ export type Dictionary = {
       hours: Record<1 | 2 | 4 | 8, string>
       allow: string
       deny: string
+      /** Said once the Mac has the yes. `{agent}` and `{mac}` are names. */
+      allowed: string
       locked: string
       answerFailed: string
       pairTitle: string
@@ -568,6 +586,9 @@ export type Dictionary = {
         /** The row that connects another agent. */
         add: string
         addHint: string
+        /** While nothing is connected, so on does not read as ready. */
+        none: string
+        noneHint: string
         choose: string
         connect: string
         cancel: string
@@ -646,6 +667,8 @@ export type Dictionary = {
       notifications: string
       /** How the app reaches the deployment. `{login}` is substituted. */
       connectsThrough: string
+      on: string
+      off: string
       tailscaleAs: string
       deviceTailscale: string
       /** Signing the built-in Tailscale node out, in two steps. */

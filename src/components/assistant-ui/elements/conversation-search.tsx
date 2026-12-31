@@ -435,7 +435,7 @@ export function ConversationSearch({
       role="search"
       aria-label={labels.search}
       dir={direction}
-      className="sticky top-2 z-20 mx-auto flex w-full max-w-[45rem] items-center gap-2 rounded-xl border bg-background p-2 shadow-sm motion-reduce:transition-none"
+      className="sticky top-[calc(0.5rem+var(--chat-bar,0px))] z-20 mx-auto flex w-full max-w-[45rem] items-center gap-2 rounded-xl border bg-background p-2 shadow-sm motion-reduce:transition-none"
     >
       <Search
         className="size-4 shrink-0 text-muted-foreground"
@@ -446,7 +446,7 @@ export function ConversationSearch({
         type="search"
         role="searchbox"
         aria-label={labels.search}
-        className="min-w-0 flex-1 appearance-none border-0 bg-transparent px-1 py-1 text-sm shadow-none outline-none"
+        className="min-w-0 flex-1 appearance-none border-0 bg-transparent px-1 py-1 text-base shadow-none outline-none lg:text-sm touch-primary:min-h-11"
         placeholder={labels.placeholder}
         value={query}
         onChange={(event) => {

@@ -30,7 +30,7 @@ type SessionActionsCopy = {
 
 const english: SessionActionsCopy = {
   sessions: "Sessions",
-  openAgents: "Open Agents",
+  openAgents: "Back to Agents",
   agentDetails: "Agent details",
   openSessions: "Open sessions",
   history: "History",
@@ -43,12 +43,12 @@ const english: SessionActionsCopy = {
   unarchive: "Unarchive",
   closeTab: "Close tab",
   delete: "Delete",
-  renameTitle: "Rename Session",
+  renameTitle: "Rename session",
   sessionTitle: "Session title",
   save: "Save",
   cancel: "Cancel",
-  deleteTitle: "Delete this Session?",
-  deleteConfirm: "Delete Session",
+  deleteTitle: "Delete this session?",
+  deleteConfirm: "Delete session",
   pinned: "Pinned",
 }
 
@@ -200,6 +200,10 @@ async function exerciseMobile(page: Page, copy: SessionActionsCopy) {
   const openSessions = drawer.getByRole("region", { name: copy.openSessions })
 
   await page.getByRole("button", { name: copy.openAgents }).click()
+  await page
+    .getByRole("navigation", { name: "Agents" })
+    .getByRole("button", { name: /^Aster,/ })
+    .click()
   await expect(drawer).toBeVisible()
 
   // Touch offers the row menu through a long press, not an overflow button.

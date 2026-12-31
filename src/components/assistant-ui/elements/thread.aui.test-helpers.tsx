@@ -371,6 +371,44 @@ function useMultiSessionRuntime() {
   )
 }
 
+/** A stored Session still fetching its history, over the multi-Session list. */
+export function LoadingSessionThread({
+  exposeRuntime,
+}: {
+  exposeRuntime: (runtime: AssistantRuntime) => void
+}) {
+  const [adapter] = useState(() => {
+    let reads = 0
+    return {
+      ...multiSessionAdapter,
+      // The first read answers; a refresh stays on its way.
+      list: () =>
+        reads++ === 0
+          ? multiSessionAdapter.list()
+          : new Promise<never>(() => {}),
+    }
+  })
+  const runtime = useRemoteThreadListRuntime({
+    adapter,
+    initialThreadId: "session-one",
+    runtimeHook: useLoadingSessionRuntime,
+  })
+  exposeRuntime(runtime)
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <Thread autoFocus={false} />
+    </AssistantRuntimeProvider>
+  )
+}
+
+function useLoadingSessionRuntime() {
+  return useExternalStoreRuntime({
+    messages: [] as readonly ThreadMessage[],
+    isLoading: true,
+    onNew: async () => {},
+  })
+}
+
 /** A right click lands wherever the reader pressed, inside the message. */
 export async function openMessageMenu(text: string) {
   fireEvent.contextMenu(await screen.findByText(text), {

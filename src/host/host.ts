@@ -11,6 +11,7 @@ import {
   NOTIFICATION_PLUGIN,
   NOTIFICATION_SETTINGS_URLS,
   PAIR_MAC_LINK,
+  HAPTICS,
   SHELL_COMMANDS,
   type ConnectionMode,
   type ConnectError,
@@ -19,6 +20,7 @@ import {
   type ForgetResult,
   type ShellStatus,
   type ShellUpdateStatus,
+  type Feel,
   type MacAccessHours,
   type MacPermission,
   type ShellMacAccess,
@@ -116,6 +118,16 @@ export type AppHost = {
   readonly macAccess: AppMacAccess | undefined
   /** Answering for paired Macs, on iOS only. */
   readonly approvals: AppApprovals | undefined
+  /**
+   * Hands on how the phone leans from the way it is held, as parts to the
+   * device's right and down from -1 to 1; iOS only. Never asks for a
+   * permission. One listener at a time; returns the unsubscribe function.
+   */
+  readonly listenForTilt:
+    | ((leaned: (right: number, down: number) => void) => () => void)
+    | undefined
+  /** Taps the phone once, on iOS only. */
+  readonly feel: ((kind: Feel) => void) | undefined
   /** The settings window, on macOS only; undefined on iOS. */
   readonly settingsWindow: AppSettingsWindow | undefined
   /**
@@ -373,6 +385,7 @@ export function createAppHost(
   let origin = status.storedOrigin
   let mode = status.mode
   let proxyUrl = status.proxyUrl
+  let tilting: Promise<unknown> = Promise.resolve()
   let launch = {
     runtimeConfig: status.runtimeConfig,
     launchError: status.launchError,
@@ -561,6 +574,30 @@ export function createAppHost(
               }),
           }
         : undefined,
+    listenForTilt:
+      status.os === "ios"
+        ? (leaned) => {
+            // In order, so the stop of one listener cannot end the next.
+            const run = (step: () => Promise<unknown>) => {
+              tilting = tilting.then(step).catch(() => undefined)
+            }
+            run(async () =>
+              bridge.invoke(SHELL_COMMANDS.tiltStart, {
+                onLean: await bridge.channel<[number, number]>((lean) =>
+                  leaned(...lean)
+                ),
+              })
+            )
+            return () => run(() => bridge.invoke(SHELL_COMMANDS.tiltStop))
+          }
+        : undefined,
+    feel:
+      status.os === "ios"
+        ? (kind) => {
+            const [command, args] = HAPTICS[kind]
+            void bridge.invoke(command, args).catch(() => undefined)
+          }
+        : undefined,
     settingsWindow:
       status.os === "macos"
         ? {
@@ -688,4 +725,18 @@ export function createAppHost(
     },
   }
   return host
+}
+
+/** What one touch sets off, a button and the menu it opens, is one tap. */
+const FEEL_ONCE_MS = 120
+let feltAt = -Infinity
+
+/** Taps the phone once where it can; anywhere else nothing happens. */
+export function feel(kind: Feel): void {
+  const host = currentHost()
+  if (host.kind !== "app" || !host.feel) return
+  const now = performance.now()
+  if (now - feltAt < FEEL_ONCE_MS) return
+  feltAt = now
+  host.feel(kind)
 }

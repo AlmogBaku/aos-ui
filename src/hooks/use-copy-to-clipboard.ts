@@ -1,29 +1,27 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
-export type UseCopyToClipboardOptions = {
-  copiedDuration?: number
-}
+import { copyTextToClipboard } from "@/lib/clipboard"
 
-export const useCopyToClipboard = ({
-  copiedDuration = 3000,
-}: UseCopyToClipboardOptions = {}) => {
-  const [isCopied, setIsCopied] = useState<boolean>(false)
+const COPIED_SHOWN_MS = 2000
 
-  const copyToClipboard = (value: string) => {
-    if (!value || typeof navigator === "undefined" || !navigator.clipboard) {
-      return
-    }
+/** Copies plain text and says for a moment that it did. */
+export function useCopyToClipboard() {
+  const [isCopied, setIsCopied] = useState(false)
 
-    navigator.clipboard.writeText(value).then(
-      () => {
-        setIsCopied(true)
-        setTimeout(() => setIsCopied(false), copiedDuration)
-      },
-      () => {}
+  const copy = useCallback((text: string) => {
+    copyTextToClipboard(text).then(
+      () => setIsCopied(true),
+      () => undefined
     )
-  }
+  }, [])
 
-  return { isCopied, copyToClipboard }
+  useEffect(() => {
+    if (!isCopied) return
+    const timeout = setTimeout(() => setIsCopied(false), COPIED_SHOWN_MS)
+    return () => clearTimeout(timeout)
+  }, [isCopied])
+
+  return { isCopied, copy }
 }

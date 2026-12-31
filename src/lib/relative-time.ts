@@ -1,6 +1,16 @@
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
 
+/** A list dates every row, and building a formatter is slow: one per shape. */
+const formatters = new Map<string, Intl.DateTimeFormat>()
+function dateFormat(locale: string, options: Intl.DateTimeFormatOptions) {
+  const key = `${locale} ${JSON.stringify(options)}`
+  let format = formatters.get(key)
+  if (!format)
+    formatters.set(key, (format = new Intl.DateTimeFormat(locale, options)))
+  return format
+}
+
 /**
  * When something happened, as an inbox row says it: "now", minutes, hours,
  * "Yesterday, 18:40", then a short date. The visible line is `short`; an
@@ -31,15 +41,29 @@ export function relativeTime(
       -1,
       "day"
     )
-    const clock = new Intl.DateTimeFormat(locale, {
+    const clock = dateFormat(locale, {
       hour: "numeric",
       minute: "2-digit",
     }).format(time)
     return `${day.charAt(0).toLocaleUpperCase(locale)}${day.slice(1)}, ${clock}`
   }
-  return new Intl.DateTimeFormat(locale, {
+  return dateFormat(locale, {
     month: "short",
     day: "numeric",
     ...(time.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
   }).format(time)
+}
+
+/** A time today, a weekday this week, then a date, as Messages lists them. */
+export function listTime(at: string, now: Date, locale: string) {
+  const time = new Date(at)
+  if (!Number.isFinite(time.getTime())) return null
+  return dateFormat(
+    locale,
+    time.toDateString() === now.toDateString()
+      ? { hour: "numeric", minute: "2-digit" }
+      : now.getTime() - time.getTime() < 6 * 24 * HOUR_MS
+        ? { weekday: "short" }
+        : { month: "short", day: "numeric" }
+  ).format(time)
 }

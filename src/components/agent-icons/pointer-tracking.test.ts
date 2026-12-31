@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { fakeShell, shellStatus } from "@/host/fake-shell.test-helpers"
+import { createAppHost, setHostForTesting } from "@/host/host"
 import { trackPairSensor } from "@/components/agent-icons/pointer-tracking"
 
 function sensor() {
@@ -23,6 +25,7 @@ function pointerMoveListeners(spy: { mock: { calls: unknown[][] } }) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  setHostForTesting(undefined)
 })
 
 describe("trackPairSensor", () => {
@@ -66,5 +69,47 @@ describe("trackPairSensor", () => {
     const add = vi.spyOn(window, "addEventListener")
     expect(trackPairSensor(sensor())).toBeUndefined()
     expect(pointerMoveListeners(add)).toHaveLength(0)
+  })
+
+  /** An iPhone whose shell records its commands. */
+  function stubPhone() {
+    const { bridge } = fakeShell({ status: shellStatus({ os: "ios" }) })
+    const commands: string[] = []
+    setHostForTesting(
+      createAppHost(
+        {
+          ...bridge,
+          channel: async () => ({}),
+          invoke: async <T>(command: string) => {
+            commands.push(command)
+            return undefined as T
+          },
+        },
+        shellStatus({ os: "ios" })
+      )
+    )
+    return { commands }
+  }
+
+  it("listens to an iPhone's tilt, and keeps listening when one face replaces another", async () => {
+    stubMedia({ fine: false })
+    const { commands } = stubPhone()
+    const stop = trackPairSensor(sensor())
+    await vi.waitFor(() => expect(commands).toEqual(["tilt_start"]))
+    // A page change drops the last face and mounts the next in one go.
+    stop?.()
+    const stopNext = trackPairSensor(sensor())
+    await vi.waitFor(() =>
+      expect(commands).toEqual(["tilt_start", "tilt_stop", "tilt_start"])
+    )
+    stopNext?.()
+  })
+
+  it("leaves the motion sensor alone under reduced motion", async () => {
+    stubMedia({ fine: false, reducedMotion: true })
+    const { commands } = stubPhone()
+    expect(trackPairSensor(sensor())).toBeUndefined()
+    await Promise.resolve()
+    expect(commands).toEqual([])
   })
 })

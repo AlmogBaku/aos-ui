@@ -92,7 +92,7 @@ export function ToolTimeline({
         state === "attention" && "text-amber-500",
         state === "failed" && "text-destructive",
         state === "running" &&
-          "text-foreground/35 motion-safe:animate-spin motion-reduce:animate-none"
+          "text-muted-foreground motion-safe:animate-spin motion-reduce:animate-none"
       )}
     />
   )
@@ -103,18 +103,20 @@ export function ToolTimeline({
         return (
           <div
             key={`${step.chip}-${index}`}
-            className="flex animate-in items-center gap-1.5 text-xs text-foreground/55 duration-300 fill-mode-both fade-in slide-in-from-bottom-1"
+            className="flex animate-in items-center gap-1.5 text-xs text-muted-foreground duration-300 fill-mode-both fade-in slide-in-from-bottom-1"
           >
-            <Icon className="size-3.5 shrink-0 text-foreground/35" />
+            <Icon className="size-3.5 shrink-0 text-muted-foreground" />
             <ShimmerLabel
               active={streaming && index === shown.length - 1}
               className="relative inline-block leading-none"
             >
               {step.verb}
             </ShimmerLabel>
-            <span className="rounded-md bg-foreground/[0.06] px-1 py-px font-mono text-xs leading-4 text-foreground/70">
-              {step.chip}
-            </span>
+            {step.chip ? (
+              <span className="rounded-md bg-foreground/[0.06] px-1 py-px font-mono text-xs leading-4 text-foreground/70">
+                {step.chip}
+              </span>
+            ) : null}
           </div>
         )
       })}
@@ -154,7 +156,7 @@ export function ToolTimeline({
         data-status={state}
         className={cn("w-full max-w-none min-w-0", className)}
       >
-        <div className="flex items-center gap-1 rounded-md py-0 text-sm leading-4 text-foreground/55">
+        <div className="flex items-center gap-1 rounded-md py-0 text-sm leading-4 text-muted-foreground">
           {label}
           {statusIcon}
         </div>
@@ -174,7 +176,7 @@ export function ToolTimeline({
     >
       <CollapsibleTrigger
         aria-describedby={statusDescriptionId}
-        className="group/trigger flex items-center gap-1 rounded-md py-0 text-sm leading-4 text-foreground/55 transition-colors hover:text-foreground/90"
+        className="group/trigger flex items-center gap-1 rounded-md py-0 text-sm leading-4 text-muted-foreground transition-colors hover:text-foreground/90"
       >
         {label}
         {statusIcon}

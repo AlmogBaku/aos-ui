@@ -155,6 +155,16 @@ export function MacAgents({
 
   return (
     <>
+      {agents.length === 0 && server.url !== null ? (
+        <div className={rowClassName}>
+          <div>
+            <p className="font-medium">{copy.none}</p>
+            <p className="text-[0.6875rem] text-muted-foreground">
+              {copy.noneHint}
+            </p>
+          </div>
+        </div>
+      ) : null}
       {agents.map((agent) => (
         <div key={agent.id} className={rowClassName}>
           <div className="min-w-0">
