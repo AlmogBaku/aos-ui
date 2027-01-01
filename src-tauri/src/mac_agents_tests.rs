@@ -296,7 +296,7 @@ fn agents_get_the_tailscale_name_and_never_a_name_from_elsewhere() {
 
 #[test]
 fn a_name_is_read_from_the_answer_to_its_own_question_only() {
-    let question = name_question("100.64.0.7".parse().unwrap());
+    let question = name_question("100.64.0.7".parse().unwrap()).unwrap();
     let mut answer = question.clone();
     answer[2..8].copy_from_slice(&[0x81, 0x80, 0, 1, 0, 1]);
     // Its name points back at the question's.
@@ -307,7 +307,7 @@ fn a_name_is_read_from_the_answer_to_its_own_question_only() {
         Some("danas-mac.tail1.ts.net")
     );
 
-    let other = name_question("100.64.0.8".parse().unwrap());
+    let other = name_question("100.64.0.8".parse().unwrap()).unwrap();
     assert_eq!(name_answer(&other, &answer), None);
     let mut unknown = answer.clone();
     unknown[3] = 0x83;

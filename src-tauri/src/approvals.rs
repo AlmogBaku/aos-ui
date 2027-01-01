@@ -10,20 +10,23 @@
 use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
+use hyper::{
+    header::{AUTHORIZATION, HOST},
+    Request,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use url::{Host, Url};
 
 use crate::{
     connect_proxy::{Dialer, TAILNET_DIAL_TIMEOUT},
-    tailscale::{is_tailscale_address, parse_http_answer},
+    tailscale::{http_exchange, is_tailscale_address},
 };
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// The Camera starts AOS, whose Tailscale node then has to come up first.
 const PAIR_TIMEOUT: Duration = Duration::from_secs(TAILNET_DIAL_TIMEOUT.as_secs() + 10);
-const ANSWER_MAX: u64 = 64 * 1024;
+const ANSWER_MAX: usize = 64 * 1024;
 
 /// A paired Mac, as the app config directory keeps it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -132,7 +135,7 @@ impl From<Failure> for String {
     }
 }
 
-/// One request to a Mac. HTTP/1.0, so the answer ends with the connection.
+/// One request to a Mac.
 async fn request(
     dialer: &dyn Dialer,
     url: &Url,
@@ -144,23 +147,25 @@ async fn request(
     let host = url.host_str().ok_or("no host".to_owned())?.to_owned();
     let port = url.port_or_known_default().ok_or("no port".to_owned())?;
     let method = if body.is_some() { "POST" } else { "GET" };
-    let body = body.unwrap_or_default();
-    let head = format!(
-        "{method} {path} HTTP/1.0\r\nHost: {host}:{port}\r\nAuthorization: Bearer {key}\r\nContent-Length: {}\r\n\r\n",
-        body.len()
-    );
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(HOST, format!("{host}:{port}"))
+        .header(AUTHORIZATION, format!("Bearer {key}"));
     let exchange = async {
-        let mut stream = dialer.dial(host, port).await?;
-        stream.write_all((head + &body).as_bytes()).await?;
-        let mut answer = Vec::new();
-        stream.take(ANSWER_MAX).read_to_end(&mut answer).await?;
-        Ok::<_, std::io::Error>(answer)
+        let stream = dialer.dial(host, port).await?;
+        http_exchange(
+            stream,
+            request,
+            body.unwrap_or_default().into_bytes(),
+            ANSWER_MAX,
+        )
+        .await
     };
-    let answer = tokio::time::timeout(timeout, exchange)
+    let (status, body) = tokio::time::timeout(timeout, exchange)
         .await
         .map_err(|_| "the Mac did not answer".to_owned())?
         .map_err(|e| e.to_string())?;
-    let (status, body) = parse_http_answer(&answer)?;
     if !(200..300).contains(&status) {
         return Err(Failure::Refused(status));
     }
