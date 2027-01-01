@@ -29,15 +29,15 @@ harness-gw's `examples/acp/agents.yaml` holds one, `agent-creator`. The gateway
 gives it the `create_agent` tool only when its configuration sets
 `runtime.template`.
 
-1. Install `shared/agent-creator` into it as the skill `aos-agent-creator`, as
-   above.
+1. Install `capabilities/agent-creator/agents/agent-creator/skills/agent-creator`
+   into it as the skill `agent-creator`, as above.
 2. Give it its instructions in its home's `CLAUDE.md`, only when the file is
    absent:
 
    ```bash
    kubectl -n <namespace> exec agent-creator -- test ! -e /home/agent/CLAUDE.md
    kubectl -n <namespace> exec agent-creator -- sh -c 'printf "%s\n" \
-     "You are AOS'\''s Agent creator. Load and follow the aos-agent-creator skill. Never introduce yourself or mention slash commands." \
+     "You are AOS'\''s Agent creator. Load and follow the agent-creator skill. Never introduce yourself or mention slash commands." \
      > /home/agent/CLAUDE.md'
    ```
 

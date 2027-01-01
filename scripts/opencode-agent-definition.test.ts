@@ -31,7 +31,10 @@ describe("packaged OpenCode Agent definitions", () => {
   it("keeps the bundled creator skill generated from the shared source", async () => {
     expect(agentCreatorSkill).toBe(
       await readFile(
-        new URL("../shared/agent-creator/SKILL.md", import.meta.url),
+        new URL(
+          "../capabilities/agent-creator/agents/agent-creator/skills/agent-creator/SKILL.md",
+          import.meta.url
+        ),
         "utf8"
       )
     )
@@ -41,7 +44,7 @@ describe("packaged OpenCode Agent definitions", () => {
     expect(agentCreatorOpenCodeReference).toBe(
       await readFile(
         new URL(
-          "../shared/agent-creator/reference/harness-opencode.md",
+          "../capabilities/agent-creator/agents/agent-creator/skills/agent-creator/reference/opencode.md",
           import.meta.url
         ),
         "utf8"
@@ -101,9 +104,9 @@ describe("packaged OpenCode Agent definitions", () => {
           worktree,
           ".opencode",
           "skills",
-          "aos-agent-creator",
+          "agent-creator",
           "reference",
-          "harness-opencode.md"
+          "opencode.md"
         ),
         "utf8"
       )
@@ -128,7 +131,7 @@ describe("packaged OpenCode Agent definitions", () => {
       worktree,
       ".opencode",
       "skills",
-      "aos-agent-creator"
+      "agent-creator"
     )
     await mkdir(skillDirectory, { recursive: true })
     const skill = join(skillDirectory, "SKILL.md")
@@ -162,9 +165,7 @@ describe("packaged OpenCode Agent definitions", () => {
       access(join(worktree, ".opencode", "agents", "agent-builder.md"))
     ).rejects.toMatchObject({ code: "ENOENT" })
     await expect(
-      access(
-        join(worktree, ".opencode", "skills", "aos-agent-creator", "SKILL.md")
-      )
+      access(join(worktree, ".opencode", "skills", "agent-creator", "SKILL.md"))
     ).rejects.toMatchObject({ code: "ENOENT" })
     expect(await readFile(skill, "utf8")).toBe("user-owned skill\n")
   })

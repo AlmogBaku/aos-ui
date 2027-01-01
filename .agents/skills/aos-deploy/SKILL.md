@@ -230,9 +230,10 @@ through it: in a bridged shape,
 `https://agents.example.com=http://gateway:4100,https://guests.example.com=http://gateway:4101` (the operator's learned tailnet origin needs no entry);
 under host networking, the same origins to `http://127.0.0.1:4100` and
 `http://127.0.0.1:4101`. Map each origin to its own listener's direct port,
-since only the guest listener accepts a guest signed URL. Install the `aos-invite-link` and `aos-agent-creator` skills
-by copying them into the profile's `skills/` directory or listing the checkout's
+since only the guest listener accepts a guest signed URL. Install the `aos-invite-link` skill
+by copying it into the profile's `skills/` directory or listing the checkout's
 `shared/` directory under `skills.external_dirs`, then restart the Hermes gateway.
+Install the creator per its `capabilities/agent-creator/README.md`.
 Register the server with OpenClaw disabled and let the gateway enable it per
 Session, as the OpenClaw runtime guide describes; charts, maps, and stats also
 need `mcp.apps.enabled: true` on the Gateway.

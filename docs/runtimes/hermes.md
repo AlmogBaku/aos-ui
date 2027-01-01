@@ -257,10 +257,9 @@ hermes -p PROFILE config get platform_toolsets.acp
 
 ### Skills
 
-AOS UI's skills are plain Hermes skills: `shared/invite-link` (the
-`aos-invite-link` skill) and `shared/agent-creator` (the `aos-agent-creator`
-skill). Either copy a skill's directory into the profile's `skills/` directory,
-or list a directory that holds them; Hermes finds every `SKILL.md` below each
+AOS UI's `aos-invite-link` skill is a plain Hermes skill in
+`shared/invite-link`. Either copy the skill's directory into the profile's
+`skills/` directory, or list a directory that holds it; Hermes finds every `SKILL.md` below each
 listed directory:
 
 ```yaml
@@ -304,7 +303,9 @@ Images attached to a user message stay Artifacts either way.
 ## Creator profile
 
 The creator behind **New Agent** is an ordinary profile, conventionally
-`aos-agent-creator`, that loads the `aos-agent-creator` skill. Its marker lives
+`agent-creator`, that loads the `agent-creator` skill. With the aos kit it
+installs as the capability `AlmogBaku/aos-ui/agent-creator`; without it,
+`shared/install/` sets it up. Its marker lives
 in its `profile.yaml`, and no `hermes` command sets it. The gateway passes the
 profile's `ui_meta.aos` through unread as the Agent's `_meta.aos`, and AOS, not
 the gateway, keeps the marked profile out of the Agent roster and management
@@ -323,7 +324,7 @@ hold a path, token, or other private value.
 
 The marker grants no authority. After the user confirms a definition, the
 creator writes the new profile with `hermes profile create` and the other
-steps in the skill's `reference/harness-hermes.md`, its `acp` note and tool
+steps in the skill's `reference/hermes.md`, its `acp` note and tool
 list and an absolute `terminal.cwd` among them, so it needs Hermes's terminal
 tool. Right after creating the profile, it stamps that profile's
 `ui_meta.aos.creatorSessionId` with its own Session id (`$HERMES_SESSION_ID`),

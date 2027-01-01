@@ -41,10 +41,10 @@ describe("packaged OpenCode Agent and harness configuration", () => {
         bash: "deny",
         task: "deny",
         question: "allow",
-        skill: { "*": "deny", "aos-agent-creator": "allow" },
+        skill: { "*": "deny", "agent-creator": "allow" },
       },
     })
-    expect(builder.prompt).toMatch(/load and follow.*aos-agent-creator/i)
+    expect(builder.prompt).toMatch(/load and follow.*agent-creator/i)
     expect(builder.prompt).toMatch(/final confirmation/i)
     expect(builder.prompt).toMatch(/write exactly one new Agent file/i)
     expect(builder.prompt).toMatch(/never.*create a first Session/i)

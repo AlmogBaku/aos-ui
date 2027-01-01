@@ -13,7 +13,7 @@ AOS_UI_OPENCODE_WORKTREE=/absolute/path/to/worktree bun run opencode:serve
 ```
 
 The launcher registers `aos-ui` for every Session and installs the hidden
-`agent-builder` creator with the `aos-agent-creator` and `aos-invite-link`
+`agent-builder` creator with the `agent-creator` and `aos-invite-link`
 skills. It refuses to start rather than overwrite a conflicting file. Set
 `AOS_UI_TOOLS_MCP_URL` when the server is not on the default URL.
 

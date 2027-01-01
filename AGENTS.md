@@ -100,7 +100,7 @@ product.
   hidden creator stays out of the roster and management surfaces, and
   creation never moves the operator, transfers ownership, or starts the
   created Agent's first Session. The creator writes the Agent with
-  its harness's own CLI or files, following `shared/agent-creator/reference/`.
+  its harness's own CLI or files, following the `reference/` beside its skill in `capabilities/agent-creator`.
 - The runtime owns the messages sent while it works. aos-ui sends each one at once
   and shows the list `_hgw/session/waiting` relays; it never stores, orders,
   joins, or resends them, and offers only what each row says the runtime allows.
@@ -256,8 +256,10 @@ product.
   file by calling `readServerResource` with the address the gateway grants
   it.
   `shared/presentation` defines the tool schemas and view resources it
-  serves. `shared/invite-link` and `shared/agent-creator` are
-  plain skills operators install into a harness. The gateway names the four
+  serves. `shared/invite-link` is a
+  plain skill operators install into a harness. `capabilities/agent-creator` is
+  the creator: an aos capability whose skill also installs by itself, so that
+  skill stays plain Markdown with no kit slots. The gateway names the four
   `aos-ui` tools bare and every other MCP tool `mcp__<server>__<tool>`, and
   validates Artifact paths. Agent worktrees,
   profiles, secrets, and state remain external. Never import native

@@ -8,12 +8,12 @@ const root = fileURLToPath(new URL("../", import.meta.url))
 // The OpenCode launcher installs these shared skill files into the worktree it serves.
 for (const [source, target, name] of [
   [
-    "shared/agent-creator/SKILL.md",
+    "capabilities/agent-creator/agents/agent-creator/skills/agent-creator/SKILL.md",
     "scripts/opencode-creator-skill.generated.ts",
     "agentCreatorSkill",
   ],
   [
-    "shared/agent-creator/reference/harness-opencode.md",
+    "capabilities/agent-creator/agents/agent-creator/skills/agent-creator/reference/opencode.md",
     "scripts/opencode-creator-reference.generated.ts",
     "agentCreatorOpenCodeReference",
   ],

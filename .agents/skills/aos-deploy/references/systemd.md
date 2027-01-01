@@ -159,7 +159,7 @@ reads the chart, map, and stats views itself; from its container it uses
 `mcpApps.fallback.servers.aos-ui.url: http://tools-mcp:4110/mcp` in the gateway
 config instead of that loopback URL (under `compose.host.yaml` the
 loopback URL works, and `tools-mcp` does not resolve). Restarting the
-AOS unit does not require restarting Hermes. Skills are plain directories:
-copy `shared/invite-link` or `shared/agent-creator` into the profile's
+AOS unit does not require restarting Hermes. The invite skill is a plain directory:
+copy `shared/invite-link` into the profile's
 `skills/`, or list the checkout's `shared/` under `skills.external_dirs`, and
 restart the managed Hermes gateway so its skills index reloads.
