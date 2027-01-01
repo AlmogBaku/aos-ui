@@ -39,6 +39,7 @@ import {
 import { flushSync } from "react-dom"
 
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { SystemNotice } from "@/components/ui/system-notice"
 import { getLocaleDirection, type Locale } from "@/lib/i18n/config"
 import type { Dictionary } from "@/lib/i18n/dictionary"
@@ -2055,9 +2056,18 @@ export function WorkspaceShell({
                   </MobileSessionMenu>
                 </div>
               ) : (
-                <span className={styles.mobileAgentName}>
-                  {dictionary.productName}
-                </span>
+                <div className={styles.mobileIdentity}>
+                  {catalogLoading ? (
+                    <Skeleton
+                      aria-hidden="true"
+                      className="h-11 w-40 rounded-full motion-reduce:animate-none"
+                    />
+                  ) : (
+                    <span className={styles.mobileAgentName}>
+                      {dictionary.productName}
+                    </span>
+                  )}
+                </div>
               )}
               <ActivityBell
                 ref={headerBellRef}
