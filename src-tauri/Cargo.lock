@@ -55,6 +55,9 @@ dependencies = [
  "base64 0.22.1",
  "block2",
  "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "libc",
  "objc2",
  "objc2-app-kit",
@@ -70,6 +73,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "simple-dns",
  "tauri",
  "tauri-build",
  "tauri-plugin-deep-link",
@@ -4304,6 +4308,15 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "simple-dns"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8aea2b78df6bbe38fb98d2c8140ada65fb63a314246a0c38626140dd21c69ff7"
+dependencies = [
+ "bitflags 2.13.2",
+]
 
 [[package]]
 name = "siphasher"

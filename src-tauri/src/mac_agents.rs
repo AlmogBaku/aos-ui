@@ -30,6 +30,9 @@ use rmcp::transport::streamable_http_server::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use simple_dns::{
+    rdata::RData, Name, Packet, PacketFlag, Question as NameQuestion, CLASS, RCODE, TYPE,
+};
 use tokio::{
     net::{TcpListener, UdpSocket},
     time::Instant,
@@ -421,7 +424,7 @@ async fn full_name(address: IpAddr) -> Option<String> {
     let ask = async {
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.ok()?;
         socket.connect(MAGIC_DNS).await.ok()?;
-        let question = name_question(v4);
+        let question = name_question(v4)?;
         socket.send(&question).await.ok()?;
         let mut answer = [0u8; 512];
         let length = socket.recv(&mut answer).await.ok()?;
@@ -432,59 +435,42 @@ async fn full_name(address: IpAddr) -> Option<String> {
         .ok()?
 }
 
-const PTR_IN: [u8; 4] = [0, 12, 0, 1];
-
 /// A DNS query for the name of `address` (RFC 1035, PTR in `in-addr.arpa`).
-fn name_question(address: Ipv4Addr) -> Vec<u8> {
-    let mut query = vec![0x41, 0x4f, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+fn name_question(address: Ipv4Addr) -> Option<Vec<u8>> {
     let [a, b, c, d] = address.octets();
-    for label in [d, c, b, a].map(|n| n.to_string()) {
-        query.push(label.len() as u8);
-        query.extend(label.as_bytes());
-    }
-    query.extend(b"\x07in-addr\x04arpa\0");
-    query.extend(PTR_IN);
-    query
+    let name = format!("{d}.{c}.{b}.{a}.in-addr.arpa");
+    let mut query = Packet::new_query(0x414f);
+    query.set_flags(PacketFlag::RECURSION_DESIRED);
+    query.questions.push(NameQuestion::new(
+        Name::new(&name).ok()?,
+        TYPE::PTR.into(),
+        CLASS::IN.into(),
+        false,
+    ));
+    query.build_bytes_vec().ok()
 }
 
 /// The first name in the answer to `question`, which a server repeats after
 /// its own header.
 fn name_answer(question: &[u8], answer: &[u8]) -> Option<String> {
-    let ok = answer.get(..2)? == &question[..2] && answer.get(3)? & 0x0f == 0;
-    let count = u16::from_be_bytes([*answer.get(6)?, *answer.get(7)?]);
-    if !ok || count == 0 || answer.get(12..question.len())? != &question[12..] {
+    let question = Packet::parse(question).ok()?;
+    let answer = Packet::parse(answer).ok()?;
+    let (asked, repeated) = (question.questions.first()?, answer.questions.first()?);
+    if answer.id() != question.id()
+        || answer.rcode() != RCODE::NoError
+        || repeated.qname != asked.qname
+        || repeated.qtype != asked.qtype
+        || repeated.qclass != asked.qclass
+    {
         return None;
     }
-    let (_, record) = read_name(answer, question.len())?;
-    if answer.get(record..record + 4)? != PTR_IN {
-        return None;
-    }
-    // The type and class, how long it may be kept, and the data's length.
-    let (name, _) = read_name(answer, record + 10)?;
-    (!name.is_empty()).then_some(name)
-}
-
-/// The name at `at`, and where what follows it starts. A name may end in a
-/// pointer to an earlier one.
-fn read_name(message: &[u8], mut at: usize) -> Option<(String, usize)> {
-    let mut labels = Vec::new();
-    let mut after = None;
-    // A name has at most 127 labels, so a loop of pointers ends here.
-    for _ in 0..128 {
-        let length = usize::from(*message.get(at)?);
-        if length == 0 {
-            return Some((labels.join("."), after.unwrap_or(at + 1)));
+    let record = answer.answers.first()?;
+    match &record.rdata {
+        RData::PTR(name) if record.class == CLASS::IN => {
+            Some(name.to_string()).filter(|name| !name.is_empty())
         }
-        if length & 0xc0 == 0xc0 {
-            after.get_or_insert(at + 2);
-            at = (length & 0x3f) << 8 | usize::from(*message.get(at + 1)?);
-        } else {
-            let label = message.get(at + 1..at + 1 + length)?;
-            labels.push(std::str::from_utf8(label).ok()?);
-            at += 1 + length;
-        }
+        _ => None,
     }
-    None
 }
 
 /// Serves each agent its tools at `/mcp`, and swaps codes for keys at

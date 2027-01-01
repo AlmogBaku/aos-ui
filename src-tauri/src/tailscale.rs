@@ -14,7 +14,6 @@
 //! directory only this user can enter, its files 0600.
 
 use std::{
-    io::{Read, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream},
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
@@ -23,7 +22,17 @@ use std::{
 };
 
 use base64::Engine;
+use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
+use hyper::{
+    body::Bytes,
+    client::conn::http1,
+    header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HOST},
+    http::request,
+    Request, Version,
+};
+use hyper_util::rt::TokioIo;
 use serde::Serialize;
+use tokio::io::{AsyncRead, AsyncWrite};
 use url::Url;
 
 use crate::connect::{Fetch, Response};
@@ -681,9 +690,9 @@ pub fn restrict_state(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// One LocalAPI request over plain HTTP/1.0 (no chunked answer), with the
-/// credential as the basic-auth password and `body` as JSON. Each read waits
-/// at most `timeout`. Returns the status and body.
+/// One LocalAPI request, with the credential as the basic-auth password and
+/// `body` as JSON. The answer may take at most `timeout`. Returns the status
+/// and body. Blocks, so it must not run on an async thread.
 fn local_api_request(
     address: &SocketAddr,
     method: &str,
@@ -694,56 +703,62 @@ fn local_api_request(
     timeout: Duration,
 ) -> Result<(u16, Vec<u8>), String> {
     const LIMIT: usize = 8 * 1024 * 1024;
-    let mut stream =
+    let stream =
         TcpStream::connect_timeout(address, Duration::from_secs(2)).map_err(|e| e.to_string())?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|e| e.to_string())?;
+    stream.set_nonblocking(true).map_err(|e| e.to_string())?;
     let auth = base64::engine::general_purpose::STANDARD.encode(format!(":{credential}"));
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(HOST, "local-tailscaled.sock")
+        .header(AUTHORIZATION, format!("Basic {auth}"));
     // tsnet's loopback server wants `Sec-Tailscale`; tailscaled's own
     // LocalAPI is reached by the name its client uses.
-    let extra = if tsnet {
-        "Sec-Tailscale: localapi\r\n"
-    } else {
-        ""
-    };
-    let content_type = if body.is_empty() {
-        ""
-    } else {
-        "Content-Type: application/json\r\n"
-    };
-    let request = format!(
-        "{method} {path} HTTP/1.0\r\nHost: local-tailscaled.sock\r\nAuthorization: Basic {auth}\r\n{extra}{content_type}Content-Length: {}\r\n\r\n",
-        body.len()
-    );
-    stream
-        .write_all(request.as_bytes())
-        .map_err(|e| e.to_string())?;
-    stream.write_all(body).map_err(|e| e.to_string())?;
-    let mut answer = Vec::new();
-    stream
-        .take(LIMIT as u64 + 1)
-        .read_to_end(&mut answer)
-        .map_err(|e| e.to_string())?;
-    if answer.len() > LIMIT {
-        return Err("LocalAPI answer too large".into());
+    if tsnet {
+        request = request.header("Sec-Tailscale", "localapi");
     }
-    parse_http_answer(&answer)
+    if !body.is_empty() {
+        request = request.header(CONTENT_TYPE, "application/json");
+    }
+    let exchange = async {
+        let stream = tokio::net::TcpStream::from_std(stream)?;
+        http_exchange(stream, request, body.to_vec(), LIMIT).await
+    };
+    tauri::async_runtime::block_on(async { tokio::time::timeout(timeout, exchange).await })
+        .map_err(|_| "the LocalAPI did not answer")?
+        .map_err(|e| {
+            if e.is::<LengthLimitError>() {
+                "LocalAPI answer too large".into()
+            } else {
+                e.to_string()
+            }
+        })
 }
 
-/// The status and body of a raw HTTP/1.x answer.
-pub(crate) fn parse_http_answer(answer: &[u8]) -> Result<(u16, Vec<u8>), String> {
-    let end = answer
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or("LocalAPI answer has no header end")?;
-    let head = std::str::from_utf8(&answer[..end]).map_err(|_| "LocalAPI header is not text")?;
-    let status = head
-        .split_whitespace()
-        .nth(1)
-        .and_then(|s| s.parse::<u16>().ok())
-        .ok_or("LocalAPI answer has no status")?;
-    Ok((status, answer[end + 4..].to_vec()))
+/// Sends one HTTP/1.0 request over `stream` and returns the answer's status
+/// and body. A body over `limit`, or cut off before its length, is an error.
+pub(crate) async fn http_exchange(
+    stream: impl AsyncRead + AsyncWrite + Unpin,
+    request: request::Builder,
+    body: Vec<u8>,
+    limit: usize,
+) -> Result<(u16, Vec<u8>), Box<dyn std::error::Error + Send + Sync>> {
+    let request = request
+        .version(Version::HTTP_10)
+        .header(CONTENT_LENGTH, body.len())
+        .body(Full::<Bytes>::from(body))?;
+    let (mut sender, connection) = http1::Builder::new()
+        .title_case_headers(true)
+        .handshake(TokioIo::new(stream))
+        .await?;
+    let asked = async move {
+        let answer = sender.send_request(request).await?;
+        let status = answer.status().as_u16();
+        let body = Limited::new(answer.into_body(), limit).collect().await?;
+        Ok((status, body.to_bytes().to_vec()))
+    };
+    // The connection's own errors reach `asked` too.
+    tokio::join!(asked, connection).0
 }
 
 /// The port and token of the macOS Tailscale app's LocalAPI, from `lsof`
@@ -1064,7 +1079,11 @@ mod tests {
     use super::fakes::*;
     use super::*;
     use crate::connect::fakes::{ok, status as answer, FakeFetch};
-    use std::{os::unix::fs::PermissionsExt, sync::Arc};
+    use std::{
+        io::{Read, Write},
+        os::unix::fs::PermissionsExt,
+        sync::Arc,
+    };
 
     const STATUS: &str = r#"{
         "BackendState": "Running",
@@ -1519,12 +1538,25 @@ mod tests {
     }
 
     #[test]
-    fn http_answers_are_split_into_status_and_body() {
+    fn an_answer_cut_off_before_its_end_is_an_error() {
+        let ask = |answer| {
+            let (api, _got) = fake_local_api(answer);
+            local_api_request(
+                &api.address,
+                "GET",
+                "/localapi/v0/status",
+                &api.credential,
+                true,
+                &[],
+                LOCAL_API_TIMEOUT,
+            )
+        };
         assert_eq!(
-            parse_http_answer(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{}"),
+            ask("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n{}"),
             Ok((200, b"{}".to_vec()))
         );
-        assert!(parse_http_answer(b"HTTP/1.0 200 OK\r\n").is_err());
+        assert!(ask("HTTP/1.0 200 OK\r\nContent-Length: 3\r\n\r\n{}").is_err());
+        assert!(ask("HTTP/1.0 200 OK\r\n").is_err());
     }
 
     fn temporary_dir(name: &str) -> PathBuf {
