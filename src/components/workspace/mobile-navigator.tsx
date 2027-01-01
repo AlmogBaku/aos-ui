@@ -481,12 +481,14 @@ function NavigatorPages({
         changeBar(pageRef.current, offset / width(), duration)
       }
       const underPage = underPageRef.current ?? homeRef.current
-      if (underPage)
+      if (underPage) {
         slidePage(
           underPage,
           sign * (offset - width()) * SWIPE_PARALLAX,
           duration
         )
+        changeBar(underPage, offset / width(), duration)
+      }
     }
     const settle = (back: boolean) => {
       const duration = slides() ? PAGE_SLIDE_MS : 0
@@ -889,15 +891,16 @@ function SessionsView({
             />
           </Button>
         </span>
-        <AgentRowMenuButton
-          agentId={agent.id}
-          label={agent.name}
-          locale={locale}
-          copy={copy.agentMenu}
-          className={styles.iconButton}
-          hold
-          {...agentMenu}
-        />
+        <span className={styles.held} data-hold="end">
+          <AgentRowMenuButton
+            agentId={agent.id}
+            label={agent.name}
+            locale={locale}
+            copy={copy.agentMenu}
+            className={styles.iconButton}
+            {...agentMenu}
+          />
+        </span>
       </header>
 
       <div className={styles.agentIdentity}>

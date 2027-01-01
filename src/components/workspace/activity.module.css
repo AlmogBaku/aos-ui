@@ -295,7 +295,6 @@
 
   .back,
   .settingsButton {
-    grid-area: back;
     inline-size: 2.75rem;
     block-size: 2.75rem;
     margin: 0;
@@ -308,9 +307,8 @@
     --glass-control: 1;
   }
 
-  .settingsButton {
+  .heldEnd {
     grid-area: settings;
-    justify-self: end;
   }
 
   .back svg {

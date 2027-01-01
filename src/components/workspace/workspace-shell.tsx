@@ -25,6 +25,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -65,6 +66,8 @@ import {
   scrollsSideways,
   slides,
   changeBar,
+  heldControls,
+  slidePage,
   slideTo,
   stopSliding,
   SWIPE_PARALLAX,
@@ -1113,19 +1116,24 @@ type FocusDrawerProps = {
 }
 
 /**
- * On a phone, a finger slides the conversation off the navigator and back over
- * it. The pages are moved directly: the drawer's own progress is a custom
+ * On a phone, the conversation slides off the navigator and back over it, with a
+ * finger or after a tap. The pages are moved directly: the drawer's own progress is a custom
  * property that Safari does not pass on to them while it changes.
  */
 function useChatSwipe({
   shellRef,
   dir,
+  phone,
+  opened,
   leads,
   onOpen,
   onClose,
 }: {
   shellRef: RefObject<HTMLElement | null>
   dir: "ltr" | "rtl"
+  phone: boolean
+  /** Whether the navigator is the page shown. */
+  opened: boolean
   leads: "to the navigator" | "back to chat" | null
   onOpen: () => void
   onClose: () => void
@@ -1138,12 +1146,23 @@ function useChatSwipe({
   useEffect(() => {
     leading.current = leads
   }, [leads])
+  // A tap opens or closes the navigator at once; the pages then make the move
+  // a finger would have made.
+  const follow = useRef<(away: boolean) => void>(() => undefined)
+  const followed = useRef(opened)
+  useLayoutEffect(() => {
+    if (followed.current === opened) return
+    followed.current = opened
+    if (phone) follow.current(opened)
+  }, [opened, phone])
   useEffect(() => {
     const side = dir === "ltr" ? 1 : -1
     // Where a released conversation is on its way to; a finger may catch it.
     let heading: "navigator" | "chat" | null = null
     let settling: number | undefined
     let start = 0
+    // A finger has the pages, or has just put them where they belong.
+    let inHand = false
     const width = () => shellRef.current?.clientWidth || window.innerWidth
     const part = (name: string) =>
       shellRef.current?.querySelector<HTMLElement>(`:scope > .${name}`)
@@ -1162,7 +1181,7 @@ function useChatSwipe({
       if (held) changeBar(held, x / width(), duration)
       const under = navigator()
       if (!under) return
-      slideTo(under, side * (x - width()) * SWIPE_PARALLAX, duration)
+      slidePage(under, side * (x - width()) * SWIPE_PARALLAX, duration)
       under.style.setProperty("--page-shade-time", `${duration}ms`)
       under.style.setProperty(
         "--page-shade",
@@ -1179,14 +1198,37 @@ function useChatSwipe({
         // The bars trade places now, not after the time a tap's slide takes.
         shell?.style.setProperty("--bar-wait", "0ms")
         shell?.removeAttribute("data-chat-moving")
-        if (!away) flushSync(close)
-        for (const moved of [chat(), bar(), navigator()])
+        if (inHand && !away) flushSync(close)
+        inHand = false
+        const under = navigator()
+        for (const moved of [
+          chat(),
+          bar(),
+          under,
+          ...(under ? heldControls(under) : []),
+        ])
           if (moved) stopSliding(moved)
         void shell?.offsetWidth
         shell?.style.removeProperty("--bar-wait")
         navigator()?.style.removeProperty("--page-shade")
         navigator()?.style.removeProperty("--page-shade-time")
       }, duration)
+    }
+    follow.current = (away) => {
+      if (inHand || !slides()) return
+      window.clearTimeout(settling)
+      shellRef.current?.setAttribute("data-chat-moving", "")
+      const page = chat()
+      const from =
+        heading && page
+          ? Math.abs(new DOMMatrix(getComputedStyle(page).transform).e)
+          : away
+            ? 0
+            : width()
+      place(from)
+      // Read once, so the start is laid out before the slide is asked for.
+      void page?.offsetWidth
+      settle(away)
     }
     const listen = (from: NonNullable<typeof leads>) => {
       const opening = from === "to the navigator"
@@ -1202,6 +1244,7 @@ function useChatSwipe({
           // The handles of selected text are dragged too.
           (window.getSelection()?.isCollapsed ?? true),
         onClaim: () => {
+          inHand = true
           window.clearTimeout(settling)
           shellRef.current?.setAttribute("data-chat-moving", "")
           const caught = heading !== null
@@ -1448,6 +1491,8 @@ export function WorkspaceShell({
   useChatSwipe({
     shellRef,
     dir: getLocaleDirection(locale),
+    phone: phoneLayout,
+    opened: mobileNavigatorOpen,
     // Between the conversation and the page it was opened from; the other
     // pages go back by themselves.
     leads:
@@ -1943,6 +1988,13 @@ export function WorkspaceShell({
             <header
               className={styles.mobileHeader}
               data-under-activity={covered === "activity" || undefined}
+              data-bell-leaves={
+                (covered === "navigator" &&
+                  pageBeneath !== "agents" &&
+                  pageBeneath !== "sessions" &&
+                  pageBeneath !== "activity") ||
+                undefined
+              }
               aria-hidden={modalDrawerOpen || undefined}
               inert={modalDrawerOpen ? true : undefined}
             >
@@ -2314,7 +2366,7 @@ export function WorkspaceShell({
               returnFocusRef={agentDrawerTriggerRef}
               chrome={false}
               swipeToClose={!phoneLayout}
-              keepMounted={phoneLayout && appSettings !== undefined}
+              keepMounted={phoneLayout}
               initialFocusSelector="[data-mobile-navigator-heading]"
             >
               <MobileNavigator

@@ -532,6 +532,7 @@ export function AgentSessionHistory({
     <div className={styles.history}>
       <div
         className={styles.historyControls}
+        data-hold={phone ? "bottom" : undefined}
         role="group"
         aria-label={copy.sessionActions}
       >

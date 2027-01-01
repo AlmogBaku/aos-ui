@@ -144,11 +144,8 @@ export function AgentRowMenuButton({
   locale,
   copy,
   className,
-  hold,
   ...handlers
 }: AgentRowMenuHandlers & {
-  /** One of a phone page's round controls, which stay while pages move. */
-  hold?: boolean
   agentId: string
   /** The Agent the menu acts on. */
   label: string
@@ -165,7 +162,6 @@ export function AgentRowMenuButton({
       <Menu.Trigger
         render={<Button variant="ghost" size="icon" className={className} />}
         aria-label={`${copy.actions}: ${label}`}
-        data-hold={hold ? "end" : undefined}
       >
         <Ellipsis aria-hidden="true" />
       </Menu.Trigger>
