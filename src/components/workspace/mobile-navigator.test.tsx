@@ -17,7 +17,7 @@ import {
   type MobileNavigatorProps,
   type MobileNavigatorState,
 } from "./mobile-navigator"
-import { completesSwipe } from "./page-swipe"
+import { completesSwipe, releaseSlide } from "./page-swipe"
 import type { WorkspaceAgent, WorkspaceSession } from "./workspace-shell"
 import { agentRowCopy } from "./agent-row-label"
 import { agentRowMenuCopy } from "./agent-row-menu"
@@ -750,6 +750,24 @@ describe("MobileNavigator", () => {
       vi.useRealTimers()
     }
   })
+
+  it.each([
+    { distance: 250, velocity: 1.5 },
+    { distance: 15, velocity: 2 },
+  ])(
+    "a page let go $distance px from its end at $velocity px/ms stops there",
+    ({ distance, velocity }) => {
+      vi.stubGlobal("matchMedia", () => ({ matches: false }))
+      try {
+        const { ease } = releaseSlide(distance, velocity)
+        const steps = ease.match(/[\d.]+/g)!.map(Number)
+        expect(Math.max(...steps)).toBe(1)
+        expect(steps.at(-1)).toBe(1)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
 
   it.each([
     { offset: 400, velocity: 0, back: true },

@@ -1,3 +1,5 @@
+import { spring } from "motion"
+
 /** Movement below this reads as neither a swipe nor a scroll yet. */
 const CLAIM_DISTANCE = 10
 /** The share of the width past which a released swipe completes. */
@@ -20,10 +22,42 @@ export function slides() {
   )
 }
 
-/** Moves an element sideways by `x` px, at once or over `duration` ms. */
-export function slideTo(element: HTMLElement, x: number, duration = 0) {
+/** How a page moves by itself. */
+export type Slide = { duration: number; ease: string }
+/** At once, as under a finger. */
+const AT_ONCE: Slide = { duration: 0, ease: "linear" }
+/** After a tap. */
+export const TAP_SLIDE: Slide = {
+  duration: PAGE_SLIDE_MS,
+  ease: "cubic-bezier(0.32, 0.72, 0, 1)",
+}
+
+/** Goes on for `distance` px at the speed a finger let go, in px per ms. */
+export function releaseSlide(distance: number, velocity: number): Slide {
+  if (!slides() || distance < 1) return AT_ONCE
+  const speed = (velocity * 1000) / distance
+  const [duration = "", ...ease] = spring({
+    keyframes: [0, 1],
+    velocity: speed,
+    // Shorter for a hard flick, which would else carry the page past its end.
+    visualDuration: speed > 0 ? Math.min(0.28, 5 / speed) : 0.28,
+    bounce: 0,
+    restDelta: 0.01,
+    restSpeed: 0.2,
+  })
+    .toString()
+    .split(" ")
+  return { duration: parseFloat(duration), ease: ease.join(" ") }
+}
+
+/** Moves an element sideways by `x` px. */
+export function slideTo(
+  element: HTMLElement,
+  x: number,
+  { duration, ease } = AT_ONCE
+) {
   element.style.transition = duration
-    ? `transform ${duration}ms cubic-bezier(0.32, 0.72, 0, 1)`
+    ? `transform ${duration}ms ${ease}`
     : "none"
   element.style.transform = `translateX(${x}px)`
 }
@@ -34,19 +68,23 @@ export function heldControls(page: HTMLElement) {
 }
 
 /** Moves a page and keeps what floats over it where it is. */
-export function slidePage(page: HTMLElement, x: number, duration = 0) {
-  slideTo(page, x, duration)
+export function slidePage(page: HTMLElement, x: number, slide = AT_ONCE) {
+  slideTo(page, x, slide)
   for (const control of heldControls(page)) {
-    slideTo(control, -x, duration)
+    slideTo(control, -x, slide)
     // One that turns into the next page's fades as the page goes.
-    if (duration && control.dataset.hold)
-      control.style.transition += `, opacity ${duration}ms cubic-bezier(0.32, 0.72, 0, 1)`
+    if (slide.duration && control.dataset.hold)
+      control.style.transition += `, opacity ${slide.duration}ms ${slide.ease}`
   }
 }
 
 /** How far the page a bar belongs to is gone, 0 to 1: its glyphs change over
     to those of the page beneath. */
-export function changeBar(bar: HTMLElement, gone: number, duration = 0) {
+export function changeBar(
+  bar: HTMLElement,
+  gone: number,
+  { duration } = AT_ONCE
+) {
   bar.style.setProperty("--bar-gone", String(gone))
   bar.style.setProperty("--bar-time", `${duration}ms`)
 }

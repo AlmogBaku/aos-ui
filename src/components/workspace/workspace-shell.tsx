@@ -62,14 +62,16 @@ import { TailnetNotice } from "./tailnet-notice"
 import {
   completesSwipe,
   listenForSwipe,
-  PAGE_SLIDE_MS,
   scrollsSideways,
   slides,
   changeBar,
   heldControls,
+  releaseSlide,
   slidePage,
   slideTo,
   stopSliding,
+  TAP_SLIDE,
+  type Slide,
   SWIPE_PARALLAX,
   SWIPE_SHADE,
 } from "./page-swipe"
@@ -1174,24 +1176,23 @@ function useChatSwipe({
         `.${styles.drawer}[data-side="start"]`
       )
     /** Puts the conversation `x` px off the navigator. */
-    const place = (x: number, duration = 0) => {
+    const place = (x: number, slide?: Slide) => {
       const page = chat()
-      if (page) slideTo(page, side * x, duration)
+      if (page) slideTo(page, side * x, slide)
       const held = bar()
-      if (held) changeBar(held, x / width(), duration)
+      if (held) changeBar(held, x / width(), slide)
       const under = navigator()
       if (!under) return
-      slidePage(under, side * (x - width()) * SWIPE_PARALLAX, duration)
-      under.style.setProperty("--page-shade-time", `${duration}ms`)
+      slidePage(under, side * (x - width()) * SWIPE_PARALLAX, slide)
+      under.style.setProperty("--page-shade-time", `${slide?.duration ?? 0}ms`)
       under.style.setProperty(
         "--page-shade",
         String((1 - x / width()) * SWIPE_SHADE)
       )
     }
-    const settle = (away: boolean) => {
-      const duration = slides() ? PAGE_SLIDE_MS : 0
+    const settle = (away: boolean, slide: Slide) => {
       heading = away ? "navigator" : "chat"
-      place(away ? width() : 0, duration)
+      place(away ? width() : 0, slide)
       settling = window.setTimeout(() => {
         heading = null
         const shell = shellRef.current
@@ -1212,7 +1213,7 @@ function useChatSwipe({
         shell?.style.removeProperty("--bar-wait")
         navigator()?.style.removeProperty("--page-shade")
         navigator()?.style.removeProperty("--page-shade-time")
-      }, duration)
+      }, slide.duration)
     }
     follow.current = (away) => {
       if (inHand || !slides()) return
@@ -1228,10 +1229,14 @@ function useChatSwipe({
       place(from)
       // Read once, so the start is laid out before the slide is asked for.
       void page?.offsetWidth
-      settle(away)
+      settle(away, TAP_SLIDE)
     }
     const listen = (from: NonNullable<typeof leads>) => {
       const opening = from === "to the navigator"
+      const reached = (offset: number) =>
+        opening
+          ? Math.min(width(), start + offset)
+          : Math.max(0, start - offset)
       return listenForSwipe({
         sign: opening === (side === 1) ? 1 : -1,
         accepts: (target) =>
@@ -1256,14 +1261,19 @@ function useChatSwipe({
           else if (opening) flushSync(open)
           place(start)
         },
-        onMove: (offset) =>
-          place(
-            opening
-              ? Math.min(width(), start + offset)
-              : Math.max(0, start - offset)
-          ),
-        onRelease: (offset, velocity) =>
-          settle(opening === completesSwipe(offset, width(), velocity)),
+        onMove: (offset) => place(reached(offset)),
+        onRelease: (offset, velocity) => {
+          const completes = completesSwipe(offset, width(), velocity)
+          const away = opening === completes
+          const x = reached(offset)
+          settle(
+            away,
+            releaseSlide(
+              away ? width() - x : x,
+              completes ? velocity : -velocity
+            )
+          )
+        },
       })
     }
     const stops = [listen("to the navigator"), listen("back to chat")]
