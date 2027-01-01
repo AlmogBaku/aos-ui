@@ -226,6 +226,7 @@
   .icon > * {
     overflow: hidden;
     border-radius: 50%;
+    --tile-corner: 24px;
   }
   .rowName {
     font-size: 1rem;

@@ -28,6 +28,7 @@ import {
   changeBar,
   heldControls,
   releaseSlide,
+  slidBy,
   slidePage,
   stopSliding,
   TAP_SLIDE,
@@ -476,6 +477,7 @@ function NavigatorPages({
     if (!backEvent) return
     const sign = swipeDirection === "ltr" ? 1 : -1
     let settling: number | undefined
+    let start = 0
     const width = () =>
       navigatorRef.current?.clientWidth || window.innerWidth || 1
     const place = (offset: number, slide?: Slide) => {
@@ -517,13 +519,19 @@ function NavigatorPages({
     }
     const stop = listenForSwipe({
       sign,
-      accepts: (target) =>
-        settling === undefined &&
-        Boolean(navigatorRef.current?.contains(target)),
+      accepts: (target) => Boolean(navigatorRef.current?.contains(target)),
       // At once, so the page beneath is there to be placed by the first move.
-      onClaim: () => flushSync(() => setBackSwiping(true)),
-      onMove: (offset) => place(offset),
-      onRelease: (offset, velocity) => {
+      // A finger may catch a page still on its way.
+      onClaim: () => {
+        const caught = settling !== undefined
+        window.clearTimeout(settling)
+        settling = undefined
+        start = caught && pageRef.current ? slidBy(pageRef.current) : 0
+        flushSync(() => setBackSwiping(true))
+      },
+      onMove: (offset) => place(Math.min(width(), start + offset)),
+      onRelease: (moved, velocity) => {
+        const offset = Math.min(width(), start + moved)
         const back = completesSwipe(offset, width(), velocity)
         settle(
           back,

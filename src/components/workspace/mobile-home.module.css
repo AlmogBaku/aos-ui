@@ -120,12 +120,14 @@ button.tint {
 .round > * {
   overflow: hidden;
   border-radius: 50%;
+  --tile-corner: 24px;
 }
 
 /* The menu sizes its icons; a face keeps the size it is drawn at. */
 .menuFace > * {
   overflow: hidden;
   border-radius: 50%;
+  --tile-corner: 24px;
 }
 
 .menuFace svg {

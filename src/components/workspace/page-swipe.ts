@@ -12,7 +12,7 @@ const FLICK_HOLD_MS = 80
 export const SWIPE_PARALLAX = 0.3
 /** How dark that is while the page covers it whole. */
 export const SWIPE_SHADE = 0.16
-export const PAGE_SLIDE_MS = 380
+export const PAGE_SLIDE_MS = 500
 
 /** Whether pages move: not under reduced motion, nor where none can be asked. */
 export function slides() {
@@ -35,12 +35,11 @@ export const TAP_SLIDE: Slide = {
 /** Goes on for `distance` px at the speed a finger let go, in px per ms. */
 export function releaseSlide(distance: number, velocity: number): Slide {
   if (!slides() || distance < 1) return AT_ONCE
-  const speed = (velocity * 1000) / distance
   const [duration = "", ...ease] = spring({
     keyframes: [0, 1],
-    velocity: speed,
-    // Shorter for a hard flick, which would else carry the page past its end.
-    visualDuration: speed > 0 ? Math.min(0.28, 5 / speed) : 0.28,
+    // Any faster would carry the page past its end, or there too soon to see.
+    velocity: Math.min((velocity * 1000) / distance, 12.5),
+    visualDuration: 0.4,
     bounce: 0,
     restDelta: 0.01,
     restSpeed: 0.2,
@@ -60,6 +59,11 @@ export function slideTo(
     ? `transform ${duration}ms ${ease}`
     : "none"
   element.style.transform = `translateX(${x}px)`
+}
+
+/** How far an element is off its place now, even while it slides. */
+export function slidBy(element: HTMLElement) {
+  return Math.abs(new DOMMatrix(getComputedStyle(element).transform).e)
 }
 
 /** What floats over a page, which stays put while the page moves. */
@@ -100,14 +104,16 @@ export function stopSliding(element: HTMLElement) {
     element.style.removeProperty(property)
 }
 
-/** A released swipe completes past a third of the width or on a flick. */
+/** A released swipe completes past a third of the width or on a flick, unless
+    it was flicked back. */
 export function completesSwipe(
   offset: number,
   width: number,
   velocity: number
 ): boolean {
   return (
-    offset > width * COMPLETE_SHARE || (offset > 0 && velocity > FLICK_VELOCITY)
+    (offset > width * COMPLETE_SHARE && velocity > -FLICK_VELOCITY) ||
+    (offset > 0 && velocity > FLICK_VELOCITY)
   )
 }
 
