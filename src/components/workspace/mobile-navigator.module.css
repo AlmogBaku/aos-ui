@@ -37,7 +37,8 @@
   min-block-size: 0;
   flex: 1;
   flex-direction: column;
-  overflow: hidden;
+  /* Sideways only: a pressed button in the bar swells past the top edge. */
+  overflow-x: clip;
 }
 
 .page,
@@ -97,6 +98,13 @@
   }
 }
 
+/* Holds a round control's place apart from the control, whose press moves and
+   scales it. */
+.held {
+  display: flex;
+  flex: none;
+}
+
 /* As the system does it, a page's round controls stay where they are while the
    pages move, and turn into the next page's. */
 .pageStack[data-sliding-in] > .page [data-hold] {
@@ -107,11 +115,12 @@
   animation: hold-under 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
-/* The page on top has its own button over this one. */
+/* The page on top has its own button over this one. Not by `visibility`, which
+   the drawer sets on every held control as it opens. */
 .pageStack:is([data-sliding-in], [data-back-swiping])
   > .underPage
   [data-hold=""] {
-  visibility: hidden;
+  opacity: 0;
 }
 
 @keyframes hold-in {
@@ -199,6 +208,8 @@
 .underPage {
   position: absolute;
   inset: 0;
+  /* Nothing of it shows past the top of the page that covers it. */
+  overflow: clip;
   transform: translateX(-30%);
 }
 

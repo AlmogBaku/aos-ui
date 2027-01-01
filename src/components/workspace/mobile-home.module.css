@@ -42,6 +42,11 @@
   --glass-control: 1;
 }
 
+.held {
+  display: flex;
+  flex: none;
+}
+
 button.glass,
 .bell > button {
   inline-size: 2.75rem;

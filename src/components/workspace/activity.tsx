@@ -325,21 +325,22 @@ export function ActivityPanel({
       ) : (
         <div className={styles.heading}>
           {onBack ? (
-            <Button
-              className={styles.back}
-              data-hold=""
-              variant="ghost"
-              size="icon-sm"
-              aria-label={dictionary.mobileNavigation.backToAgents}
-              onClick={onBack}
-            >
-              <ChevronLeft data-glyph="leaving" />
-              <Settings
-                className={styles.next}
-                data-glyph="arriving"
-                aria-hidden="true"
-              />
-            </Button>
+            <span className={styles.held} data-hold="">
+              <Button
+                className={styles.back}
+                variant="ghost"
+                size="icon-sm"
+                aria-label={dictionary.mobileNavigation.backToAgents}
+                onClick={onBack}
+              >
+                <ChevronLeft data-glyph="leaving" />
+                <Settings
+                  className={styles.next}
+                  data-glyph="arriving"
+                  aria-hidden="true"
+                />
+              </Button>
+            </span>
           ) : null}
           <h2 tabIndex={-1} data-mobile-navigator-heading>
             {copy.title}
