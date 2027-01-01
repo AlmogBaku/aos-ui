@@ -28,15 +28,20 @@ export function slideTo(element: HTMLElement, x: number, duration = 0) {
   element.style.transform = `translateX(${x}px)`
 }
 
-/** The round controls of a page's bar, which stay put while the page moves. */
+/** What floats over a page, which stays put while the page moves. */
 export function heldControls(page: HTMLElement) {
   return [...page.querySelectorAll<HTMLElement>("[data-hold]")]
 }
 
-/** Moves a page and keeps its bar's round controls where they are. */
+/** Moves a page and keeps what floats over it where it is. */
 export function slidePage(page: HTMLElement, x: number, duration = 0) {
   slideTo(page, x, duration)
-  for (const control of heldControls(page)) slideTo(control, -x, duration)
+  for (const control of heldControls(page)) {
+    slideTo(control, -x, duration)
+    // One that turns into the next page's fades as the page goes.
+    if (duration && control.dataset.hold)
+      control.style.transition += `, opacity ${duration}ms cubic-bezier(0.32, 0.72, 0, 1)`
+  }
 }
 
 /** How far the page a bar belongs to is gone, 0 to 1: its glyphs change over

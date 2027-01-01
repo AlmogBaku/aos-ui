@@ -334,7 +334,7 @@ export function MobileHome({
         {footer ? <footer className={styles.footer}>{footer}</footer> : null}
       </div>
 
-      <div className={styles.bottom}>
+      <div className={styles.bottom} data-hold="bottom">
         <label className={cn(styles.glass, styles.search)}>
           <Search aria-hidden="true" />
           <input

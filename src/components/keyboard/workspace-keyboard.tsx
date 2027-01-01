@@ -283,7 +283,7 @@ export function WorkspaceKeyboard({
       // popover (`data-align`) is a dialog too, but one opened by hovering
       // takes no focus, so it counts only while the focus is inside it.
       const dialogs = document.querySelectorAll(
-        '[role="dialog"], [role="alertdialog"]'
+        '[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])'
       )
       for (const dialog of dialogs) {
         if (

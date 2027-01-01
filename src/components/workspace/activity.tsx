@@ -358,19 +358,21 @@ export function ActivityPanel({
               {copy.markAllRead}
             </Button>
           )}
-          <Button
-            ref={settingsButton}
-            className={styles.settingsButton}
-            data-hold="end"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={copy.settings}
-            onClick={
-              onOpenSettings ?? (() => setView({ settings: true, moved: true }))
-            }
-          >
-            <SlidersHorizontal />
-          </Button>
+          <span className={cn(styles.held, styles.heldEnd)} data-hold="end">
+            <Button
+              ref={settingsButton}
+              className={styles.settingsButton}
+              variant="ghost"
+              size="icon-sm"
+              aria-label={copy.settings}
+              onClick={
+                onOpenSettings ??
+                (() => setView({ settings: true, moved: true }))
+              }
+            >
+              <SlidersHorizontal />
+            </Button>
+          </span>
         </div>
       )}
       <div className={styles.body}>

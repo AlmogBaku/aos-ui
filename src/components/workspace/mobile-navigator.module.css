@@ -111,6 +111,16 @@
   animation: hold-in 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
+/* Where both pages have a control at the end or the bottom, one fades into the
+   other. */
+.pageStack[data-sliding-in]
+  > .page
+  :is([data-hold="end"], [data-hold="bottom"]) {
+  animation:
+    hold-in 380ms cubic-bezier(0.32, 0.72, 0, 1) both,
+    control-in 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
 .pageStack[data-sliding-in] > .underPage [data-hold] {
   animation: hold-under 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
@@ -121,6 +131,38 @@
   > .underPage
   [data-hold=""] {
   opacity: 0;
+}
+
+.pageStack[data-sliding-in]:has(> .page [data-hold="end"])
+  > .underPage
+  [data-hold="end"],
+.pageStack[data-sliding-in]:has(> .page [data-hold="bottom"])
+  > .underPage
+  [data-hold="bottom"] {
+  animation:
+    hold-under 380ms cubic-bezier(0.32, 0.72, 0, 1) both,
+    control-out 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.pageStack[data-back-swiping]:has(> .page [data-hold="end"])
+  > .underPage
+  [data-hold="end"],
+.pageStack[data-back-swiping]:has(> .page [data-hold="bottom"])
+  > .underPage
+  [data-hold="bottom"] {
+  opacity: var(--bar-gone, 0);
+}
+
+@keyframes control-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes control-out {
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes hold-in {
@@ -145,7 +187,7 @@
     display: block;
   }
 
-  & :is([data-glyph], [data-hold="end"], .backButton > span) {
+  & :is([data-glyph], .backButton > span) {
     transition-duration: var(--bar-time, 0ms);
     transition-property: opacity, scale, filter;
     transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
@@ -164,8 +206,8 @@
     filter: blur(calc(4px * (1 - var(--bar-gone, 0))));
   }
 
-  & [data-hold="end"] {
-    opacity: calc(4 - 4 * var(--bar-gone, 0));
+  & :is([data-hold="end"], [data-hold="bottom"]) {
+    opacity: calc(1 - var(--bar-gone, 0));
   }
 }
 
@@ -544,7 +586,7 @@ nav.list {
 }
 
 .backButton,
-.header > .iconButton {
+.header .iconButton {
   position: relative;
   inline-size: 2.75rem;
   block-size: 2.75rem;
