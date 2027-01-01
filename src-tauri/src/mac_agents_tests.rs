@@ -193,6 +193,11 @@ async fn an_agent_swaps_its_code_for_a_key_and_only_the_key_opens_the_tools() {
     let (address, _serving) = serving(&agents).await;
     let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
     let code = agents.invite("research", "Research").unwrap();
+    for _ in 0..GUESSES {
+        let wrapped = format!(r#"{{"code":"{code}"}}"#);
+        let answer = send(address, "/connect", "", &wrapped).await;
+        assert!(answer.contains("as plain text"), "{answer}");
+    }
     let answer = send(address, "/connect", "", &format!("{code}\n")).await;
     let key = answer.rsplit("\r\n\r\n").next().unwrap();
     assert!(send(address, "/connect", "", &code)
