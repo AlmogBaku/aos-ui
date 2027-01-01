@@ -23,12 +23,9 @@ const SETUP_MESSAGE = `Connect to my Mac over MCP, or fix the connection if you 
 - Server: \`{name}\`, \`{url}\`
 - Code: \`{code}\`
 
-POST the code to \`{connect}\` to get your key. Keep it secret, and send it as \`Authorization: Bearer <key>\`. Use a 120-second tool timeout.`
+POST the code, as plain text, to \`{connect}\`. The reply is your key. Keep it secret, and send it as \`Authorization: Bearer <key>\`. Use a 120-second tool timeout.`
 
-// Without the last line an agent can wait for a card no chat here shows.
-const REMOVAL_MESSAGE = `I disconnected you from my Mac. Remove the MCP server \`{name}\` and its key.
-
-Edit your config directly: this chat can't show confirmation cards.`
+const REMOVAL_MESSAGE = `I disconnected you from my Mac. Remove the MCP server \`{name}\` and its key. Edit your config directly.`
 
 const messageOf = (template: string, facts: Record<string, string | null>) =>
   template.replace(/\{(\w+)\}/g, (whole, name: string) => facts[name] ?? whole)

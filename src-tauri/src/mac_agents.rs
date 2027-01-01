@@ -44,6 +44,8 @@ use crate::{
 pub const CODE: Duration = Duration::from_secs(10 * 60);
 /// Wrong codes that end every waiting one. A person starts again with Connect.
 pub const GUESSES: u32 = 20;
+/// The characters of a `short_code`, its dash included.
+const CODE_LENGTH: usize = 9;
 const NAME_MAX: usize = 60;
 
 /// A connected agent, as the app config directory keeps it.
@@ -519,7 +521,16 @@ async fn connect(
     ConnectInfo(from): ConnectInfo<SocketAddr>,
     code: String,
 ) -> Response {
-    match agents.redeem(code.trim(), from.ip()).await {
+    let code = code.trim();
+    // Not a guess: an agent sent the code wrapped in JSON or a form.
+    if code.len() != CODE_LENGTH {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Send only the code, as plain text.",
+        )
+            .into_response();
+    }
+    match agents.redeem(code, from.ip()).await {
         Ok(key) => key.into_response(),
         Err(StatusCode::FORBIDDEN) => (
             StatusCode::FORBIDDEN,
