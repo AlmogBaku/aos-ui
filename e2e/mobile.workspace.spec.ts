@@ -78,6 +78,28 @@ for (const [locale, agents] of [
   })
 }
 
+test("mobile Activity over a conversation answers a tap and leaves by a swipe", async ({
+  page,
+}) => {
+  await page.goto("/en/agent-aster/thread-aster-market")
+  const { height } = page.viewportSize()!
+  const activity = page.getByRole("dialog", { name: "Activity" })
+  const bell = page.getByRole("button", { name: /^Activity/ })
+  await bell.tap()
+
+  // A finger that only taps must not read as one that drags the page.
+  await activity.getByRole("button", { name: "Notification settings" }).tap()
+  await activity.getByRole("button", { name: "Back to Activity" }).tap()
+
+  // Let go short of a third it stays; past it, it goes.
+  await swipe(page, height * 0.8, 60, 120, () => page.waitForTimeout(150))
+  await expect(activity).toBeVisible()
+  await expect(bell).toBeHidden()
+  await swipe(page, height * 0.8, 60, 340)
+  await expect(activity).toHaveCount(0)
+  await expect(bell).toBeVisible()
+})
+
 /** F6 lands on the transcript: inside the conversation, short of the composer. */
 async function expectTranscriptFocus(page: Page) {
   const conversation = page.getByRole("main", { name: "Conversation" })

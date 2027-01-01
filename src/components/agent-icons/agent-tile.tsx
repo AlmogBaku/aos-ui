@@ -137,7 +137,11 @@ function Outline({ radius, dashed }: { radius: number; dashed?: boolean }) {
       y={1}
       width={46}
       height={46}
-      rx={radius}
+      // A stylesheet that cuts the tile round says so, or the cut takes most
+      // of a square outline with it.
+      style={{ rx: `var(--tile-corner, ${radius}px)` }}
+      // Whole dashes all the way round.
+      pathLength={dashed ? 168 : undefined}
       fill="none"
       stroke="currentColor"
       strokeWidth={1.5}

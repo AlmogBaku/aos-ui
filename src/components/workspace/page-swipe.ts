@@ -1,3 +1,5 @@
+import { spring } from "motion"
+
 /** Movement below this reads as neither a swipe nor a scroll yet. */
 const CLAIM_DISTANCE = 10
 /** The share of the width past which a released swipe completes. */
@@ -10,7 +12,7 @@ const FLICK_HOLD_MS = 80
 export const SWIPE_PARALLAX = 0.3
 /** How dark that is while the page covers it whole. */
 export const SWIPE_SHADE = 0.16
-export const PAGE_SLIDE_MS = 380
+export const PAGE_SLIDE_MS = 500
 
 /** Whether pages move: not under reduced motion, nor where none can be asked. */
 export function slides() {
@@ -20,12 +22,48 @@ export function slides() {
   )
 }
 
-/** Moves an element sideways by `x` px, at once or over `duration` ms. */
-export function slideTo(element: HTMLElement, x: number, duration = 0) {
+/** How a page moves by itself. */
+export type Slide = { duration: number; ease: string }
+/** At once, as under a finger. */
+const AT_ONCE: Slide = { duration: 0, ease: "linear" }
+/** After a tap. */
+export const TAP_SLIDE: Slide = {
+  duration: PAGE_SLIDE_MS,
+  ease: "cubic-bezier(0.32, 0.72, 0, 1)",
+}
+
+/** Goes on for `distance` px at the speed a finger let go, in px per ms. */
+export function releaseSlide(distance: number, velocity: number): Slide {
+  if (!slides() || distance < 1) return AT_ONCE
+  const [duration = "", ...ease] = spring({
+    keyframes: [0, 1],
+    // Any faster would carry the page past its end, or there too soon to see.
+    velocity: Math.min((velocity * 1000) / distance, 12.5),
+    visualDuration: 0.4,
+    bounce: 0,
+    restDelta: 0.01,
+    restSpeed: 0.2,
+  })
+    .toString()
+    .split(" ")
+  return { duration: parseFloat(duration), ease: ease.join(" ") }
+}
+
+/** Moves an element sideways by `x` px. */
+export function slideTo(
+  element: HTMLElement,
+  x: number,
+  { duration, ease } = AT_ONCE
+) {
   element.style.transition = duration
-    ? `transform ${duration}ms cubic-bezier(0.32, 0.72, 0, 1)`
+    ? `transform ${duration}ms ${ease}`
     : "none"
   element.style.transform = `translateX(${x}px)`
+}
+
+/** How far an element is off its place now, even while it slides. */
+export function slidBy(element: HTMLElement) {
+  return Math.abs(new DOMMatrix(getComputedStyle(element).transform).e)
 }
 
 /** What floats over a page, which stays put while the page moves. */
@@ -34,19 +72,23 @@ export function heldControls(page: HTMLElement) {
 }
 
 /** Moves a page and keeps what floats over it where it is. */
-export function slidePage(page: HTMLElement, x: number, duration = 0) {
-  slideTo(page, x, duration)
+export function slidePage(page: HTMLElement, x: number, slide = AT_ONCE) {
+  slideTo(page, x, slide)
   for (const control of heldControls(page)) {
-    slideTo(control, -x, duration)
+    slideTo(control, -x, slide)
     // One that turns into the next page's fades as the page goes.
-    if (duration && control.dataset.hold)
-      control.style.transition += `, opacity ${duration}ms cubic-bezier(0.32, 0.72, 0, 1)`
+    if (slide.duration && control.dataset.hold)
+      control.style.transition += `, opacity ${slide.duration}ms ${slide.ease}`
   }
 }
 
 /** How far the page a bar belongs to is gone, 0 to 1: its glyphs change over
     to those of the page beneath. */
-export function changeBar(bar: HTMLElement, gone: number, duration = 0) {
+export function changeBar(
+  bar: HTMLElement,
+  gone: number,
+  { duration } = AT_ONCE
+) {
   bar.style.setProperty("--bar-gone", String(gone))
   bar.style.setProperty("--bar-time", `${duration}ms`)
 }
@@ -62,14 +104,16 @@ export function stopSliding(element: HTMLElement) {
     element.style.removeProperty(property)
 }
 
-/** A released swipe completes past a third of the width or on a flick. */
+/** A released swipe completes past a third of the width or on a flick, unless
+    it was flicked back. */
 export function completesSwipe(
   offset: number,
   width: number,
   velocity: number
 ): boolean {
   return (
-    offset > width * COMPLETE_SHARE || (offset > 0 && velocity > FLICK_VELOCITY)
+    (offset > width * COMPLETE_SHARE && velocity > -FLICK_VELOCITY) ||
+    (offset > 0 && velocity > FLICK_VELOCITY)
   )
 }
 

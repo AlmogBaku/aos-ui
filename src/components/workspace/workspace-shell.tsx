@@ -62,14 +62,17 @@ import { TailnetNotice } from "./tailnet-notice"
 import {
   completesSwipe,
   listenForSwipe,
-  PAGE_SLIDE_MS,
   scrollsSideways,
   slides,
   changeBar,
   heldControls,
+  releaseSlide,
+  slidBy,
   slidePage,
   slideTo,
   stopSliding,
+  TAP_SLIDE,
+  type Slide,
   SWIPE_PARALLAX,
   SWIPE_SHADE,
 } from "./page-swipe"
@@ -1174,24 +1177,23 @@ function useChatSwipe({
         `.${styles.drawer}[data-side="start"]`
       )
     /** Puts the conversation `x` px off the navigator. */
-    const place = (x: number, duration = 0) => {
+    const place = (x: number, slide?: Slide) => {
       const page = chat()
-      if (page) slideTo(page, side * x, duration)
+      if (page) slideTo(page, side * x, slide)
       const held = bar()
-      if (held) changeBar(held, x / width(), duration)
+      if (held) changeBar(held, x / width(), slide)
       const under = navigator()
       if (!under) return
-      slidePage(under, side * (x - width()) * SWIPE_PARALLAX, duration)
-      under.style.setProperty("--page-shade-time", `${duration}ms`)
+      slidePage(under, side * (x - width()) * SWIPE_PARALLAX, slide)
+      under.style.setProperty("--page-shade-time", `${slide?.duration ?? 0}ms`)
       under.style.setProperty(
         "--page-shade",
         String((1 - x / width()) * SWIPE_SHADE)
       )
     }
-    const settle = (away: boolean) => {
-      const duration = slides() ? PAGE_SLIDE_MS : 0
+    const settle = (away: boolean, slide: Slide) => {
       heading = away ? "navigator" : "chat"
-      place(away ? width() : 0, duration)
+      place(away ? width() : 0, slide)
       settling = window.setTimeout(() => {
         heading = null
         const shell = shellRef.current
@@ -1212,26 +1214,25 @@ function useChatSwipe({
         shell?.style.removeProperty("--bar-wait")
         navigator()?.style.removeProperty("--page-shade")
         navigator()?.style.removeProperty("--page-shade-time")
-      }, duration)
+      }, slide.duration)
     }
     follow.current = (away) => {
       if (inHand || !slides()) return
       window.clearTimeout(settling)
       shellRef.current?.setAttribute("data-chat-moving", "")
       const page = chat()
-      const from =
-        heading && page
-          ? Math.abs(new DOMMatrix(getComputedStyle(page).transform).e)
-          : away
-            ? 0
-            : width()
+      const from = heading && page ? slidBy(page) : away ? 0 : width()
       place(from)
       // Read once, so the start is laid out before the slide is asked for.
       void page?.offsetWidth
-      settle(away)
+      settle(away, TAP_SLIDE)
     }
     const listen = (from: NonNullable<typeof leads>) => {
       const opening = from === "to the navigator"
+      const reached = (offset: number) =>
+        opening
+          ? Math.min(width(), start + offset)
+          : Math.max(0, start - offset)
       return listenForSwipe({
         sign: opening === (side === 1) ? 1 : -1,
         accepts: (target) =>
@@ -1251,19 +1252,23 @@ function useChatSwipe({
           heading = null
           const page = chat()
           start = opening ? 0 : width()
-          if (caught && page)
-            start = Math.abs(new DOMMatrix(getComputedStyle(page).transform).e)
+          if (caught && page) start = slidBy(page)
           else if (opening) flushSync(open)
           place(start)
         },
-        onMove: (offset) =>
-          place(
-            opening
-              ? Math.min(width(), start + offset)
-              : Math.max(0, start - offset)
-          ),
-        onRelease: (offset, velocity) =>
-          settle(opening === completesSwipe(offset, width(), velocity)),
+        onMove: (offset) => place(reached(offset)),
+        onRelease: (offset, velocity) => {
+          const completes = completesSwipe(offset, width(), velocity)
+          const away = opening === completes
+          const x = reached(offset)
+          settle(
+            away,
+            releaseSlide(
+              away ? width() - x : x,
+              completes ? velocity : -velocity
+            )
+          )
+        },
       })
     }
     const stops = [listen("to the navigator"), listen("back to chat")]
@@ -1272,6 +1277,84 @@ function useChatSwipe({
       for (const stop of stops) stop()
     }
   }, [shellRef, dir])
+}
+
+/** On a phone, a swipe takes Activity off the conversation it was opened over. */
+function useActivitySwipe({
+  shellRef,
+  dir,
+  active,
+  onClose,
+}: {
+  shellRef: RefObject<HTMLElement | null>
+  dir: "ltr" | "rtl"
+  active: boolean
+  onClose: () => void
+}) {
+  const close = useEffectEvent(onClose)
+  useEffect(() => {
+    if (!active) return
+    const sign = dir === "ltr" ? 1 : -1
+    let settling: number | undefined
+    let start = 0
+    const shell = shellRef.current
+    const page = () =>
+      shell?.querySelector<HTMLElement>(`.${styles.drawer}[data-side="end"]`)
+    const bar = () =>
+      shell?.querySelector<HTMLElement>(`:scope > .${styles.mobileHeader}`)
+    const width = () => shell?.clientWidth || window.innerWidth
+    const place = (x: number, slide?: Slide) => {
+      const moved = page()
+      if (moved) slideTo(moved, sign * x, slide)
+      const held = bar()
+      if (held) changeBar(held, 1 - x / width(), slide)
+    }
+    const end = () => {
+      // The bars trade places now, not after the time a tap's slide takes.
+      shell?.style.setProperty("--bar-wait", "0ms")
+      shell?.removeAttribute("data-activity-moving")
+      const held = bar()
+      if (held) stopSliding(held)
+      void shell?.offsetWidth
+      shell?.style.removeProperty("--bar-wait")
+    }
+    const stop = listenForSwipe({
+      sign,
+      accepts: (target) =>
+        Boolean(page()?.contains(target)) && !scrollsSideways(target),
+      // A finger may catch a page still on its way.
+      onClaim: () => {
+        window.clearTimeout(settling)
+        shell?.setAttribute("data-activity-moving", "")
+        const caught = page()
+        start = caught ? slidBy(caught) : 0
+      },
+      onMove: (offset) => place(Math.min(width(), start + offset)),
+      onRelease: (moved, velocity) => {
+        const offset = Math.min(width(), start + moved)
+        const closes = completesSwipe(offset, width(), velocity)
+        const slide = releaseSlide(
+          closes ? width() - offset : offset,
+          closes ? velocity : -velocity
+        )
+        place(closes ? width() : 0, slide)
+        settling = window.setTimeout(() => {
+          const left = page()
+          // One that closes stays off the screen until it is taken down.
+          if (closes) {
+            if (left) left.style.transition = "none"
+            flushSync(close)
+          } else if (left) stopSliding(left)
+          end()
+        }, slide.duration)
+      },
+    })
+    return () => {
+      window.clearTimeout(settling)
+      stop()
+      end()
+    }
+  }, [active, dir, shellRef])
 }
 
 /**
@@ -1508,6 +1591,12 @@ export function WorkspaceShell({
             : "to the navigator",
     onOpen: openMobileNavigator,
     onClose: () => dispatchMobileNavigator({ type: "DISMISS" }),
+  })
+  useActivitySwipe({
+    shellRef,
+    dir: getLocaleDirection(locale),
+    active: phoneLayout && activityOpen,
+    onClose: () => setActivityOpen(false),
   })
   const browsedAgentId =
     mobileNavigator.view === "sessions" ? mobileNavigator.agentId : null
@@ -2600,6 +2689,7 @@ export function WorkspaceShell({
               title={dictionary.activity.title}
               closeLabel={dictionary.actions.closePanel}
               onClose={() => setActivityOpen(false)}
+              swipeToClose={!phoneLayout}
               returnFocusRef={desktopLayout ? railBellRef : headerBellRef}
             >
               <ActivityPanel

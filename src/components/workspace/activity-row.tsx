@@ -14,8 +14,7 @@ import styles from "./activity-row.module.css"
 import {
   completesSwipe,
   listenForSwipe,
-  PAGE_SLIDE_MS,
-  slides,
+  releaseSlide,
   slideTo,
   stopSliding,
 } from "./page-swipe"
@@ -122,15 +121,18 @@ export function ActivityRow({
       onRelease: (offset, velocity) => {
         const width = holder.current?.clientWidth || window.innerWidth
         const read = completesSwipe(offset, width, velocity)
-        const duration = slides() ? PAGE_SLIDE_MS : 0
+        const slide = releaseSlide(
+          read ? width - offset : offset,
+          read ? velocity : -velocity
+        )
         const moved = row()
-        if (moved) slideTo(moved, read ? sign * width : 0, duration)
+        if (moved) slideTo(moved, read ? sign * width : 0, slide)
         settling = window.setTimeout(() => {
           settling = undefined
           holder.current?.removeAttribute("data-swiping")
           if (moved) stopSliding(moved)
           if (read) markRead()
-        }, duration)
+        }, slide.duration)
       },
     })
     return () => {
