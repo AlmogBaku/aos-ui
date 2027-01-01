@@ -187,17 +187,18 @@ export function MobileHome({
     <>
       <div className={styles.tools}>
         {onSettings ? (
-          <Button
-            variant="ghost"
-            size="icon"
-            type="button"
-            className={styles.glass}
-            data-hold=""
-            aria-label={copy.preferences}
-            onClick={onSettings}
-          >
-            <Settings aria-hidden="true" />
-          </Button>
+          <span className={styles.held} data-hold="">
+            <Button
+              variant="ghost"
+              size="icon"
+              type="button"
+              className={styles.glass}
+              aria-label={copy.preferences}
+              onClick={onSettings}
+            >
+              <Settings aria-hidden="true" />
+            </Button>
+          </span>
         ) : (
           <span />
         )}

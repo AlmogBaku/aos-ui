@@ -617,16 +617,17 @@ function NavigatorPages({
     ) : view.view === "settings" ? (
       <>
         <header className={styles.header}>
-          <Button
-            variant="ghost"
-            className={styles.backButton}
-            data-hold=""
-            type="button"
-            aria-label={copy.backToAgents}
-            onClick={() => slideBackRef.current()}
-          >
-            <BackGlyph />
-          </Button>
+          <span className={styles.held} data-hold="">
+            <Button
+              variant="ghost"
+              className={styles.backButton}
+              type="button"
+              aria-label={copy.backToAgents}
+              onClick={() => slideBackRef.current()}
+            >
+              <BackGlyph />
+            </Button>
+          </span>
           <h2
             className={styles.settingsHeading}
             tabIndex={-1}
@@ -640,16 +641,17 @@ function NavigatorPages({
     ) : view.view === "settingsPage" ? (
       <>
         <header className={styles.header}>
-          <Button
-            variant="ghost"
-            className={styles.backButton}
-            data-hold=""
-            type="button"
-            aria-label={copy.preferences}
-            onClick={() => slideBackRef.current()}
-          >
-            <ChevronLeft aria-hidden="true" />
-          </Button>
+          <span className={styles.held} data-hold="">
+            <Button
+              variant="ghost"
+              className={styles.backButton}
+              type="button"
+              aria-label={copy.preferences}
+              onClick={() => slideBackRef.current()}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+          </span>
           <h2
             className={styles.settingsHeading}
             tabIndex={-1}
@@ -665,22 +667,23 @@ function NavigatorPages({
     ) : view.view === "agentSettings" ? (
       <>
         <header className={styles.header}>
-          <Button
-            variant="ghost"
-            className={styles.backButton}
-            data-hold=""
-            type="button"
-            aria-label={
-              view.from === "settings" ? copy.preferences : copy.backToAgents
-            }
-            onClick={() => slideBackRef.current()}
-          >
-            {view.from === "settings" ? (
-              <ChevronLeft aria-hidden="true" />
-            ) : (
-              <BackGlyph />
-            )}
-          </Button>
+          <span className={styles.held} data-hold="">
+            <Button
+              variant="ghost"
+              className={styles.backButton}
+              type="button"
+              aria-label={
+                view.from === "settings" ? copy.preferences : copy.backToAgents
+              }
+              onClick={() => slideBackRef.current()}
+            >
+              {view.from === "settings" ? (
+                <ChevronLeft aria-hidden="true" />
+              ) : (
+                <BackGlyph />
+              )}
+            </Button>
+          </span>
           <h2
             className={styles.settingsHeading}
             tabIndex={-1}
@@ -866,25 +869,26 @@ function SessionsView({
   return (
     <>
       <header className={styles.header}>
-        <Button
-          variant="ghost"
-          className={styles.backButton}
-          data-hold=""
-          type="button"
-          aria-label={[
-            copy.backToAgents,
-            ...(otherAgents?.count
-              ? attentionLabels(otherAgents, copy.agentRow)
-              : []),
-          ].join(", ")}
-          onClick={onBack}
-        >
-          <BackGlyph />
-          <AttentionBadge
-            level={otherAgents}
-            runningLabel={copy.agentRow.running}
-          />
-        </Button>
+        <span className={styles.held} data-hold="">
+          <Button
+            variant="ghost"
+            className={styles.backButton}
+            type="button"
+            aria-label={[
+              copy.backToAgents,
+              ...(otherAgents?.count
+                ? attentionLabels(otherAgents, copy.agentRow)
+                : []),
+            ].join(", ")}
+            onClick={onBack}
+          >
+            <BackGlyph />
+            <AttentionBadge
+              level={otherAgents}
+              runningLabel={copy.agentRow.running}
+            />
+          </Button>
+        </span>
         <AgentRowMenuButton
           agentId={agent.id}
           label={agent.name}

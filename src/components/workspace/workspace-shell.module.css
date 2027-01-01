@@ -1404,6 +1404,11 @@
       scale 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
   }
 
+  /* Comes and goes with what holds it, never after it. */
+  .drawer [data-hold] > button {
+    transition: scale 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+
   .drawer[data-side="end"] [data-hold] {
     animation: take-over 380ms;
   }
