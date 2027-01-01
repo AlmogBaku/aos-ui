@@ -157,18 +157,12 @@ const CREATOR_ASSETS = [
     conflict: "Conflicting Agent Builder definition; refusing to overwrite it.",
   },
   {
-    path: [".opencode", "skills", "aos-agent-creator", "SKILL.md"],
+    path: [".opencode", "skills", "agent-creator", "SKILL.md"],
     source: creatorSkillSource,
     conflict: "Conflicting AOS Agent creator skill; refusing to overwrite it.",
   },
   {
-    path: [
-      ".opencode",
-      "skills",
-      "aos-agent-creator",
-      "reference",
-      "harness-opencode.md",
-    ],
+    path: [".opencode", "skills", "agent-creator", "reference", "opencode.md"],
     source: creatorReferenceSource,
     conflict:
       "Conflicting AOS Agent creator reference; refusing to overwrite it.",

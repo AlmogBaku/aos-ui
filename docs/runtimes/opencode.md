@@ -66,7 +66,7 @@ reaches such a container by that name.
 ## Native model configuration and AOS UI tools
 
 The installation prompt, [`shared/install/PROMPT.md`](../../shared/install/PROMPT.md),
-lets an agent perform the steps below; its [OpenCode reference](../../shared/install/reference/harness-opencode.md)
+lets an agent perform the steps below; its [OpenCode reference](../../shared/install/reference/opencode.md)
 holds the exact commands. The manual steps follow.
 
 OpenCode owns provider/model configuration and credentials. AOS reads the
@@ -109,8 +109,8 @@ registered URL itself, so that URL must reach the server from the gateway as
 well as from OpenCode.
 
 `bun run opencode:serve` also writes the hidden `agent-builder` creator
-definition, `.opencode/skills/aos-agent-creator/SKILL.md` with its
-`reference/harness-opencode.md`, and `.opencode/skills/aos-invite-link/SKILL.md`
+definition, `.opencode/skills/agent-creator/SKILL.md` with its
+`reference/opencode.md`, and `.opencode/skills/aos-invite-link/SKILL.md`
 into the worktree, and refuses to start if they would conflict with existing
 content or if the target port is already occupied. The creator may write only
 a new `.opencode/agents/<id>.md` file. The gateway passes no Agent metadata

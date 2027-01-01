@@ -98,31 +98,36 @@ ask the operator to restart it, then check with
 
 ## Install the creator (only if asked)
 
+When `command -v aos-cap` finds the aos capability kit, install the creator as
+its capability `AlmogBaku/aos-ui/agent-creator` with the kit's
+`capability-install` skill, and skip the rest of this section: the kit links the
+skills it builds with, and keeps them through upgrades. Without the kit:
+
 ```bash
-hermes profile list                       # aos-agent-creator must be free
-hermes profile create aos-agent-creator --no-alias \
+hermes profile list                       # agent-creator must be free
+hermes profile create agent-creator --no-alias \
   --description "Creates AOS Agents through a guided interview"
-ln -s <checkout>/shared/agent-creator \
-  ~/.hermes/profiles/aos-agent-creator/skills/aos-agent-creator
-hermes -p aos-agent-creator config set mcp_servers.aos-ui.url http://127.0.0.1:4110/mcp
+ln -s <checkout>/capabilities/agent-creator/agents/agent-creator/skills/agent-creator \
+  ~/.hermes/profiles/agent-creator/skills/agent-creator
+hermes -p agent-creator config set mcp_servers.aos-ui.url http://127.0.0.1:4110/mcp
 ```
 
 Set the [AOS note](#set-the-aos-note) and the [AOS tool list](#set-the-aos-tool-list)
-on `aos-agent-creator` as well, and give it an absolute `terminal.cwd`: the
+on `agent-creator` as well, and give it an absolute `terminal.cwd`: the
 creator copies its own note to every Agent it builds. Its own list must
 include `terminal` and `file` beside `clarify`, since it writes each Agent with
 the `hermes` CLI and edits the profile's files, and `skills`, which loads the
-`aos-agent-creator` skill.
+`agent-creator` skill.
 
 Never pass `--clone`, `--clone-all`, or `--clone-from`. Replace the seeded
-`~/.hermes/profiles/aos-agent-creator/SOUL.md` with: "You are AOS's Agent
-creator. Load and follow the aos-agent-creator skill. Never introduce yourself
+`~/.hermes/profiles/agent-creator/SOUL.md` with: "You are AOS's Agent
+creator. Load and follow the agent-creator skill. Never introduce yourself
 or mention slash commands." Discarded interviews leave the creator with no
 earlier Sessions, so Hermes treats each one as a first contact and asks for an
 introduction that mentions `/help`; the last sentence declines it.
 
 No command marks a profile as the creator. Add these keys to
-`~/.hermes/profiles/aos-agent-creator/profile.yaml` (not `config.yaml`),
+`~/.hermes/profiles/agent-creator/profile.yaml` (not `config.yaml`),
 keeping every key already there:
 
 ```yaml
@@ -139,33 +144,11 @@ _ui_meta_revisions:
 Every key in `ui_meta.aos` reaches the operator's browser, so never put a path,
 token, or other private value there.
 
-When the operator's household runs the aos capability kit, the creator builds
-through its `capability-build` skill, which the kit installs only into the
-default profile. Give the creator the kit's build path too: link
-`capability-lifecycle`, `capability-build`, `capability-install`,
-`capability-onboard`, and `skill-creator` into its `skills/`, and record the
-links under the `capability-lifecycle` entry with `aos-cap record`. When the
-household also runs kb, link `kb-recall` and `kb-route` the same way, recorded
-under the `kb` entry, so the creator checks what the operator's knowledge bases
-already hold before it asks. `aos-cap record` rewrites a whole entry, so
-re-record each one complete: start from `aos-cap show <entry>`, pass back every
-field it prints (`--version`, `--source-root`, each `--artifact`, `--link`,
-`--uses-link`, `--job`, `--config-key`, `--env-line` and `--script`), and add
-the new links. A field left out is silently dropped, and `verify` checks only
-artifacts and links. With capability-lifecycle 0.6.3 or later the kit applies
-and keeps these links itself (its Hermes cheat-sheet's standing links for the
-creator), so they need no household rule. With an older kit, add one to the root
-`MOD.md` through `capability-evolve`, naming the creator and every one of these
-links, so that upgrades keep them. Re-record an entry only while `aos-cap verify` reports
-it clean: recording re-hashes its files, and a hand-edit would become the new
-baseline. Without the kit, skip this: the creator builds with the `hermes` CLI
-alone.
-
 The creator writes Agents through the `hermes` CLI, so its profile must keep
 Hermes's terminal tool. A new profile has no model credentials of its own:
-the operator signs it in with `hermes -p aos-agent-creator auth add`. Never
+the operator signs it in with `hermes -p agent-creator auth add`. Never
 copy another profile's tokens.
 
-Verify with `hermes profile show aos-agent-creator` and
-`hermes -p aos-agent-creator skills list`. AOS hides the creator from the
+Verify with `hermes profile show agent-creator` and
+`hermes -p agent-creator skills list`. AOS hides the creator from the
 roster and offers it as **New Agent**.
