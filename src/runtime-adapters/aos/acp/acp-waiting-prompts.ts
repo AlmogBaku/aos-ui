@@ -35,9 +35,10 @@ export const joinedText = (messages: readonly AppendMessage[]) =>
 export type SentPrompt = {
   readonly clientId: string
   /**
-   * The request goes out next, its attachments uploaded and every message
-   * sent before it gone. Throws, as the request would, when the message was
-   * taken back meanwhile.
+   * The request goes out next, its attachments uploaded, every message sent
+   * before it gone, and the Session joined: until then it has not left the
+   * browser and can be taken back. Throws, as the request would, when the
+   * message was taken back meanwhile.
    */
   readonly leaves: () => Promise<void>
   /** Whether it was taken back before it left. */
@@ -54,7 +55,7 @@ type Sent = {
   readonly onListed: (() => void) | undefined
   /** Whether it shows among the waiting before the runtime lists it. */
   readonly behind: boolean
-  phase: "uploading" | "sent" | "taken"
+  phase: "held" | "sent" | "taken"
   listed: boolean
 }
 
@@ -122,6 +123,8 @@ export function createWaitingPrompts({
 }) {
   let rows: readonly HgwWaitingPrompt[] = []
   let refusal: { readonly text: string } | undefined
+  /** Why a Stop did not go out; it clears once the Session is joined again. */
+  let stopRefusal: { readonly text: string } | undefined
   const sent = new Map<string, Sent>()
   const claims = new Map<string, Claim>()
   /** The latest message's leaving, which the next one waits for. */
@@ -131,6 +134,15 @@ export function createWaitingPrompts({
   // after the runtime lists it.
   const idOf = (row: HgwWaitingPrompt) => row.clientId ?? row.id
   const rowOf = (id: string) => rows.find((row) => idOf(row) === id)
+  /** Whether what is sent now reaches the gateway now. */
+  const online = () => {
+    const from = session()
+    return (
+      from !== undefined &&
+      connection.outage === undefined &&
+      connection.sessionState(from) === "joined"
+    )
+  }
 
   const claim = (id: string, draft: QueueDraft) => {
     const { promise, resolve } = Promise.withResolvers<boolean>()
@@ -159,10 +171,10 @@ export function createWaitingPrompts({
     if (!place?.(draft)) handBack(draft)
   }
 
-  /** Takes back a message whose upload has not finished, so it never leaves. */
+  /** Takes back a message that has not left the browser, so it never does. */
   const keep = (id: string) => {
     const own = sent.get(id)
-    if (own?.phase !== "uploading") return false
+    if (own?.phase !== "held") return false
     own.phase = "taken"
     claims.get(id)?.settle(true)
     return true
@@ -218,9 +230,7 @@ export function createWaitingPrompts({
     )
     const removable = new Set([
       ...rows.filter(({ withdrawable }) => withdrawable).map(idOf),
-      ...leaving
-        .filter(({ own }) => own.phase === "uploading")
-        .map(({ id }) => id),
+      ...leaving.filter(({ own }) => own.phase === "held").map(({ id }) => id),
     ])
     return {
       items: [
@@ -229,6 +239,7 @@ export function createWaitingPrompts({
       ],
       controls: {
         removable,
+        offline: new Set(online() ? [] : leaving.map(({ id }) => id)),
         steerable: new Set(rows.filter(({ steerable }) => steerable).map(idOf)),
         steer: async (id) => {
           const row = rowOf(id)
@@ -239,7 +250,7 @@ export function createWaitingPrompts({
         ...(removable.size > 0 && {
           takeAll: (place) => take((id) => removable.has(id), place),
         }),
-        ...(refusal && { refusal }),
+        ...((stopRefusal ?? refusal) && { refusal: stopRefusal ?? refusal }),
       },
     }
   }
@@ -251,6 +262,12 @@ export function createWaitingPrompts({
 
   return {
     view: () => view,
+    online,
+    /** The Session joined, or stopped being joined. */
+    connectionChanged: () => {
+      if (online()) stopRefusal = undefined
+      update()
+    },
     /** Whether a message sent now goes behind another. */
     any: () => rows.length > 0 || sent.size > 0,
     /** Whether a message sent here is still unanswered. */
@@ -277,7 +294,7 @@ export function createWaitingPrompts({
         message,
         onListed,
         behind,
-        phase: "uploading",
+        phase: "held",
         listed: false,
       }
       const before = departure
@@ -291,6 +308,8 @@ export function createWaitingPrompts({
         taken: () => own.phase === "taken",
         leaves: async () => {
           await before
+          const to = session()
+          if (to !== undefined && !online()) await connection.joined(to)
           if (own.phase === "taken") throw RequestError.requestCancelled()
           own.phase = "sent"
           update()
@@ -307,6 +326,10 @@ export function createWaitingPrompts({
     },
     refuse: (text: string) => {
       refusal = { text }
+      update()
+    },
+    refuseStop: (text: string) => {
+      stopRefusal = { text }
       update()
     },
     remove: (id: string) => {

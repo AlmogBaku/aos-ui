@@ -249,6 +249,10 @@ const withoutMessage = (state: ProjectorState, dropped: string) =>
     state.messages.flatMap(({ id }) => (id === dropped ? [] : [id]))
   )
 
+/** The refusal of a Stop the gateway cannot be told of now. */
+const STOP_OFFLINE =
+  "Not connected, so nothing was stopped. Try again once you're back online."
+
 /** The refusal of a Retry whose turn replayed with no text or link to resend. */
 const NOTHING_TO_RESEND = "This turn has no text to send again."
 
@@ -276,6 +280,12 @@ const TEXT_TOLD_EVERY_MS = 50
 const isSessionGone = (error: unknown) =>
   isRecord(error) &&
   (error.code === SESSION_GONE_CODE || error.code === "not_found")
+
+/** A refusal because the provider does not hold the message to rewind to. */
+const isRewindConflict = (error: unknown) =>
+  isRecord(error) &&
+  isRecord(error.data) &&
+  error.data.code === "HGW_REWIND_CONFLICT"
 
 /** How a resume ended: replayed, refused for good, or left behind by a rebinding. */
 type ResumeOutcome = "replayed" | "refused" | "abandoned"
@@ -558,6 +568,31 @@ function createAcpController({
   }
 
   /**
+   * A prompt this tab stopped before any reply. The provider usually kept it,
+   * and it reopens as an edit of itself; one stopped before the provider took
+   * it is in no history to edit, so the Session reloads to tell, and its words
+   * go back to the composer as a new message.
+   */
+  const settleStopped = (
+    session: string,
+    generation: number,
+    messageId: string
+  ) => {
+    const message = sent.find(({ id }) => id === messageId)?.message
+    if (!message) return reopen?.(messageId)
+    replaySession(session, generation).then(
+      (outcome) => {
+        if (!isBound(session, generation)) return
+        const kept = state.messages.some(({ id }) => id === messageId)
+        if (outcome === "replayed" && !kept)
+          returnUnsent({ ...message, sourceId: null })
+        else reopen?.(messageId)
+      },
+      (err: unknown) => runtimeLog().warn({ err }, "session.replay_failed")
+    )
+  }
+
+  /**
    * Subscribes to one Session and replays it from the start. Resuming is what
    * binds a Session, so a draft's first turn resumes the Session it creates.
    */
@@ -624,6 +659,7 @@ function createAcpController({
       }) ?? (() => {}),
       interactions?.subscribe(next, followWait) ?? (() => {}),
       connection.subscribe(next, {
+        state: () => waiting.connectionChanged(),
         update: (update, meta) => {
           const before = state
           const base =
@@ -641,7 +677,8 @@ function createAcpController({
           if (stopAsked && state.execution.status !== "running") {
             stopAsked = false
             const stopped = stoppedBeforeReply(before, state)
-            if (replaying === 0 && stopped !== undefined) reopen?.(stopped)
+            if (replaying === 0 && stopped !== undefined)
+              settleStopped(next, generation, stopped)
           }
         },
         // A child Session's own updates arrive under its id, after the report
@@ -781,7 +818,13 @@ function createAcpController({
    */
   const refuse = (error: unknown, unsent?: AppendMessage) => {
     const reported = refusalText(error, callbacks.describeRunError)
-    const returned = unsent !== undefined && returnUnsent(unsent)
+    // An edit of a message the provider does not hold is refused every time,
+    // so its words go back as a new message.
+    const returned =
+      unsent !== undefined &&
+      returnUnsent(
+        isRewindConflict(error) ? { ...unsent, sourceId: null } : unsent
+      )
     // The refusal arrives already worded for the operator, so it fills the
     // description half of the one failure shape every failed turn carries.
     commit(
@@ -807,8 +850,22 @@ function createAcpController({
     state.execution.status === "running" ||
     state.execution.status === "waiting-for-input"
 
+  /**
+   * Whether a Stop reaches the gateway now. The connection would hold one until
+   * the Session rejoins, where it stops whatever runs by then, so it is refused
+   * instead, and the operator told.
+   */
+  const canStop = () => {
+    if (waiting.online()) return true
+    waiting.refuseStop(
+      callbacks.describeRunError?.("AOS_STOP_OFFLINE", STOP_OFFLINE) ??
+        STOP_OFFLINE
+    )
+    return false
+  }
+
   const cancelTurn = () => {
-    if (bound === undefined) return
+    if (bound === undefined || !canStop()) return
     if (state.execution.status === "running") stopAsked = true
     waiting.stopped()
     connection.cancel(bound)
@@ -925,7 +982,7 @@ function createAcpController({
       const child = childSessions(state).find(
         ({ sessionId }) => sessionId === childSessionId
       )
-      if (child?.cancellable) connection.cancel(childSessionId)
+      if (child?.cancellable && canStop()) connection.cancel(childSessionId)
     },
     runningCount: () => runningChildren().length,
     cancelRunning: () => {

@@ -40,6 +40,7 @@ import {
   type AcpSessionListener,
   type AcpSessionReplayListener,
   type AcpSessionUpdateListener,
+  type AcpSessionState,
 } from "@harness-gw/sdk"
 
 import { Thread } from "@/components/assistant-ui/elements/thread.aui"
@@ -169,6 +170,13 @@ function createFakeConnection(
   }))
   const steerWaiting = vi.fn<AcpConnection["steerWaiting"]>(async () => {})
 
+  const states = new Map<string, Set<(state: AcpSessionState) => void>>()
+  let rejoined: PromiseWithResolvers<void> | undefined
+  const stateOf = (): AcpSessionState => (rejoined ? "joining" : "joined")
+  const tellState = () => {
+    for (const listener of states.get(SESSION_ID) ?? []) listener(stateOf())
+  }
+
   const connection: AcpConnection = {
     status: "ready",
     // Already connected: nothing here owns a transport to open.
@@ -176,7 +184,9 @@ function createFakeConnection(
     initialized: Promise.resolve(initializeMeta(options.historyPages ?? true)),
     capabilities: undefined,
     subscribeStatus: () => () => {},
-    outage: undefined,
+    get outage() {
+      return rejoined ? ("reconnecting" as const) : undefined
+    },
     subscribeOutage: () => () => {},
     versionMismatch: undefined,
     login: unused,
@@ -188,14 +198,15 @@ function createFakeConnection(
         listener.update && listen(updates, sessionId, listener.update),
         listener.child && listen(children, sessionId, listener.child),
         listener.replay && listen(replays, sessionId, listener.replay),
+        listener.state && listen(states, sessionId, listener.state),
       ]
       return () => {
         for (const off of offs) off?.()
       }
     },
-    joined: unused,
+    joined: () => rejoined?.promise ?? Promise.resolve(),
     replay,
-    sessionState: () => "joined",
+    sessionState: stateOf,
     resumePage,
     history: (sessionId) => histories.get(sessionId),
     prompt,
@@ -253,6 +264,17 @@ function createFakeConnection(
     },
     /** A resync the connection runs on its own: a from-start replay. */
     resync: (reply = Promise.resolve()) => replayFromStart(SESSION_ID, reply),
+    /** The connection drops, and every Session with it. */
+    disconnect: () => {
+      rejoined = Promise.withResolvers()
+      tellState()
+    },
+    reconnect: () => {
+      const back = rejoined
+      rejoined = undefined
+      back?.resolve()
+      tellState()
+    },
     settleResume: () => {
       settle()
       return resumed
@@ -1055,11 +1077,15 @@ describe("useAcpRuntime", () => {
         fake.emit({ sessionUpdate: "state_update", state: "running" })
         for (const update of reply) fake.emit(update)
       })
+      fake.replayOnResume([
+        textUpdate("user_message", "u1", "Ship it"),
+        ...reply,
+      ])
       if (here)
         await act(async () => {
           thread.cancelRun()
         })
-      act(() => {
+      await act(async () => {
         fake.emit({
           sessionUpdate: "state_update",
           state: "idle",
@@ -1076,6 +1102,56 @@ describe("useAcpRuntime", () => {
       if (editing) expect(edit.text).toBe("Ship it")
     }
   )
+
+  it("returns a prompt stopped before the provider saved it as a new message, not as an edit", async () => {
+    const fake = createFakeConnection()
+    const { result } = await mount(fake)
+    const { thread } = result.current
+    await queue(result.current, "Ship it")
+    await act(async () => {
+      fake.emit(textUpdate("user_message", "u1", "Ship it"))
+      fake.emit({ sessionUpdate: "state_update", state: "running" })
+    })
+    await act(async () => thread.cancelRun())
+    await act(async () => {
+      fake.emit({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "cancelled",
+      })
+    })
+    await waitFor(() => expect(thread.composer.getState().text).toBe("Ship it"))
+    expect(visible(result.current)).toEqual([])
+  })
+
+  it("returns an edit of a message the provider does not hold as a new message", async () => {
+    const fake = createFakeConnection()
+    const { result } = await mount(fake)
+    const { thread } = result.current
+    act(() => {
+      fake.emit(textUpdate("user_message", "u1", "Ship it"))
+      fake.emit(textUpdate("agent_message", "a1", "Done"))
+    })
+    fake.prompt.mockRejectedValueOnce(
+      Object.assign(new Error("conflict"), {
+        data: { code: "HGW_REWIND_CONFLICT" },
+      })
+    )
+    await act(async () => {
+      thread.append({
+        role: "user",
+        content: [{ type: "text", text: "Ship it now" }],
+        parentId: null,
+        sourceId: "u1",
+      })
+    })
+    await waitFor(() =>
+      expect(thread.composer.getState().text).toBe("Ship it now")
+    )
+    expect(thread.getMessageById("u1").composer.getState().isEditing).toBe(
+      false
+    )
+  })
 
   describe("a run that fails before the provider stores its reply", () => {
     const HISTORY = [
@@ -1729,6 +1805,50 @@ describe("useAcpRuntime", () => {
         }
       }
     )
+
+    it("refuses a Stop while offline, saying so until the connection is back, and never sends it later", async () => {
+      const fake = createFakeConnection()
+      const { result } = await mount(fake, { enableMessageQueue: true })
+      running(fake)
+      act(() => fake.disconnect())
+      await act(async () => result.current.thread.cancelRun())
+      expect(controlsOf(result.current).refusal?.text).toContain(
+        "nothing was stopped"
+      )
+      await act(async () => fake.reconnect())
+      expect(controlsOf(result.current).refusal).toBeUndefined()
+      expect(fake.cancel).not.toHaveBeenCalled()
+      await act(async () => result.current.thread.cancelRun())
+      expect(fake.cancel).toHaveBeenCalledExactlyOnceWith(SESSION_ID)
+    })
+
+    it("marks one sent while offline, and sends it once the connection is back", async () => {
+      const fake = createFakeConnection()
+      const { result } = await mount(fake, { enableMessageQueue: true })
+      running(fake)
+      act(() => fake.disconnect())
+      await queue(result.current, "Is anyone there?")
+      const { offline, removable } = controlsOf(result.current)
+      expect([offline?.size, removable.size]).toEqual([1, 1])
+      expect(fake.prompt).not.toHaveBeenCalled()
+      heldPrompts(fake)
+      await act(async () => fake.reconnect())
+      expect(controlsOf(result.current).offline?.size).toBe(0)
+      expect(fake.prompt).toHaveBeenCalledOnce()
+    })
+
+    it("never sends one removed while offline", async () => {
+      const fake = createFakeConnection()
+      const { result } = await mount(fake, { enableMessageQueue: true })
+      running(fake)
+      act(() => fake.disconnect())
+      await queue(result.current, "Never mind")
+      await act(async () => removeWaiting(result.current))
+      expect(waitingOf(result.current)).toEqual([])
+      await act(async () => fake.reconnect())
+      expect(fake.prompt).not.toHaveBeenCalled()
+      expect(result.current.thread.composer.getState().text).toBe("")
+    })
 
     it("sends each after the one before it, whose attachments still upload", async () => {
       const fake = createFakeConnection()

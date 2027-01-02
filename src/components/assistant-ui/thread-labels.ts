@@ -46,6 +46,7 @@ export const threadLabels: Record<Locale, ThreadLabels> = {
     queuedMessageAttachments: (count) =>
       count === 1 ? "1 attachment" : `${count} attachments`,
     queuedMessageAttachmentOnly: "Attachment only",
+    queuedMessageOffline: "Waiting for connection",
     queuedMessagesEditAll: "to edit",
     queuedMessageRowHint: "Double-click or press Enter to edit.",
     deliveryUnconfirmed: "Delivery unconfirmed",
@@ -149,6 +150,7 @@ export const threadLabels: Record<Locale, ThreadLabels> = {
     queuedMessageAttachments: (count) =>
       count === 1 ? "קובץ מצורף אחד" : `${count} קבצים מצורפים`,
     queuedMessageAttachmentOnly: "קובץ מצורף בלבד",
+    queuedMessageOffline: "ממתינה לחיבור",
     queuedMessagesEditAll: "לעריכה",
     queuedMessageRowHint: "לעריכה: לחיצה כפולה או Enter.",
     deliveryUnconfirmed: "מסירת ההודעה לא אושרה",
