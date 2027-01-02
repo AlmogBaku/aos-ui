@@ -296,6 +296,7 @@ export type Dictionary = {
     HGW_REWIND_CONFLICT: string
     HGW_COMMAND_UNSUPPORTED: string
     AOS_NOTHING_TO_RESEND: string
+    AOS_STOP_OFFLINE: string
     // Generic codes the guest boundary substitutes for a private failure.
     temporarily_unavailable: string
     rate_limited: string

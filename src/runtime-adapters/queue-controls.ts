@@ -14,13 +14,15 @@ export type QueueControls = {
   /** The waiting messages the runtime can hand to the running turn. */
   readonly steerable: ReadonlySet<string>
   readonly steer: (id: string) => Promise<void>
+  /** The messages sent here that wait for the connection to come back. */
+  readonly offline?: ReadonlySet<string>
   /**
    * Takes every removable message back and gives what came back to `place`,
    * which answers `false` when its composer is no longer the one shown; the
    * runtime then puts it in the thread's own. Absent when nothing can be taken.
    */
   readonly takeAll?: (place: (draft: QueueDraft) => boolean) => Promise<void>
-  /** Why the latest message sent behind a running turn was refused. */
+  /** Why the latest message sent behind a running turn, or Stop, was refused. */
   readonly refusal?: { readonly text: string }
 }
 

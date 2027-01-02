@@ -112,7 +112,7 @@ export function WorkspaceStatusNotice({
     <div className="relative h-full min-h-0">
       {/* Mounted empty so the text is announced when it appears. */}
       <p
-        className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4"
+        className="pointer-events-none absolute inset-x-0 top-[calc(var(--chat-bar,0px)+0.75rem)] z-10 flex justify-center px-4"
         role="status"
       >
         {text ? (
@@ -123,7 +123,7 @@ export function WorkspaceStatusNotice({
       </p>
       {stillUnreachable ? (
         // Beside the announced text, not inside it, so the status stays words.
-        <div className="pointer-events-none absolute inset-x-0 top-13 z-10 flex justify-center px-4">
+        <div className="pointer-events-none absolute inset-x-0 top-[calc(var(--chat-bar,0px)+3.25rem)] z-10 flex justify-center px-4">
           <Button
             variant="outline"
             size="sm"

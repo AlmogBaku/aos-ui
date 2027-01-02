@@ -258,6 +258,7 @@ export type ThreadLabels = {
   queuedMessageAttachments: (count: number) => string
   /** Stands in for the text of a queued message that has none. */
   queuedMessageAttachmentOnly: string
+  queuedMessageOffline: string
   queuedMessagesEditAll: string
   queuedMessageRowHint: string
   deliveryUnconfirmed?: string | undefined
@@ -364,6 +365,7 @@ const DEFAULT_LABELS: ThreadLabels = {
   queuedMessageAttachments: (count) =>
     count === 1 ? "1 attachment" : `${count} attachments`,
   queuedMessageAttachmentOnly: "Attachment only",
+  queuedMessageOffline: "Waiting for connection",
   queuedMessagesEditAll: "to edit",
   queuedMessageRowHint: "Double-click or press Enter to edit.",
   deliveryUnconfirmed: "Delivery unconfirmed",
@@ -1751,6 +1753,7 @@ const MainComposer: FC<{
               labels.steerQueuedMessageLabel ?? "Steer queued message",
             attachments: labels.queuedMessageAttachments,
             attachmentOnly: labels.queuedMessageAttachmentOnly,
+            offline: labels.queuedMessageOffline,
             removeLabel: labels.removeQueuedMessage ?? "Remove queued message",
             steering: labels.steeringQueuedMessage ?? "Steering queued message",
             failed: labels.steeringFailed ?? "Could not steer",

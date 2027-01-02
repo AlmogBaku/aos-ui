@@ -25,6 +25,8 @@ export type MessageQueueLabels = {
   readonly attachments: (count: number) => string
   /** Stands in for the text of a message that has none. */
   readonly attachmentOnly: string
+  /** Marks a message that has not reached the runtime while offline. */
+  readonly offline: string
   readonly removeLabel: string
   readonly steering: string
   readonly failed: string
@@ -116,6 +118,11 @@ function QueueRow({
           {labels.attachmentOnly}
         </span>
       )}
+      {controls?.offline?.has(id) ? (
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {labels.offline}
+        </span>
+      ) : null}
       {status === "error" ? (
         <span className="shrink-0 text-xs text-destructive">
           {labels.failed}
