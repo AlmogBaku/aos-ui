@@ -35,6 +35,7 @@ that another entry records for it move to this one.
 4. **Folder and model.** An absolute `terminal.cwd` that exists. A new profile has no model login: the person runs
    `hermes -p <profile> auth add`. Never copy another profile's tokens.
 5. **With desktop:** follow that capability's briefing for this agent, add `desktop` to the tool list when the list names
-   MCP servers. Keep the harness's own `browser` on: it is faster, and the desktop skill says when to use which.
+   MCP servers. Leave it a local browser too, whichever this machine already has: Chrome, Chromium or Camoufox (camoucat),
+   through the harness's browser tool or its own code. It is faster, and the desktop skill says when to use which.
 6. **Check.** `hermes -p <profile> skills list` shows `agent-creator` and `capability-build`; aos-ui shows **New Agent**,
    and the first message there is one short question.
