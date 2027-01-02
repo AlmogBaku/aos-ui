@@ -1,6 +1,6 @@
 ---
 id: agent-creator
-version: 0.1.0
+version: 0.1.1
 tags: [infra]
 summary: The Agent behind AOS's New Agent. It interviews the person, agrees on a design, and builds the Agent as an aos capability.
 depends:
@@ -35,7 +35,6 @@ that another entry records for it move to this one.
 4. **Folder and model.** An absolute `terminal.cwd` that exists. A new profile has no model login: the person runs
    `hermes -p <profile> auth add`. Never copy another profile's tokens.
 5. **With desktop:** follow that capability's briefing for this agent, add `desktop` to the tool list when the list names
-   MCP servers, and take the harness's own `browser` out of it. Two browsers would mean two sets of logins. When desktop
-   goes, put `browser` back.
+   MCP servers. Leave it a local browser too: the desktop skill says when to use which.
 6. **Check.** `hermes -p <profile> skills list` shows `agent-creator` and `capability-build`; aos-ui shows **New Agent**,
    and the first message there is one short question.
