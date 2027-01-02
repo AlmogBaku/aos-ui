@@ -2217,6 +2217,9 @@ export const AssistantMessageBody: FC = () => {
   const turnParts = useAuiState(selectTurnParts)
   const turnStatus = useAuiState(selectTurnStatus)
   const runPastTurn = useAuiState(selectRunPastTurn)
+  // A reply steered while it runs has the message below it, whose own reply
+  // shows the run's one dot.
+  const isLast = useAuiState((state) => state.message.isLast)
   const groupBy = useMemo(
     () => createTurnGroupBy(turnParts, turnLayout(turnParts, turnStatus)),
     [turnParts, turnStatus]
@@ -2291,7 +2294,7 @@ export const AssistantMessageBody: FC = () => {
                 </div>
               )
             case "indicator":
-              return <RunningDot />
+              return isLast ? <RunningDot /> : null
             default:
               return null
           }
