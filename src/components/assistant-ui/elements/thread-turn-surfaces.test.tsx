@@ -196,6 +196,38 @@ describe("running dot", () => {
       expect(screen.queryAllByText("●")).toHaveLength(dots)
     }
   )
+
+  it("shows one dot when a running reply is steered, below the steer", async () => {
+    const [go, reply] = turn(
+      [
+        {
+          type: "tool-call",
+          toolCallId: "call-1",
+          toolName: "terminal",
+          args: {},
+          result: "done",
+        },
+      ],
+      { type: "running" }
+    )
+    render(
+      <PagedThread
+        running
+        initialMessages={[
+          go!,
+          reply!,
+          { ...go!, id: "steer", content: [{ type: "text", text: "Steer" }] },
+        ]}
+      />
+    )
+
+    const steer = await screen.findByText("Steer")
+    const dots = screen.getAllByText("●")
+    expect(dots).toHaveLength(1)
+    expect(
+      steer.compareDocumentPosition(dots[0]!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
 })
 
 describe("settled fold headline", () => {
